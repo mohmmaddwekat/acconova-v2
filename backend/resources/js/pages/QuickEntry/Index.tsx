@@ -502,7 +502,7 @@ export default function QuickEntry() {
 
     const loadLookups = useCallback(() => {
         apiRequest<FinanceLookups>('/api/finance/lookups')
-            .then(setLookups)
+            .then((next) => setLookups((current) => (current && JSON.stringify(current) === JSON.stringify(next) ? current : next)))
             .catch((failure) => setError(apiErrorText(failure)));
     }, []);
 
@@ -526,7 +526,7 @@ export default function QuickEntry() {
                 // No payroll access: the staff rows simply have no employees to pick.
             }
 
-            setStaff(members);
+            setStaff((current) => (JSON.stringify(current) === JSON.stringify(members) ? current : members));
 
             const present: StaffMember[] = [];
 
@@ -546,7 +546,7 @@ export default function QuickEntry() {
                 // No attendance access: this type stays hidden.
             }
 
-            setAttendanceStaff(present);
+            setAttendanceStaff((current) => (JSON.stringify(current) === JSON.stringify(present) ? current : present));
         }
     }, []);
 
@@ -722,7 +722,22 @@ export default function QuickEntry() {
     const completeLine = (line: Line): boolean => !! line.productId && num(line.qty) > 0 && line.price !== '' && num(line.price) >= 0;
 
     /** Everything this row still needs, each with the field it belongs to and why it is required. */
+    // Worked out once per row per render: the table asks for the same row's problems many times.
+    const issueCache = new Map<Row, Issue[]>();
     const issuesOf = (row: Row): Issue[] => {
+        const cached = issueCache.get(row);
+
+        if (cached) {
+            return cached;
+        }
+
+        const computed = computeIssues(row);
+
+        issueCache.set(row, computed);
+
+        return computed;
+    };
+    const computeIssues = (row: Row): Issue[] => {
         const meta = META[row.type];
         const found: Issue[] = [];
 
@@ -1847,6 +1862,15 @@ export default function QuickEntry() {
     const filteredRows = sortedRows.filter((row) => filter === 'all' || row.type === filter);
     const dates = [...new Set(filteredRows.map((row) => row.date))];
     const readyCount = rows.filter(isReady).length;
+
+    // Days whose every row is ready: the whole day is tinted green so finished days stand out.
+    const readyDays = new Set<string>();
+    {
+        const byDay = new Map<string, boolean>();
+
+        filteredRows.forEach((row) => byDay.set(row.date, (byDay.get(row.date) ?? true) && isReady(row)));
+        byDay.forEach((allReady, day) => allReady && readyDays.add(day));
+    }
     const selectedDays = [...selected].sort();
     const matrixTypes = visibleTypes.filter((type) => selectedDays.some((day) => dayTypes(day).includes(type)));
     const matrixTotal = selectedDays.reduce((sum, day) => sum + dayTypes(day).reduce((inner, type) => inner + plannedOf(day, type), 0), 0);
@@ -2477,7 +2501,10 @@ export default function QuickEntry() {
                     data-day={row.date}
                     className={(row.error ? 'bg-red-500/5 ' : '') + (dragId === row.id ? 'opacity-40' : '')}
                     style={{
-                        backgroundColor: `color-mix(in srgb, ${meta.color} ${pickedSet.has(row.id) ? 34 : 18}%, transparent)`,
+                        backgroundColor: readyDays.has(row.date)
+                            ? `color-mix(in srgb, #059669 ${pickedSet.has(row.id) ? 38 : 22}%, transparent)`
+                            : `color-mix(in srgb, ${meta.color} ${pickedSet.has(row.id) ? 34 : 18}%, transparent)`,
+                        ...(readyDays.has(row.date) ? { boxShadow: `inset 5px 0 0 ${meta.color}` } : {}),
                         ...(pickedSet.has(row.id) ? { outline: '2px solid var(--ac-accent)', outlineOffset: '-2px' } : {}),
                         ...(dropMark?.id === row.id && dropMark.where !== 'day'
                             ? { boxShadow: dropMark.where === 'before' ? 'inset 0 2px 0 var(--ac-accent)' : 'inset 0 -2px 0 var(--ac-accent)' }
@@ -3023,7 +3050,7 @@ export default function QuickEntry() {
                                                 return (
                                                     <Fragment key={date}>
                                                         <tr
-                                                            className={group.length > 0 && group.every(isReady) ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100' : 'bg-[var(--ac-accent-soft,#e3eeff)]'}
+                                                            className={group.length > 0 && group.every(isReady) ? 'bg-emerald-100 text-emerald-900' : 'bg-[var(--ac-accent-soft,#e3eeff)]'}
                                                             style={dropMark?.where === 'day' && dropMark.id === date ? { boxShadow: 'inset 0 0 0 2px var(--ac-accent)' } : undefined}
                                                             onDragOver={(event) => {
                                                                 if (dragId === null) {
