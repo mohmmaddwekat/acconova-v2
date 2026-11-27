@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Staff\StaffController;
 use App\Models\CashMovement;
 use App\Models\FinancialDocument;
+use App\Models\FinancialDocumentLine;
 use App\Models\Party;
 use App\Models\ProductionRun;
 use App\Models\StaffEntry;
@@ -32,11 +33,16 @@ class QuickEntryController extends Controller
             'rows.*.type' => ['required', Rule::in(['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance'])],
             'rows.*.attendance_status' => ['nullable', Rule::in(['present', 'absent'])],
             'rows.*.category' => ['nullable', 'string', 'max:60'],
+            'rows.*.item' => ['nullable', 'string', 'max:80'],
             'rows.*.amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
             'rows.*.notes' => ['nullable', 'string', 'max:1000'],
             'rows.*.product_id' => ['nullable', 'integer'],
             'rows.*.quantity' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
             'rows.*.staff_id' => ['nullable', 'integer'],
+            'rows.*.overtime_hours' => ['nullable', 'numeric', 'min:0', 'max:24'],
+            'rows.*.overtime_rate' => ['nullable', 'numeric', 'min:0', 'max:999999'],
+            'rows.*.day_amount_override' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+            'rows.*.deduction_override' => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'rows.*.staff_kind' => ['nullable', Rule::in(['payment', 'bonus', 'allowance', 'deduction', 'advance'])],
             'rows.*.warehouse_id' => ['nullable', 'integer'],
             'rows.*.affects_stock' => ['nullable', 'boolean'],
@@ -233,6 +239,42 @@ class QuickEntryController extends Controller
      * Saved balances of the parties shown in the table, so each row can say how much
      * the party owes us or we owe it before and after the rows still waiting to be saved.
      */
+    /**
+     * The item names already used on petty expenses (فطور، ضيافة…), most used first, so a new row can pick one
+     * instead of typing it again a little differently.
+     */
+    public function pettyItems(QuickEntryService $service): JsonResponse
+    {
+        abort_unless(FinanceAuthorization::allows(request()->user(), 'finance.cash.pay') || FinanceAuthorization::allows(request()->user(), 'finance.cash.view'), 403);
+
+        return response()->json(['data' => $service->pettyItemNames()]);
+    }
+
+    /**
+     * How often each party and product has been used, so the pickers can list the most used first:
+     * typing "محمد" then shows the Mohammad you deal with most before the others.
+     */
+    public function usage(): JsonResponse
+    {
+        $documents = FinancialDocument::query()->whereNotIn('status', ['draft', 'voided', 'superseded']);
+
+        $parties = (clone $documents)->whereNotNull('party_id')
+            ->selectRaw('party_id, COUNT(*) as uses')->groupBy('party_id')->pluck('uses', 'party_id');
+
+        CashMovement::query()->where('status', 'posted')->whereNotNull('party_id')
+            ->selectRaw('party_id, COUNT(*) as uses')->groupBy('party_id')->pluck('uses', 'party_id')
+            ->each(function ($uses, $partyId) use (&$parties): void {
+                $parties[$partyId] = ($parties[$partyId] ?? 0) + $uses;
+            });
+
+        $products = FinancialDocumentLine::query()
+            ->whereIn('financial_document_id', (clone $documents)->select('id'))
+            ->whereNotNull('product_id')
+            ->selectRaw('product_id, COUNT(*) as uses')->groupBy('product_id')->pluck('uses', 'product_id');
+
+        return response()->json(['data' => ['parties' => (object) $parties->all(), 'products' => (object) $products->all()]]);
+    }
+
     public function balances(Request $request, PartyBalanceSummary $summary): JsonResponse
     {
         $data = $request->validate([

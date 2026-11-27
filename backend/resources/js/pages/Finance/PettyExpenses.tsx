@@ -1,3 +1,4 @@
+import { PettyItemPicker, type PettyItem } from '@/components/data/PettyItemPicker';
 import { apiRequest } from '@/lib/http';
 import { DataPagination } from '@/components/data/DataPagination';
 import {
@@ -50,7 +51,7 @@ type ListResponse = {
     meta: { current_page: number; last_page: number; per_page: number; total: number };
 };
 
-type Entry = { key: number; category: string; amount: string; notes: string };
+type Entry = { key: number; category: string; amount: string; notes: string; item?: string };
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
@@ -100,6 +101,18 @@ export function PettyExpenses({
     const [perPage, setPerPage] = useState(25);
 
     const [movementDate, setMovementDate] = useState(today());
+    const [usedItems, setUsedItems] = useState<PettyItem[]>([]);
+
+    useEffect(() => {
+        if (! canRecord) {
+            return;
+        }
+
+        apiRequest<{ data: PettyItem[] }>('/api/quick-entry/petty-items')
+            .then((response) => setUsedItems(response.data))
+            .catch(() => undefined);
+    }, [canRecord, saving]);
+
     const [movementDateTo, setMovementDateTo] = useState('');
     const [nextKey, setNextKey] = useState(2);
     const [entries, setEntries] = useState<Entry[]>([
@@ -119,7 +132,7 @@ export function PettyExpenses({
     const saveTemplate = () => {
         const items = entries
             .filter((entry) => entry.amount !== '' || entry.notes.trim() !== '')
-            .map(({ category: entryCategory, amount, notes }) => ({ category: entryCategory, amount, notes }));
+            .map(({ category: entryCategory, amount, notes, item }) => ({ category: entryCategory, amount, notes, item: item ?? '' }));
 
         if (items.length === 0) {
             setNotice(text('أضف بنداً واحداً على الأقل ثم احفظه كقالب.', 'Add at least one item, then save it as a template.'));
@@ -138,13 +151,13 @@ export function PettyExpenses({
 
     const loadTemplate = () => {
         try {
-            const items = JSON.parse(window.localStorage.getItem(templateKey) ?? '[]') as Array<{ category: string; amount: string; notes: string }>;
+            const items = JSON.parse(window.localStorage.getItem(templateKey) ?? '[]') as Array<{ category: string; amount: string; notes: string; item?: string }>;
 
             if (! Array.isArray(items) || items.length === 0) {
                 return;
             }
 
-            setEntries(items.map((item, index) => ({ key: nextKey + index, category: item.category, amount: item.amount, notes: item.notes })));
+            setEntries(items.map((item, index) => ({ key: nextKey + index, category: item.category, amount: item.amount, notes: item.notes, item: item.item ?? '' })));
             setNextKey(nextKey + items.length);
         } catch {
             setNotice(text('القالب غير صالح.', 'The template is not valid.'));
@@ -262,8 +275,9 @@ export function PettyExpenses({
                     body: JSON.stringify({
                         movement_date: movementDate,
                         movement_date_to: movementDateTo && movementDateTo > movementDate ? movementDateTo : null,
-                        entries: filledEntries.map(({ category: entryCategory, amount, notes }) => ({
+                        entries: filledEntries.map(({ category: entryCategory, amount, notes, item }) => ({
                             category: entryCategory,
+                            item: (item ?? '').trim() || null,
                             amount,
                             notes: notes.trim() || null,
                         })),
@@ -491,16 +505,16 @@ export function PettyExpenses({
                         <div className="space-y-2">
                             {entries.map((entry, index) => (
                                 <div key={entry.key} className="grid gap-2 sm:grid-cols-[200px_140px_1fr_auto]">
-                                    <Select
+                                    <PettyItemPicker
+                                        ar={ar}
+                                        categories={categories}
+                                        items={usedItems}
+                                        cat={entry.category}
+                                        item={entry.item ?? ''}
                                         className={financeInput}
-                                        aria-label={text('الفئة', 'Category')}
-                                        value={entry.category}
-                                        onChange={(event) => updateEntry(entry.key, { category: event.target.value })}
-                                    >
-                                        {categories.map(([value, label]) => (
-                                            <option key={value} value={value}>{label}</option>
-                                        ))}
-                                    </Select>
+                                        inputProps={{ 'aria-label': text('الفئة / البند', 'Category / item') }}
+                                        onChange={(next) => updateEntry(entry.key, { category: next.cat, item: next.item })}
+                                    />
                                     <input
                                         type="number"
                                         min="0"
@@ -738,7 +752,7 @@ export function PettyExpenses({
                                             </button>
                                         ) : row.movement_date}
                                     </td>
-                                    <td className="px-3 py-2.5">{categoryLabel(row.category)}</td>
+                                    <td className="px-3 py-2.5">{row.cost_center ? row.cost_center + ' · ' : ''}{categoryLabel(row.category)}</td>
                                     <td className="max-w-[320px] truncate px-3 py-2.5" title={row.notes ?? ''}>{row.notes ?? '—'}</td>
                                     <td className="px-3 py-2.5 text-[var(--ac-text-muted)]">{row.reference ?? '—'}</td>
                                     <td className="px-3 py-2.5 font-bold"><Money value={row.amount} currency={row.currency} compact /></td>

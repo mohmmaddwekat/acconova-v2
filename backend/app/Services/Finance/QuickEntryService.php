@@ -5,6 +5,7 @@ namespace App\Services\Finance;
 use App\Exceptions\SafeValidationException;
 use App\Http\Controllers\Finance\PettyExpenseController;
 use App\Http\Controllers\Staff\StaffController;
+use App\Models\CashMovement;
 use App\Models\FinancialDocument;
 use App\Models\Party;
 use App\Models\Product;
@@ -277,6 +278,60 @@ class QuickEntryService
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>
      */
+    /**
+     * Item names already used on petty expenses with how often each was used, most used first.
+     *
+     * @return list<array{name: string, count: int, category: string}>
+     */
+    public function pettyItemNames(): array
+    {
+        return CashMovement::query()
+            ->whereNull('party_id')
+            ->where('direction', 'outgoing')
+            ->whereIn('category', PettyExpenseController::CATEGORIES)
+            ->whereNotNull('cost_center')
+            ->where('cost_center', '!=', '')
+            ->selectRaw('cost_center as name, COUNT(*) as uses, MAX(category) as category')
+            ->groupBy('cost_center')
+            ->orderByDesc('uses')
+            ->limit(300)
+            ->get()
+            ->map(fn ($row): array => ['name' => (string) $row->name, 'count' => (int) $row->uses, 'category' => (string) $row->category])
+            ->all();
+    }
+
+    /**
+     * Two spellings that differ only in spaces, hamza forms, ة/ه, ى/ي, diacritics or case are the same item,
+     * so the spelling already in use is kept instead of starting a second one.
+     */
+    public function canonicalPettyItem(mixed $item): ?string
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', (string) $item) ?? '');
+
+        if ($name === '') {
+            return null;
+        }
+
+        $key = self::itemKey($name);
+
+        foreach ($this->pettyItemNames() as $known) {
+            if (self::itemKey($known['name']) === $key) {
+                return $known['name'];
+            }
+        }
+
+        return $name;
+    }
+
+    public static function itemKey(string $value): string
+    {
+        $value = mb_strtolower($value);
+        $value = preg_replace('/[\x{064B}-\x{065F}\x{0670}\x{0640}]/u', '', $value) ?? $value;
+        $value = strtr($value, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ة' => 'ه', 'ى' => 'ي', 'ؤ' => 'و', 'ئ' => 'ي']);
+
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', $value) ?? $value;
+    }
+
     private function pettyExpense(array $row, User $user): array
     {
         $this->allow($user, 'finance.cash.pay');
@@ -300,7 +355,7 @@ class QuickEntryService
             'method' => 'cash',
             'account_label' => null,
             'branch_label' => null,
-            'cost_center' => null,
+            'cost_center' => $this->canonicalPettyItem($row['item'] ?? null),
             'reference' => 'PETTY-'.str_replace('-', '', $row['date']).'-'.$category,
             'check_number' => null,
             'check_bank' => null,
@@ -465,9 +520,11 @@ class QuickEntryService
             [
                 'status' => $status,
                 'quantity' => $quantity > 0 ? (string) $quantity : '0',
-                'overtime_hours' => '0',
-                'overtime_rate' => '0',
+                'overtime_hours' => (string) ($row['overtime_hours'] ?? 0),
+                'overtime_rate' => (string) ($row['overtime_rate'] ?? 0),
                 'notes' => filled($row['notes'] ?? null) ? $row['notes'] : null,
+                'day_amount_override' => $row['day_amount_override'] ?? null,
+                'deduction_override' => $row['deduction_override'] ?? null,
             ],
             [],
             $user->id,

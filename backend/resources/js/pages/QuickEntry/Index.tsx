@@ -1,3 +1,4 @@
+import { PettyItemPicker, itemKey, type PettyItem } from '@/components/data/PettyItemPicker';
 import { Select } from '@/components/ui/Select';
 import { AppShell } from '@/layouts/AppShell';
 import { apiRequest } from '@/lib/http';
@@ -52,6 +53,13 @@ type Row = {
     partyId: number | null;
     ref: string;
     amt: string;
+    /** Attendance only: overtime hours and their rate, an amount typed for the day, a deduction typed for an absence. */
+    /** Petty expenses: the item (فطور، ضيافة…) and whether the user confirmed it as a new one, not a misspelling. */
+    item?: string;
+    otHours?: string;
+    otRate?: string;
+    dayAmt?: string;
+    deduct?: string;
     cat: string;
     staffKind: string;
     productId: number | null;
@@ -93,7 +101,7 @@ type Cheque = {
     party_name: string | null;
 };
 
-type StaffMember = { id: number; name: string };
+type StaffMember = { id: number; name: string; basis?: string; unit?: string | null; rate?: string; currency?: string; auto_day_amount?: string | number | null };
 
 type Progress = Record<RowType, { last: string | null; ref: string | null; days: Record<string, number> }>;
 
@@ -427,7 +435,7 @@ export default function QuickEntry() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => ar ? arabic : english;
     const today = todayIso();
-    const year = Number(today.slice(0, 4));
+    const thisYear = Number(today.slice(0, 4));
 
     const [lookups, setLookups] = useState<FinanceLookups | null>(null);
     const [staff, setStaff] = useState<StaffMember[]>([]);
@@ -435,7 +443,8 @@ export default function QuickEntry() {
     const [cheques, setCheques] = useState<Cheque[]>([]);
     const [progress, setProgress] = useState<Progress | null>(null);
     const [balances, setBalances] = useState<Record<number, { owed_to_us: number; we_owe: number }>>({});
-    const [from, setFrom] = useState(`${year}-01-01`);
+    const [year, setYear] = useState(thisYear);
+    const [from, setFrom] = useState(`${thisYear}-01-01`);
     const [weekend, setWeekend] = useState<'5' | '5,6' | ''>('5');
 
     const [rows, setRows] = useState<Row[]>([]);
@@ -467,6 +476,23 @@ export default function QuickEntry() {
     const pendingFocus = useRef<number | null>(null);
     const pendingGrip = useRef<number | null>(null);
     const pendingLineFocus = useRef<string | null>(null);
+
+    // How often each party and product was used: the pickers list the most used first.
+    const [usage, setUsage] = useState<{ parties: Record<string, number>; products: Record<string, number> }>({ parties: {}, products: {} });
+
+    const loadUsage = useCallback(() => {
+        apiRequest<{ data: { parties: Record<string, number>; products: Record<string, number> } }>('/api/quick-entry/usage')
+            .then((response) => setUsage({ parties: response.data.parties ?? {}, products: response.data.products ?? {} }))
+            .catch(() => undefined);
+    }, []);
+
+    const [pettyItems, setPettyItems] = useState<PettyItem[]>([]);
+
+    const loadPettyItems = useCallback(() => {
+        apiRequest<{ data: PettyItem[] }>('/api/quick-entry/petty-items')
+            .then((response) => setPettyItems(response.data))
+            .catch(() => undefined);
+    }, []);
 
     const loadCheques = useCallback(() => {
         apiRequest<{ data: Cheque[] }>('/api/finance/cash-movements/cheques-on-hand')
@@ -527,6 +553,8 @@ export default function QuickEntry() {
     useEffect(() => {
         loadLookups();
         loadCheques();
+        loadPettyItems();
+        loadUsage();
         void loadRosters();
     }, [loadLookups, loadCheques, loadRosters]);
 
@@ -644,9 +672,12 @@ export default function QuickEntry() {
     }), [perms, staff, attendanceStaff]);
 
     const visibleTypes = TYPES.filter((type) => ! lookups || allowed[type]);
-    const customers = useMemo(() => (lookups?.parties ?? []).filter((party) => party.roles.includes('customer')), [lookups]);
-    const suppliers = useMemo(() => (lookups?.parties ?? []).filter((party) => party.roles.includes('supplier')), [lookups]);
-    const products = lookups?.products ?? [];
+    const byUsage = <T extends { id: number; name: string }>(items: T[], counts: Record<string, number>): T[] => [...items].sort(
+        (a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0) || a.name.localeCompare(b.name),
+    );
+    const customers = useMemo(() => byUsage((lookups?.parties ?? []).filter((party) => party.roles.includes('customer')), usage.parties), [lookups, usage]);
+    const suppliers = useMemo(() => byUsage((lookups?.parties ?? []).filter((party) => party.roles.includes('supplier')), usage.parties), [lookups, usage]);
+    const products = useMemo(() => byUsage(lookups?.products ?? [], usage.products), [lookups, usage]);
     const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
     const typeName = (type: RowType): string => ar ? META[type].ar : META[type].en;
     const isWeekend = (value: string): boolean => weekend.split(',').filter(Boolean).includes(String(weekday(value)));
@@ -711,6 +742,18 @@ export default function QuickEntry() {
 
         if ((row.type === 'staff' || row.type === 'attendance') && ! row.partyId) {
             found.push({ key: 'employee', label: text('الموظف', 'Employee'), why: text('اختر الموظف من عمود «الطرف / البيان».', 'Choose the employee in the “Party / item” column.') });
+        }
+
+        if (row.type === 'attendance' && row.partyId && row.staffKind === 'present') {
+            const member = attendanceStaff.find((candidate) => candidate.id === row.partyId);
+
+            if (member?.basis === 'hour' && num(row.amt) <= 0) {
+                found.push({ key: 'amount', label: text('عدد الساعات', 'Hours'), why: text('هذا الموظف أجره بالساعة؛ افتح «تفاصيل» واكتب عدد ساعات العمل.', 'This employee is paid by the hour; open “Details” and type the hours worked.') });
+            }
+
+            if (num(row.otHours ?? '') > 0 && num(row.otRate ?? '') <= 0) {
+                found.push({ key: 'amount', label: text('سعر ساعة الإضافي', 'Overtime rate'), why: text('كتبت ساعات إضافية؛ اكتب سعر الساعة الإضافية.', 'You typed overtime hours; type the overtime hourly rate.') });
+            }
         }
 
         if (row.type === 'prod' && ! row.productId) {
@@ -895,6 +938,31 @@ export default function QuickEntry() {
 
     const [addType, setAddType] = useState<RowType | ''>('');
     const [addCount, setAddCount] = useState(1);
+
+    // Months roll over into the previous/next year; the progress strip starts early enough to cover the viewed year.
+    const stepMonth = (delta: number) => {
+        let nextMonth = month + delta;
+        let nextYear = year;
+
+        if (nextMonth < 1) {
+            nextMonth = 12;
+            nextYear -= 1;
+        } else if (nextMonth > 12) {
+            nextMonth = 1;
+            nextYear += 1;
+        }
+
+        if (nextYear > thisYear || nextYear < 2000) {
+            return;
+        }
+
+        setYear(nextYear);
+        setMonth(nextMonth);
+
+        if (`${nextYear}-01-01` < from) {
+            setFrom(`${nextYear}-01-01`);
+        }
+    };
 
     const addRowAt = (date: string, type: RowType, after?: Row) => {
         const created = newRow(type, date);
@@ -1215,6 +1283,7 @@ export default function QuickEntry() {
     const continueFrom = (type: RowType) => {
         const last = progress?.[type]?.last ?? from;
 
+        setYear(Number(last.slice(0, 4)));
         setMonth(Number(last.slice(5, 7)));
         setFilter(type);
         setSelected((current) => [...new Set([...current, last])]);
@@ -1271,8 +1340,15 @@ export default function QuickEntry() {
         setPlan((current) => ({ ...current, [day]: { ...current[day], [type]: value } }));
 
     /** Writes one day's counts onto every other selected day. */
-    const repeatDay = (day: string) =>
-        setPlan((current) => Object.fromEntries([...selected].map((other) => [other, other === day ? current[day] ?? {} : { ...(current[day] ?? {}) }])));
+    const repeatDay = (day: string, targets: string[]) =>
+        setPlan((current) => ({
+            ...current,
+            ...Object.fromEntries(targets.filter((other) => other !== day).map((other) => [other, { ...(current[day] ?? {}) }])),
+        }));
+
+    // Repeating a day: choose every other selected day, or just some of them.
+    const [repeatFrom, setRepeatFrom] = useState<string | null>(null);
+    const [repeatTargets, setRepeatTargets] = useState<string[]>([]);
 
     /* ---------- undo (Ctrl+Z), duplicate row (Ctrl+D), "/" to change the type ---------- */
     const undoStack = useRef<Row[][]>([]);
@@ -1383,6 +1459,26 @@ export default function QuickEntry() {
         return false;
     };
 
+    /** Item names the server already holds plus the ones typed in other rows of this page. */
+    const pickerItems = (exceptId: number): PettyItem[] => {
+        const names = new Map<string, PettyItem>();
+
+        [
+            ...pettyItems,
+            ...rows
+                .filter((candidate) => candidate.id !== exceptId && candidate.type === 'petty' && (candidate.item ?? '').trim() !== '')
+                .map((candidate) => ({ name: (candidate.item ?? '').trim(), category: candidate.cat })),
+        ].forEach((entry) => {
+            const key = itemKey(entry.name);
+
+            if (! names.has(key)) {
+                names.set(key, entry);
+            }
+        });
+
+        return [...names.values()];
+    };
+
     const isUntouched = (row: Row): boolean =>
         ! row.partyId && ! row.amt && ! row.ref && ! row.notes && ! row.productId
         && row.lines.every((line) => ! line.productId && ! line.qty && ! line.price) && ! row.pay && ! row.disc;
@@ -1392,7 +1488,7 @@ export default function QuickEntry() {
         const base = { type: row.type, date: row.date, reference: row.ref || null };
 
         if (row.type === 'petty') {
-            return { ...base, category: row.cat, amount: num(row.amt), notes: row.notes || null };
+            return { ...base, category: row.cat, item: (row.item ?? '').trim() || undefined, amount: num(row.amt), notes: row.notes || null };
         }
 
         if (row.type === 'prod') {
@@ -1404,7 +1500,20 @@ export default function QuickEntry() {
         }
 
         if (row.type === 'attendance') {
-            return { ...base, staff_id: row.partyId, attendance_status: row.staffKind, quantity: num(row.amt) || undefined, notes: row.notes || null };
+            const present = row.staffKind === 'present';
+            const overtimeHours = num(row.otHours ?? '');
+
+            return {
+                ...base,
+                staff_id: row.partyId,
+                attendance_status: row.staffKind,
+                quantity: num(row.amt) || undefined,
+                overtime_hours: present && overtimeHours > 0 ? overtimeHours : undefined,
+                overtime_rate: present && overtimeHours > 0 ? num(row.otRate ?? '') : undefined,
+                day_amount_override: present && num(row.dayAmt ?? '') > 0 ? num(row.dayAmt ?? '') : undefined,
+                deduction_override: ! present && num(row.deduct ?? '') > 0 ? num(row.deduct ?? '') : undefined,
+                notes: row.notes || null,
+            };
         }
 
         const payment = META[row.type].pay
@@ -1523,6 +1632,8 @@ export default function QuickEntry() {
             }
             setSelected((current) => current.filter((day) => rows.some((row) => row.date === day && ! saved.has(row.id))));
             loadCheques();
+            loadUsage();
+            loadPettyItems();
             loadProgress();
             loadBalances();
             setNotice(text(
@@ -1934,9 +2045,16 @@ export default function QuickEntry() {
 
         if (row.type === 'petty') {
             return (
-                <Select data-main data-row={row.id} className={field} value={row.cat} onChange={(event) => patch(row.id, { cat: event.target.value })}>
-                    {CATEGORIES.map(([value, arabic, english]) => <option key={value} value={value}>{text(arabic, english)}</option>)}
-                </Select>
+                <PettyItemPicker
+                    ar={ar}
+                    categories={CATEGORIES.map(([value, arabic, english]) => [value, text(arabic, english)] as [string, string])}
+                    items={pickerItems(row.id)}
+                    cat={row.cat}
+                    item={row.item ?? ''}
+                    className={field}
+                    inputProps={{ 'data-main': true, 'data-row': row.id }}
+                    onChange={(next) => patch(row.id, { cat: next.cat, item: next.item })}
+                />
             );
         }
 
@@ -2235,21 +2353,104 @@ export default function QuickEntry() {
             );
         }
 
+        if (row.type === 'attendance') {
+            const member = attendanceStaff.find((candidate) => candidate.id === row.partyId);
+            const basis = member?.basis ?? '';
+            const rate = num(member?.rate ?? '');
+            const present = row.staffKind === 'present';
+            const basisLabel = basis === 'hour' ? text('بالساعة', 'Hourly') : basis === 'day' ? text('باليوم', 'Daily') : basis === 'month' ? text('راتب شهري', 'Monthly salary') : '';
+            const autoDay = num(String(member?.auto_day_amount ?? ''));
+            const hours = num(row.amt);
+            const base = basis === 'hour' ? hours * rate : basis === 'day' ? rate : autoDay;
+            const dayTotal = num(row.dayAmt ?? '') > 0 ? num(row.dayAmt ?? '') : base;
+            const overtime = num(row.otHours ?? '') * num(row.otRate ?? '');
+            const cur = member?.currency ?? '';
+            const fmt = (value: number): string => value.toLocaleString('en', { maximumFractionDigits: 2 });
+
+            return (
+                <div className="grid gap-3 lg:grid-cols-2">
+                    <div className="rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3 text-xs">
+                        {! member ? (
+                            <p className="text-[var(--ac-text-muted)]">{text('اختر الموظف لتظهر تفاصيل أجره.', 'Choose the employee to see the pay details.')}</p>
+                        ) : (
+                            <div className="space-y-1">
+                                <div><b>{member.name}</b>{basisLabel ? ' · ' + basisLabel : ''}</div>
+                                <div className="text-[var(--ac-text-muted)]">
+                                    {basis === 'month' ? text('الراتب الشهري: ', 'Monthly salary: ') : text('السعر: ', 'Rate: ')}
+                                    <bdi dir="ltr">{fmt(rate)} {cur}{basis === 'hour' ? text(' / ساعة', ' / hour') : basis === 'day' ? text(' / يوم', ' / day') : ''}</bdi>
+                                </div>
+                                {present ? (
+                                    <div className="mt-1 rounded-lg bg-emerald-500/10 p-2 font-bold text-emerald-700">
+                                        {text('أجر هذا اليوم: ', 'Pay for the day: ')}<bdi dir="ltr">{fmt(dayTotal + overtime)} {cur}</bdi>
+                                        {overtime > 0 && <span className="block text-[10px] font-normal">{text('منها إضافي ', 'of it overtime ')}{fmt(overtime)}</span>}
+                                        {basis === 'month' && num(row.dayAmt ?? '') <= 0 && <span className="block text-[10px] font-normal">{text('تقريبي: الراتب ÷ أيام العمل في الشهر.', 'Approximate: salary ÷ working days in the month.')}</span>}
+                                    </div>
+                                ) : (
+                                    <div className="mt-1 rounded-lg bg-red-500/10 p-2 font-bold text-red-700">
+                                        {num(row.deduct ?? '') > 0
+                                            ? text('خصم الغياب: ', 'Absence deduction: ') + fmt(num(row.deduct ?? '')) + ' ' + cur
+                                            : basis === 'month'
+                                                ? text('يُخصم الغياب تلقائياً من الراتب الشهري (', 'Absence is deducted from the monthly salary (') + fmt(autoDay) + ' ' + cur + text(' تقريباً)', ' approx.)')
+                                                : text('لا خصم على الغياب لهذا الأساس.', 'No deduction for an absence on this basis.')}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                    <div className="rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3">
+                        {present ? (
+                            <div className="grid grid-cols-2 gap-2">
+                                {basis === 'hour' && (
+                                    <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                        {text('ساعات العمل', 'Hours worked')}
+                                        <input className={field + ' mt-1 text-left' + bad(row, 'amount')} dir="ltr" inputMode="decimal" placeholder="8" value={row.amt} onChange={(event) => patch(row.id, { amt: event.target.value })} />
+                                    </label>
+                                )}
+                                <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                    {text('ساعات إضافية', 'Overtime hours')}
+                                    <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder="0" value={row.otHours ?? ''} onChange={(event) => patch(row.id, { otHours: event.target.value })} />
+                                </label>
+                                <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                    {text('سعر الساعة الإضافية', 'Overtime rate / hour')}
+                                    <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder={basis === 'hour' ? String(rate) : '0'} value={row.otRate ?? ''} onChange={(event) => patch(row.id, { otRate: event.target.value })} />
+                                </label>
+                                <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                    {text('أجر اليوم (بدل الحساب التلقائي)', 'Day amount (instead of automatic)')}
+                                    <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder={base > 0 ? String(Math.round(base * 100) / 100) : ''} value={row.dayAmt ?? ''} onChange={(event) => patch(row.id, { dayAmt: event.target.value })} />
+                                </label>
+                            </div>
+                        ) : (
+                            <label className="block text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                {text('مبلغ الخصم للغياب (اتركه فارغاً للحساب التلقائي)', 'Absence deduction (leave empty for automatic)')}
+                                <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" value={row.deduct ?? ''} onChange={(event) => patch(row.id, { deduct: event.target.value })} />
+                            </label>
+                        )}
+                        <label className="mt-2 block text-[11px] font-bold text-[var(--ac-text-muted)]">
+                            {text('ملاحظات', 'Notes')}
+                            <input className={field + ' mt-1'} value={row.notes} onChange={(event) => patch(row.id, { notes: event.target.value })} />
+                        </label>
+                    </div>
+                </div>
+            );
+        }
+
         return (
             <div className="grid gap-3 lg:grid-cols-2">
                 {meta.pay && paymentBox(row)}
                 <div className="rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3">
-                    {row.type === 'attendance' && (
-                        <label className="mb-2 block text-[11px] font-bold text-[var(--ac-text-muted)]">
-                            {text('عدد الأيام (اختياري، افتراضياً يوم كامل)', 'Days (optional, default one full day)')}
-                            <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder="1" value={row.amt} onChange={(event) => patch(row.id, { amt: event.target.value })} />
-                        </label>
-                    )}
                     {row.type === 'staff' && (
                         <label className="mb-2 block text-[11px] font-bold text-[var(--ac-text-muted)]">
                             {text('نوع الحركة', 'Transaction')}
                             <Select className={field + ' mt-1'} value={row.staffKind} onChange={(event) => patch(row.id, { staffKind: event.target.value })}>
                                 {STAFF_KINDS.map(([value, arabic, english]) => <option key={value} value={value}>{text(arabic, english)}</option>)}
+                            </Select>
+                        </label>
+                    )}
+                    {row.type === 'petty' && (
+                        <label className="mb-2 block text-[11px] font-bold text-[var(--ac-text-muted)]">
+                            {text('يُحسب ضمن تصنيف', 'Booked under category')}
+                            <Select className={field + ' mt-1'} value={row.cat} onChange={(event) => patch(row.id, { cat: event.target.value })}>
+                                {CATEGORIES.map(([value, arabic, english]) => <option key={value} value={value}>{text(arabic, english)}</option>)}
                             </Select>
                         </label>
                     )}
@@ -2677,7 +2878,26 @@ export default function QuickEntry() {
                                             {currentTypes.length > 0 && (
                                                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                                                     <span className="text-xs text-[var(--ac-text-muted)]">{text('مجموع هذا اليوم', 'This day')}: <b className="text-[var(--ac-text)]">{currentTypes.reduce((sum, type) => sum + plannedOf(currentDay, type), 0)}</b></span>
-                                                    {selectedDays.length > 1 && <button type="button" className={btnSecondary} title={text('ينسخ أنواع وأعداد هذا اليوم إلى كل الأيام المحددة', 'Copies this day\'s types and counts to every selected day')} onClick={() => repeatDay(currentDay)}>{text('كرّر على بقية الأيام', 'Repeat on the other days')}</button>}
+                                                    {selectedDays.length > 1 && <button type="button" className={btnSecondary} title={text('ينسخ أنواع وأعداد هذا اليوم إلى كل الأيام المحددة', 'Copies this day\'s types and counts to every selected day')} onClick={() => { setRepeatFrom(currentDay); setRepeatTargets([]); }}>{text('كرّر على بقية الأيام', 'Repeat on the other days')}</button>}
+                                                </div>
+                                            )}
+                                            {repeatFrom && selected.includes(repeatFrom) && (
+                                                <div className="mt-3 rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3 text-xs">
+                                                    <div className="mb-2 font-bold">{text('كرّر أنواع وأعداد ' + repeatFrom + ' على:', 'Repeat the types and counts of ' + repeatFrom + ' on:')}</div>
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {selectedDays.filter((day) => day !== repeatFrom).map((day) => (
+                                                            <label key={day} className={'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 font-bold ' + (repeatTargets.includes(day) ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]' : 'border-[var(--ac-line)]')}>
+                                                                <input type="checkbox" className="size-3" checked={repeatTargets.includes(day)} onChange={() => setRepeatTargets((current) => (current.includes(day) ? current.filter((other) => other !== day) : [...current, day]))} />
+                                                                {day.slice(8, 10)}/{day.slice(5, 7)}
+                                                            </label>
+                                                        ))}
+                                                    </div>
+                                                    <div className="mt-2 flex flex-wrap gap-2">
+                                                        <button type="button" className={btnSecondary} onClick={() => setRepeatTargets(selectedDays.filter((day) => day !== repeatFrom))}>{text('اختيار الكل', 'Select all')}</button>
+                                                        <button type="button" className={btnSecondary} onClick={() => setRepeatTargets([])}>{text('مسح', 'Clear')}</button>
+                                                        <button type="button" disabled={repeatTargets.length === 0} className={btnSecondary + ' !bg-[var(--ac-accent)] !text-white disabled:opacity-40'} onClick={() => { repeatDay(repeatFrom, repeatTargets); setNotice(text('كُرّر على ' + repeatTargets.length + ' يوم.', 'Repeated on ' + repeatTargets.length + ' day(s).')); setRepeatFrom(null); }}>{text('كرّر على المحدد (' + repeatTargets.length + ')', 'Repeat on selected (' + repeatTargets.length + ')')}</button>
+                                                        <button type="button" className={btnSecondary} onClick={() => setRepeatFrom(null)}>{text('إلغاء', 'Cancel')}</button>
+                                                    </div>
                                                 </div>
                                             )}
                                         </div>
@@ -2722,7 +2942,7 @@ export default function QuickEntry() {
                                                                 </td>
                                                             ))}
                                                             <td className="px-2 py-1.5 text-center font-bold tabular-nums">{dayTypes(day).reduce((sum, type) => sum + plannedOf(day, type), 0)}</td>
-                                                            <td className="px-2 py-1.5">{selectedDays.length > 1 && <button type="button" className={btnSecondary} onClick={() => repeatDay(day)}>{text('كرّر على الباقي', 'Repeat on the rest')}</button>}</td>
+                                                            <td className="px-2 py-1.5">{selectedDays.length > 1 && <button type="button" className={btnSecondary} onClick={() => { setRepeatFrom(day); setRepeatTargets([]); }}>{text('كرّر على الباقي', 'Repeat on the rest')}</button>}</td>
                                                         </tr>
                                                     ))}
                                                 </tbody>
@@ -2803,7 +3023,7 @@ export default function QuickEntry() {
                                                 return (
                                                     <Fragment key={date}>
                                                         <tr
-                                                            className="bg-[var(--ac-accent-soft,#e3eeff)]"
+                                                            className={group.length > 0 && group.every(isReady) ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100' : 'bg-[var(--ac-accent-soft,#e3eeff)]'}
                                                             style={dropMark?.where === 'day' && dropMark.id === date ? { boxShadow: 'inset 0 0 0 2px var(--ac-accent)' } : undefined}
                                                             onDragOver={(event) => {
                                                                 if (dragId === null) {
@@ -2845,7 +3065,7 @@ export default function QuickEntry() {
                                                                             onChange={(event) => pickMany(group.map((row) => row.id), event.target.checked)}
                                                                         />
                                                                         {(ar ? DAYS_AR : DAYS_EN)[weekday(date)]}&nbsp;<bdi dir="ltr">{date.slice(8)}/{date.slice(5, 7)}/{date.slice(0, 4)}</bdi>
-                                                                        <span className="ms-2 rounded-full bg-[var(--ac-surface)] px-2 py-0.5 text-[11px] text-[var(--ac-accent)]">{group.filter(isReady).length}/{group.length} {text('جاهز', 'ready')}</span>
+                                                                        <span className={'ms-2 rounded-full px-2 py-0.5 text-[11px] ' + (group.length > 0 && group.every(isReady) ? 'bg-emerald-600 font-bold text-white' : 'bg-[var(--ac-surface)] text-[var(--ac-accent)]')}>{group.length > 0 && group.every(isReady) ? '✓ ' : ''}{group.filter(isReady).length}/{group.length} {text('جاهز', 'ready')}</span>
                                                                         <span className="ms-2 text-xs font-normal text-[var(--ac-text-muted)]">{group.length} {text('صف', 'rows')} · {summary}</span>
                                                                     </span>
                                                                     <span className="flex items-center gap-1.5">
@@ -2889,9 +3109,9 @@ export default function QuickEntry() {
                         <section className={card}>
                             <h3 className="mb-2 flex items-center gap-2 text-sm font-bold"><CalendarDays size={16} />{text('الأيام', 'Days')} {filter === 'all' ? text('(كل الأنواع)', '(all types)') : '— ' + typeName(filter)}</h3>
                             <div className="mb-2 flex items-center justify-between gap-2">
-                                <button type="button" aria-label={text('الشهر السابق', 'Previous month')} className={btnSecondary} onClick={() => setMonth(Math.max(1, month - 1))}>‹</button>
+                                <button type="button" aria-label={text('الشهر السابق', 'Previous month')} className={btnSecondary} onClick={() => stepMonth(-1)}>‹</button>
                                 <b className="text-sm"><bdi dir="ltr">{String(month).padStart(2, '0')} / {year}</bdi></b>
-                                <button type="button" aria-label={text('الشهر التالي', 'Next month')} className={btnSecondary} onClick={() => setMonth(Math.min(12, month + 1))}>›</button>
+                                <button type="button" aria-label={text('الشهر التالي', 'Next month')} className={btnSecondary} onClick={() => stepMonth(1)}>›</button>
                             </div>
                             <div className="grid grid-cols-7 gap-1 text-center">
                                 {(ar ? ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'] : ['S', 'M', 'T', 'W', 'T', 'F', 'S']).map((label, index) => <span key={index} className="py-1 text-[11px] text-[var(--ac-text-muted)]">{label}</span>)}

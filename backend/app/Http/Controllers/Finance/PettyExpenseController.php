@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CashMovement;
 use App\Services\Finance\CashMovementService;
 use App\Services\Finance\FinanceAuthorization;
+use App\Services\Finance\QuickEntryService;
 use App\Services\Governance\ApprovalWorkflowService;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -97,6 +98,7 @@ class PettyExpenseController extends Controller
             'entries.*.category' => ['required', Rule::in(self::CATEGORIES)],
             'entries.*.amount' => ['required', 'numeric', 'gt:0', 'max:999999999999'],
             'entries.*.notes' => ['nullable', 'string', 'max:1000'],
+            'entries.*.item' => ['nullable', 'string', 'max:80'],
         ]);
 
         $currency = strtoupper((string) (app(TenantContext::class)->organization()->preferences['currency'] ?? 'ILS'));
@@ -136,7 +138,7 @@ class PettyExpenseController extends Controller
                     'method' => 'cash',
                     'account_label' => null,
                     'branch_label' => null,
-                    'cost_center' => null,
+                    'cost_center' => app(QuickEntryService::class)->canonicalPettyItem($entry['item'] ?? null),
                     'reference' => 'PETTY-'.$compactDate.'-'.$entry['category'],
                     'check_number' => null,
                     'check_bank' => null,

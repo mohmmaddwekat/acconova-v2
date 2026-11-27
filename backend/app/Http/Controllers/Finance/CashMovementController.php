@@ -574,6 +574,7 @@ class CashMovementController extends Controller
             'direction' => $movement->direction,
             'status' => $movement->status,
             'category' => $movement->category,
+            'cost_center' => $movement->cost_center,
             'party' => $movement->party ? [
                 'id' => $movement->party->id,
                 'name' => $movement->party->company_name ?: $movement->party->name,

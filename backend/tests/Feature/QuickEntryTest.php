@@ -247,6 +247,65 @@ class QuickEntryTest extends TestCase
         $this->assertSame('2026-05-05', $progress['staff']['last']);
     }
 
+    public function test_a_petty_item_spelled_a_little_differently_keeps_the_spelling_already_in_use(): void
+    {
+        $this->signIn();
+
+        $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'petty', 'date' => '2026-05-03', 'category' => 'operating_expense', 'amount' => '10', 'item' => 'ضيافة'],
+        ]])->assertOk();
+
+        $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'petty', 'date' => '2026-05-04', 'category' => 'operating_expense', 'amount' => '12', 'item' => ' ضيافه '],
+            ['type' => 'petty', 'date' => '2026-05-05', 'category' => 'operating_expense', 'amount' => '8', 'item' => 'فطور'],
+        ]])->assertOk();
+
+        $names = collect($this->getJson('/api/quick-entry/petty-items')->assertOk()->json('data'))->pluck('name', 'name')->keys()->sort()->values()->all();
+
+        $this->assertSame(['ضيافة', 'فطور'], $names);
+        $this->assertDatabaseHas('cash_movements', ['movement_date' => '2026-05-04', 'cost_center' => 'ضيافة']);
+    }
+
+    public function test_usage_counts_show_which_party_is_used_most(): void
+    {
+        $this->signIn();
+
+        $busy = $this->party('customer', 'Mohammad Busy');
+        $quiet = $this->party('customer', 'Mohammad Quiet');
+
+        $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'receipt', 'date' => '2026-02-06', 'party_id' => $busy, 'payment' => ['amount' => '10', 'method' => 'cash']],
+            ['type' => 'receipt', 'date' => '2026-02-07', 'party_id' => $busy, 'payment' => ['amount' => '10', 'method' => 'cash']],
+            ['type' => 'receipt', 'date' => '2026-02-08', 'party_id' => $quiet, 'payment' => ['amount' => '10', 'method' => 'cash']],
+        ]])->assertOk();
+
+        $parties = $this->getJson('/api/quick-entry/usage')->assertOk()->json('data.parties');
+
+        $this->assertSame(2, $parties[(string) $busy]);
+        $this->assertSame(1, $parties[(string) $quiet]);
+    }
+
+    public function test_hourly_attendance_keeps_hours_overtime_and_a_typed_day_amount(): void
+    {
+        $this->signIn();
+
+        $staffId = (int) $this->postJson('/api/staff', [
+            'name' => 'Hourly Worker', 'job_title' => 'Packer', 'basis' => 'hour', 'rate' => '10', 'monthly_allowance' => '0',
+            'currency' => 'ILS', 'started_on' => '2026-01-01',
+        ])->assertCreated()->json('data.id');
+
+        $results = $this->postJson('/api/quick-entry', [
+            'rows' => [
+                ['type' => 'attendance', 'date' => '2026-05-04', 'staff_id' => $staffId, 'attendance_status' => 'present', 'quantity' => 8, 'overtime_hours' => 2, 'overtime_rate' => 15],
+                ['type' => 'attendance', 'date' => '2026-05-05', 'staff_id' => $staffId, 'attendance_status' => 'present'],
+            ],
+        ])->assertOk()->json('data');
+
+        $this->assertTrue($results[0]['ok'], json_encode($results[0]));
+        $this->assertFalse($results[1]['ok']);
+        $this->assertDatabaseHas('staff_attendances', ['staff_member_id' => $staffId, 'status' => 'present', 'quantity' => '8.0000', 'overtime_hours' => '2.0000', 'overtime_rate' => '15.0000']);
+    }
+
     public function test_production_can_use_material_bought_the_same_day_even_when_entered_before_the_purchase(): void
     {
         $this->signIn();

@@ -45,6 +45,22 @@ class PettyExpenseTest extends TestCase
         $this->assertSame('PETTY-20260510-operating_expense', $movements->first()->reference);
     }
 
+    public function test_an_item_name_is_stored_and_a_respelled_one_reuses_the_first(): void
+    {
+        $this->signIn();
+
+        $this->postJson('/api/finance/petty-expenses', [
+            'movement_date' => '2026-05-10',
+            'entries' => [['category' => 'operating_expense', 'amount' => 10, 'item' => 'ضيافة']],
+        ])->assertCreated();
+        $this->postJson('/api/finance/petty-expenses', [
+            'movement_date' => '2026-05-11',
+            'entries' => [['category' => 'operating_expense', 'amount' => 12, 'item' => 'ضيافه']],
+        ])->assertCreated();
+
+        $this->assertSame(['ضيافة'], DB::table('cash_movements')->where('direction', 'outgoing')->pluck('cost_center')->unique()->values()->all());
+    }
+
     public function test_date_range_repeats_every_entry_on_each_day(): void
     {
         $this->signIn();
