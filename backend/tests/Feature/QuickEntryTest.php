@@ -263,7 +263,7 @@ class QuickEntryTest extends TestCase
         $names = collect($this->getJson('/api/quick-entry/petty-items')->assertOk()->json('data'))->pluck('name', 'name')->keys()->sort()->values()->all();
 
         $this->assertSame(['ضيافة', 'فطور'], $names);
-        $this->assertDatabaseHas('cash_movements', ['movement_date' => '2026-05-04', 'cost_center' => 'ضيافة']);
+        $this->assertSame('ضيافة', DB::table('cash_movements')->whereDate('movement_date', '2026-05-04')->value('cost_center'));
     }
 
     public function test_usage_counts_show_which_party_is_used_most(): void
