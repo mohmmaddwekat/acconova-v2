@@ -29,6 +29,9 @@ type SelectProps = Omit<
 > & {
     /** Force the search box on or off. By default it appears for lists of 7 options or more. */
     searchable?: boolean;
+    /** When the typed text matches nothing, offers to add it as a new option; called with the typed name. */
+    onCreate?: (name: string) => void;
+    createLabel?: (name: string) => string;
 };
 
 type WebAwesomeSelect = HTMLElement & {
@@ -39,6 +42,8 @@ type WebAwesomeSelect = HTMLElement & {
 /** Web Awesome treats an empty value as "nothing selected", so "All"-style options get a token. */
 const EMPTY = '__empty__';
 const SEARCH_THRESHOLD = 7;
+/** Lists longer than this keep only the chosen option in the page until they are opened (a screen can hold hundreds of selects). */
+const LAZY_THRESHOLD = 25;
 
 const toInternal = (value: string): string => (value === '' ? EMPTY : value);
 const fromInternal = (value: string): string => (value === EMPTY ? '' : value);
@@ -161,6 +166,8 @@ export function Select({
     disabled,
     children,
     searchable,
+    onCreate,
+    createLabel,
     name,
     required,
     id,
@@ -185,6 +192,8 @@ export function Select({
     const [query, setQuery] = useState('');
     /** The option the arrow keys are on while the search box has focus. */
     const [active, setActive] = useState<string | null>(null);
+    /** Long lists are only filled with every option while they are being used. */
+    const [opened, setOpened] = useState(false);
     const current = value !== undefined && value !== null
         ? String(value)
         : inner;
@@ -199,10 +208,14 @@ export function Select({
             option.label.toLowerCase().includes(needle),
         )
         : options;
-    const rendered = visible.some((option) => option.value === current)
-        || ! options.some((option) => option.value === current)
-        ? visible
-        : [...visible, options.find((option) => option.value === current) as OptionData];
+    const lazy = options.length > LAZY_THRESHOLD && ! opened;
+    const chosenOption = options.find((option) => option.value === current);
+    const rendered = lazy
+        ? (chosenOption ? [chosenOption] : [])
+        : visible.some((option) => option.value === current)
+            || ! chosenOption
+            ? visible
+            : [...visible, chosenOption];
 
     /*
      * A parent's onKeyDown (for example "Enter jumps to the next field") listens on the host in the
@@ -276,7 +289,7 @@ export function Select({
         return () => {
             cancelled = true;
         };
-    }, [current, options]);
+    }, [current, rendered.length]);
 
     useEffect(() => {
         const element = elementRef.current;
@@ -301,15 +314,38 @@ export function Select({
             setQuery('');
             setActive(null);
         };
+        // Fill the list just before it is used and empty it again afterwards.
+        const fill = (event: Event): void => {
+            if (event.type === 'keydown' && ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes((event as KeyboardEvent).key)) {
+                return;
+            }
+
+            setOpened(true);
+        };
+        const empty = (): void => {
+            window.setTimeout(() => {
+                if (! (element as unknown as { open?: boolean }).open) {
+                    setOpened(false);
+                }
+            }, 150);
+        };
 
         element.addEventListener('change', handleChange);
         element.addEventListener('wa-after-show', handleShow);
         element.addEventListener('wa-hide', handleHide);
+        element.addEventListener('pointerdown', fill, true);
+        element.addEventListener('keydown', fill, true);
+        element.addEventListener('wa-after-hide', empty);
+        element.addEventListener('focusout', empty);
 
         return () => {
             element.removeEventListener('change', handleChange);
             element.removeEventListener('wa-after-show', handleShow);
             element.removeEventListener('wa-hide', handleHide);
+            element.removeEventListener('pointerdown', fill, true);
+            element.removeEventListener('keydown', fill, true);
+            element.removeEventListener('wa-after-hide', empty);
+            element.removeEventListener('focusout', empty);
         };
     }, [name, id]);
 
@@ -413,6 +449,18 @@ export function Select({
         showSearch && visible.length === 0
             ? createElement('div', { key: '__none', className: 'ac-select-empty' },
                 document.documentElement.lang === 'ar' ? 'لا توجد نتائج' : 'No results')
+            : null,
+        onCreate && needle !== '' && ! options.some((option) => option.label.trim().toLowerCase() === needle)
+            ? createElement('button', {
+                key: '__create',
+                type: 'button',
+                className: 'ac-select-create',
+                onClick: (event: React.MouseEvent) => {
+                    event.stopPropagation();
+                    void (elementRef.current as unknown as { hide?: () => void } | null)?.hide?.();
+                    onCreate(query.trim());
+                },
+            }, createLabel ? createLabel(query.trim()) : '+ ' + query.trim())
             : null,
     );
 

@@ -1,6 +1,7 @@
 import { KeepOpenToggle } from '@/components/data/KeepOpenToggle';
 import { apiRequest } from '@/lib/http';
 import { useLiveSoftRefresh } from '@/lib/live';
+import { quickCreateParty } from '@/lib/quickParty';
 import {
     useGlobalSave,
     useUnsavedChanges,
@@ -295,9 +296,18 @@ export function CashForm({
         900,
     );
 
-    const parties = lookups.parties.filter((party) =>
-        party.roles.includes(incoming ? 'customer' : 'supplier'),
-    );
+    // A party added from the picker is usable at once, before the next refresh of the lists brings it in.
+    const [addedParties, setAddedParties] = useState<Array<{ id: number; name: string; roles: string[] }>>([]);
+
+    const parties = [
+        ...lookups.parties.filter((party) =>
+            party.roles.includes(incoming ? 'customer' : 'supplier'),
+        ),
+        ...addedParties.filter(
+            (party) => party.roles.includes(incoming ? 'customer' : 'supplier')
+                && ! lookups.parties.some((known) => known.id === party.id && known.roles.includes(incoming ? 'customer' : 'supplier')),
+        ),
+    ] as typeof lookups.parties;
 
     const selectedParty = lookups.parties.find(
         (party) => String(party.id) === partyId,
@@ -1240,6 +1250,17 @@ export function CashForm({
                                 <Select
                                     className={financeInput + ' mt-2'}
                                     value={partyId}
+                                    createLabel={(name) => '+ ' + (incoming ? text('إضافة عميل «', 'Add customer "') : text('إضافة مورد «', 'Add supplier "')) + name + (ar ? '»' : '"')}
+                                    onCreate={(name) => {
+                                        void quickCreateParty(name, incoming ? 'customer' : 'supplier', [...lookups.parties, ...addedParties], ar)
+                                            .then((created) => {
+                                                if (created) {
+                                                    setAddedParties((current) => [...current.filter((party) => party.id !== created.id), created]);
+                                                    setPartyId(String(created.id));
+                                                }
+                                            })
+                                            .catch((failure) => setError(apiErrorText(failure)));
+                                    }}
                                     onChange={(event) => setPartyId(event.target.value)}
                                 >
                                     <option value="">

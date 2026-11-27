@@ -285,6 +285,21 @@ class QuickEntryTest extends TestCase
         $this->assertSame(1, $parties[(string) $quiet]);
     }
 
+    public function test_a_supplier_can_be_given_the_customer_role_with_one_patch(): void
+    {
+        $this->signIn();
+
+        $id = $this->party('supplier', 'Bahaa Supplier');
+
+        $this->patchJson("/api/parties/{$id}", ['roles' => ['supplier', 'customer']])
+            ->assertOk()
+            ->assertJsonCount(2, 'data.roles');
+
+        $lookups = collect($this->getJson('/api/finance/lookups')->assertOk()->json('parties'))->firstWhere('id', $id);
+
+        $this->assertEqualsCanonicalizing(['customer', 'supplier'], $lookups['roles']);
+    }
+
     public function test_hourly_attendance_keeps_hours_overtime_and_a_typed_day_amount(): void
     {
         $this->signIn();

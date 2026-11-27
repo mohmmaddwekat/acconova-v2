@@ -2,6 +2,7 @@ import { PettyItemPicker, itemKey, type PettyItem } from '@/components/data/Pett
 import { Select } from '@/components/ui/Select';
 import { AppShell } from '@/layouts/AppShell';
 import { apiRequest } from '@/lib/http';
+import { quickCreateParty } from '@/lib/quickParty';
 import { useLocale } from '@/lib/i18n';
 import { useLiveRefresh } from '@/lib/live';
 import { apiErrorText } from '@/pages/Finance/shared';
@@ -675,8 +676,16 @@ export default function QuickEntry() {
     const byUsage = <T extends { id: number; name: string }>(items: T[], counts: Record<string, number>): T[] => [...items].sort(
         (a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0) || a.name.localeCompare(b.name),
     );
-    const customers = useMemo(() => byUsage((lookups?.parties ?? []).filter((party) => party.roles.includes('customer')), usage.parties), [lookups, usage]);
-    const suppliers = useMemo(() => byUsage((lookups?.parties ?? []).filter((party) => party.roles.includes('supplier')), usage.parties), [lookups, usage]);
+    // Parties added from a picker show at once, before the next refresh of the lists brings them in.
+    const [addedParties, setAddedParties] = useState<Array<{ id: number; name: string; roles: string[] }>>([]);
+    const withAdded = (role: 'customer' | 'supplier') => {
+        const known = (lookups?.parties ?? []).filter((party) => party.roles.includes(role));
+        const ids = new Set(known.map((party) => party.id));
+
+        return [...known, ...addedParties.filter((party) => party.roles.includes(role) && ! ids.has(party.id))];
+    };
+    const customers = useMemo(() => byUsage(withAdded('customer') as Array<{ id: number; name: string }>, usage.parties), [lookups, usage, addedParties]);
+    const suppliers = useMemo(() => byUsage(withAdded('supplier') as Array<{ id: number; name: string }>, usage.parties), [lookups, usage, addedParties]);
     const products = useMemo(() => byUsage(lookups?.products ?? [], usage.products), [lookups, usage]);
     const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
     const typeName = (type: RowType): string => ar ? META[type].ar : META[type].en;
@@ -2054,7 +2063,26 @@ export default function QuickEntry() {
         if (meta.party) {
             return (
                 <>
-                    <Select data-main data-row={row.id} className={field + bad(row, 'party')} value={row.partyId ?? ''} onChange={(event) => patch(row.id, { partyId: event.target.value ? Number(event.target.value) : null })}>
+                    <Select
+                        data-main
+                        data-row={row.id}
+                        className={field + bad(row, 'party')}
+                        value={row.partyId ?? ''}
+                        createLabel={(name) => '+ ' + (meta.party === 'c' ? text('إضافة عميل «', 'Add customer "') : text('إضافة مورد «', 'Add supplier "')) + name + (ar ? '»' : '"')}
+                        onCreate={(name) => {
+                            const role = meta.party === 'c' ? 'customer' : 'supplier';
+
+                            void quickCreateParty(name, role, [...(lookups?.parties ?? []), ...addedParties], ar)
+                                .then((created) => {
+                                    if (created) {
+                                        setAddedParties((current) => [...current.filter((party) => party.id !== created.id), created]);
+                                        patch(row.id, { partyId: created.id });
+                                    }
+                                })
+                                .catch((failure) => setError(apiErrorText(failure)));
+                        }}
+                        onChange={(event) => patch(row.id, { partyId: event.target.value ? Number(event.target.value) : null })}
+                    >
                         <option value="">{meta.party === 'c' ? text('اسم العميل', 'Customer') : text('اسم المورد', 'Supplier')}</option>
                         {(meta.party === 'c' ? customers : suppliers).map((party) => <option key={party.id} value={party.id}>{party.name}</option>)}
                     </Select>
