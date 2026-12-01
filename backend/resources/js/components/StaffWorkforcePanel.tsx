@@ -150,7 +150,7 @@ export function StaffWorkforcePanel({
     const copy = ar
         ? {
               attendance: 'الحضور والإضافي',
-              attendanceHelp: 'سجل يوم العمل أو الغياب. ويمكنك الوصول لأي سجل قديم بسرعة من البحث والفلاتر أدناه.',
+              attendanceHelp: 'سجّل الحضور أو الغياب؛ الراتب الأساسي الشهري يُحتسب تلقائيًا، والغياب المسجّل فقط يخصم منه. يمكنك تغيير أجر الموظف اليومي لهذا اليوم من خانة مبلغ اليوم.',
               present: 'حاضر',
               absent: 'غائب',
               date: 'التاريخ',
@@ -163,7 +163,7 @@ export function StaffWorkforcePanel({
               deductionOverride: 'خصم الغياب (اختياري)',
               deductionOverridePlaceholder: 'تلقائي',
               dayAmount: 'مبلغ اليوم (اختياري)',
-              dayAmountPlaceholder: 'فارغ = يُحسب تلقائياً من الراتب',
+              dayAmountPlaceholder: 'فارغ = يُستخدم أجر الموظف المعتاد',
               saveAttendance: 'تسجيل الحضور',
               history: 'سجل الحضور',
               search: 'بحث بالتاريخ أو الملاحظة…',
@@ -207,7 +207,7 @@ export function StaffWorkforcePanel({
           }
         : {
               attendance: 'Attendance & overtime',
-              attendanceHelp: 'Record a workday or absence, then use the filters below to find any historical record quickly.',
+              attendanceHelp: 'Record attendance or an absence; base monthly salary accrues automatically and only recorded absences deduct from it. Change a daily employee’s pay for this date using Day amount.',
               present: 'Present',
               absent: 'Absent',
               date: 'Date',
@@ -220,7 +220,7 @@ export function StaffWorkforcePanel({
               deductionOverride: 'Absence deduction (optional)',
               deductionOverridePlaceholder: 'Auto',
               dayAmount: 'Day amount (optional)',
-              dayAmountPlaceholder: 'Empty = calculated from the salary',
+              dayAmountPlaceholder: 'Empty = use the employee’s usual rate',
               saveAttendance: 'Record attendance',
               history: 'Attendance history',
               search: 'Search date or note…',
