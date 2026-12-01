@@ -62,6 +62,20 @@ class StaffMonthlyEntitlementService
         $generatedPeriods = $generatedEntries
             ->map(fn (StaffEntry $entry): string => substr((string) $entry->occurred_on, 0, 7));
 
+        $generatedAllowanceEntries = StaffEntry::withTrashed()
+            ->where('staff_member_id', $member->id)
+            ->where('kind', 'monthly_allowance')
+            ->get()
+            ->filter(function (StaffEntry $entry): bool {
+                $terms = is_array($entry->terms) ? $entry->terms : [];
+
+                return (bool) ($terms['accrual'] ?? false);
+            })
+            ->values();
+
+        $generatedAllowancePeriods = $generatedAllowanceEntries
+            ->map(fn (StaffEntry $entry): string => substr((string) $entry->occurred_on, 0, 7));
+
         $adjustmentEntryPeriods = StaffEntry::withTrashed()
             ->where('staff_member_id', $member->id)
             ->whereIn('kind', ['allowance', 'bonus', 'deduction'])
@@ -103,6 +117,7 @@ class StaffMonthlyEntitlementService
 
         $attendancePeriods
             ->merge($generatedPeriods)
+            ->merge($generatedAllowancePeriods)
             ->merge($adjustmentEntryPeriods)
             ->merge($monthlyPeriods)
             ->unique()
@@ -113,6 +128,7 @@ class StaffMonthlyEntitlementService
                 $createdBy,
                 $history,
                 $generatedEntries,
+                $generatedAllowanceEntries,
             ): void {
                 $this->syncPeriod(
                     $member,
@@ -120,6 +136,14 @@ class StaffMonthlyEntitlementService
                     $createdBy,
                     $history,
                     $generatedEntries,
+                );
+
+                $this->syncMonthlyAllowanceForPeriod(
+                    $member,
+                    $period,
+                    $createdBy,
+                    $history,
+                    $generatedAllowanceEntries,
                 );
 
                 $this->syncAdjustmentsForPeriod(
@@ -280,7 +304,7 @@ class StaffMonthlyEntitlementService
             ->pluck('staff_member_id');
 
         $generatedMemberIds = StaffEntry::withTrashed()
-            ->where('kind', 'work')
+            ->whereIn('kind', ['work', 'monthly_allowance'])
             ->get()
             ->filter(function (StaffEntry $entry): bool {
                 $terms = is_array($entry->terms) ? $entry->terms : [];
@@ -491,6 +515,89 @@ class StaffMonthlyEntitlementService
                 'expected_work_days' => $expectedWorkDays,
                 'accrual_through' => $accrualEnd->toDateString(),
                 'missing_attendance_deducted' => false,
+            ],
+        ];
+
+        if ($entry) {
+            if ($entry->trashed()) {
+                $entry->restore();
+            }
+
+            $entry->update($payload);
+
+            return;
+        }
+
+        StaffEntry::create([
+            ...$payload,
+            'staff_member_id' => $member->id,
+            'created_by' => $createdBy,
+            'request_id' => (string) Str::uuid(),
+        ]);
+    }
+
+    /**
+     * Synchronize the employee's recurring monthly allowance for one period.
+     *
+     * @param  Collection<int, StaffEntry>  $history
+     * @param  Collection<int, StaffEntry>  $generatedEntries
+     */
+    private function syncMonthlyAllowanceForPeriod(
+        StaffMember $member,
+        string $period,
+        int $createdBy,
+        Collection $history,
+        Collection $generatedEntries,
+    ): void {
+        $month = CarbonImmutable::createFromFormat('!Y-m', $period);
+
+        if (! $month) {
+            return;
+        }
+
+        $monthStart = $month->startOfMonth();
+        $monthEnd = $month->endOfMonth();
+        $terms = $this->termsAt($member, $monthStart->toDateString(), $history);
+        $employmentStart = substr((string) ($terms['started_on'] ?? $member->started_on), 0, 10);
+
+        $amountUnits = ($terms['basis'] ?? null) === 'month'
+            && ($terms['active'] ?? true)
+            && $employmentStart <= $monthStart->toDateString()
+            ? Decimal::toUnits((string) ($terms['monthly_allowance'] ?? '0'))
+            : 0;
+
+        $periodEntries = $generatedEntries
+            ->filter(fn (StaffEntry $entry): bool => substr((string) $entry->occurred_on, 0, 7) === $period)
+            ->values();
+
+        $entry = $periodEntries->first();
+
+        foreach ($periodEntries->slice(1) as $duplicate) {
+            if (! $duplicate->trashed()) {
+                $duplicate->delete();
+            }
+        }
+
+        if ($amountUnits <= 0) {
+            if ($entry && ! $entry->trashed()) {
+                $entry->delete();
+            }
+
+            return;
+        }
+
+        $payload = [
+            'kind' => 'monthly_allowance',
+            'occurred_on' => $monthStart->toDateString(),
+            'quantity' => null,
+            'rate' => null,
+            'amount' => Decimal::fromUnits($amountUnits),
+            'notes' => 'Monthly allowance '.$period,
+            'terms' => [
+                'basis' => 'month',
+                'currency' => (string) ($terms['currency'] ?? $member->currency),
+                'accrual' => true,
+                'period' => $period,
             ],
         ];
 
