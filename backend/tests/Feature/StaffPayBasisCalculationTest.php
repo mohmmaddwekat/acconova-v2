@@ -83,6 +83,7 @@ class StaffPayBasisCalculationTest extends TestCase
 
     public function test_monthly_salary_only_deducts_explicit_absence_and_missing_days_are_neutral(): void
     {
+        $this->travelTo(now()->setDate(2026, 1, 31));
         $staffId = $this->employee('month', '2600');
         $this->attendance($staffId, '2026-01-05', 'present', '1.0000');
         $this->attendance($staffId, '2026-01-06', 'absent', '0.0000');
