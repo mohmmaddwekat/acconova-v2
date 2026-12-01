@@ -159,7 +159,9 @@ class StaffFixedMonthlySalaryTest extends TestCase
     /** @param  array<string, mixed>  $preferences */
     private function preferences(array $preferences): void
     {
-        $this->organization->update(['preferences' => $preferences]);
+        $this->organization->preferences = $preferences;
+        $this->organization->save();
+        $this->assertSame($preferences, $this->organization->fresh()->preferences);
         app(TenantContext::class)->set($this->organization, OrganizationRole::Owner);
     }
 

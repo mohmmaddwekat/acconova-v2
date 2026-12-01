@@ -353,8 +353,8 @@ class StaffAttendanceHistoryController extends Controller
                 $typedUnits = Decimal::toUnits((string) ($row['day_amount_override'] ?? '0'));
                 $shareUnits = $typedUnits > 0
                     ? $typedUnits
-                    : ($expectedDays > 0
-                        ? intdiv($rateUnits + intdiv($expectedDays, 2), $expectedDays)
+                    : ($calendarDays > 0
+                        ? intdiv($rateUnits + intdiv($calendarDays, 2), $calendarDays)
                         : 0);
 
                 $row['earned'] = Decimal::fromUnits($shareUnits + $overtimeUnits);
