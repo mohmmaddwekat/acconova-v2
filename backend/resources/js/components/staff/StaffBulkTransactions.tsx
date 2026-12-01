@@ -106,7 +106,7 @@ export function StaffBulkTransactions() {
     const batchId = useRef<string>(crypto.randomUUID());
 
     const kinds: { value: Kind; label: string }[] = [
-        { value: 'payment', label: ar ? 'دفعة للموظف' : 'Payment' },
+        { value: 'payment', label: ar ? 'دفع راتب مستحق' : 'Salary payment' },
         { value: 'bonus', label: ar ? 'مكافأة' : 'Bonus' },
         { value: 'allowance', label: ar ? 'بدل' : 'Allowance' },
         { value: 'deduction', label: ar ? 'خصم' : 'Deduction' },
@@ -290,6 +290,15 @@ export function StaffBulkTransactions() {
                         <Select value={kind} onChange={(event) => setKind(event.target.value as Kind)} className={`${field} mt-1`}>
                             {kinds.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                         </Select>
+                        <p className="mt-1 text-[10px] leading-4 text-[var(--ac-text-muted)]">
+                            {kind === 'payment'
+                                ? (ar ? 'يسجل مبلغًا دُفع فعليًا ويقلل المستحق. الراتب الأساسي يُحتسب تلقائيًا.' : 'Records money actually paid and reduces the balance due. Base salary accrues automatically.')
+                                : kind === 'advance'
+                                    ? (ar ? 'اختر السلفة فقط إذا كان المبلغ مقدّمًا للموظف.' : 'Choose advance only when the money is an advance to the employee.')
+                                    : kind === 'deduction'
+                                        ? (ar ? 'خصم لمرة واحدة؛ للخصم المستمر استخدم بندًا متكررًا في ملف الموظف.' : 'One-time deduction; use a recurring item in the employee profile for ongoing deductions.')
+                                        : (ar ? 'إضافة لمرة واحدة؛ استخدم بندًا متكررًا في ملف الموظف إذا كانت مستمرة.' : 'One-time addition; use a recurring item in the employee profile if it should continue.')}
+                        </p>
                     </label>
                     <label className="text-[10px] font-semibold">
                         {ar ? 'التاريخ' : 'Date'}
