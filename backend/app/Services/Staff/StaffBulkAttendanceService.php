@@ -46,7 +46,6 @@ class StaffBulkAttendanceService
 
         $historyByMember = StaffEntry::whereIn('staff_member_id', $ids)
             ->where('kind', 'terms')
-            ->whereDate('occurred_on', '<=', $monthEnd->toDateString())
             ->orderBy('occurred_on')
             ->orderBy('id')
             ->get()
@@ -458,18 +457,7 @@ class StaffBulkAttendanceService
             ->groupBy('staff_member_id');
 
         $orgPreferences = app(TenantContext::class)->organization()->preferences ?? [];
-        $fixedWorkDays = (int) ($orgPreferences['staff_working_days_per_month'] ?? 0);
-
-        if ($fixedWorkDays >= 20 && $fixedWorkDays <= 31) {
-            $expectedWorkDays = $fixedWorkDays;
-        } else {
-            $expectedWorkDays = 0;
-            for ($day = $monthStart; $day->lte($monthEnd); $day = $day->addDay()) {
-                if (! $day->isFriday()) {
-                    $expectedWorkDays++;
-                }
-            }
-        }
+        $expectedWorkDays = app(StaffMonthlyEntitlementService::class)->expectedWorkDays($monthStart, $monthEnd);
 
         if ($expectedWorkDays <= 0) {
             return;
@@ -478,94 +466,15 @@ class StaffBulkAttendanceService
         foreach ($members as $member) {
             $history = $historyByMember->get($member->id, collect());
             $memberAttendance = $attendance->get($member->id, collect());
-            $startedOn = CarbonImmutable::parse((string) $member->started_on)->startOfDay();
-            $weightedRateUnits = 0;
-            $overridePaidUnits = 0;
-            $overrideDeltaUnits = 0;
-            $presentDays = 0;
-            $absentDays = 0;
-            $missingDays = 0;
-            $payableDays = 0;
-            $lastRate = null;
-            $totalAbsentDeductionUnits = 0;
-            $implicitAbsentDays = 0;
-            $globalDeductionUnits = Decimal::toUnits((string) ($orgPreferences['absent_deduction_per_day'] ?? '0'));
-            $hasExplicitDeductions = $globalDeductionUnits > 0;
-
-            for ($day = $monthStart; $day->lte($accrualEnd); $day = $day->addDay()) {
-                if ($day->isFriday() || $day->lt($startedOn)) {
-                    continue;
-                }
-
-                $terms = $this->termsAt($member, $day->toDateString(), $history);
-
-                if (($terms['basis'] ?? null) !== 'month' || ! ($terms['active'] ?? true)) {
-                    continue;
-                }
-
-                $rate = (string) ($terms['rate'] ?? $member->rate ?? '0');
-                $rateUnits = Decimal::toUnits($rate);
-
-                if ($rateUnits <= 0) {
-                    continue;
-                }
-
-                $attendanceRow = $memberAttendance->get($day->toDateString());
-                $status = $attendanceRow?->status;
-
-                if ($status === 'absent') {
-                    $absentDays++;
-                    $lastRate = $rate;
-
-                    $overrideUnits = Decimal::toUnits((string) ($attendanceRow->deduction_override ?? '0'));
-
-                    if ($overrideUnits > 0) {
-                        $totalAbsentDeductionUnits += $overrideUnits;
-                        $hasExplicitDeductions = true;
-                    } elseif ($globalDeductionUnits > 0) {
-                        $totalAbsentDeductionUnits += $globalDeductionUnits;
-                    } else {
-                        $implicitAbsentDays++;
-                    }
-
-                    continue;
-                }
-
-                $dayOverrideUnits = $status === 'present'
-                    ? Decimal::toUnits((string) ($attendanceRow->day_amount_override ?? '0'))
-                    : 0;
-
-                if ($status === 'present') {
-                    $presentDays++;
-                } else {
-                    $missingDays++;
-                }
-
-                if ($dayOverrideUnits > 0) {
-                    $overridePaidUnits += $dayOverrideUnits;
-                    $overrideDeltaUnits += $dayOverrideUnits - intdiv($rateUnits + intdiv($expectedWorkDays, 2), $expectedWorkDays);
-                } else {
-                    $weightedRateUnits += $rateUnits;
-                }
-
-                $payableDays++;
-                $lastRate = $rate;
-            }
-
-            if ($hasExplicitDeductions && $lastRate !== null) {
-                $lastRateUnits = Decimal::toUnits($lastRate);
-                $autoDeductionPerDay = $expectedWorkDays > 0
-                    ? intdiv($lastRateUnits + intdiv($expectedWorkDays, 2), $expectedWorkDays)
-                    : 0;
-                $amountUnits = max(
-                    0,
-                    $lastRateUnits - $totalAbsentDeductionUnits - $implicitAbsentDays * $autoDeductionPerDay + $overrideDeltaUnits,
-                );
-            } else {
-                $amountUnits = ($payableDays > 0
-                    ? intdiv($weightedRateUnits + intdiv($expectedWorkDays, 2), $expectedWorkDays)
-                    : 0) + $overridePaidUnits;
-            }
+            $salary = app(StaffMonthlySalaryCalculator::class)->calculate(
+                $monthStart,
+                $accrualEnd,
+                $memberAttendance,
+                fn (string $date): array => $this->termsAt($member, $date, $history),
+                $expectedWorkDays,
+                Decimal::toUnits((string) ($orgPreferences['absent_deduction_per_day'] ?? '0')),
+            );
+            $amountUnits = $salary['amount_units'];
             $entries = $generated->get($member->id, collect())->values();
             $entry = $entries->first();
 
@@ -586,8 +495,8 @@ class StaffBulkAttendanceService
             $payload = [
                 'kind' => 'work',
                 'occurred_on' => $monthStart->toDateString(),
-                'quantity' => number_format($payableDays, 4, '.', ''),
-                'rate' => $lastRate ?? (string) $member->rate,
+                'quantity' => number_format($salary['payable_days'], 4, '.', ''),
+                'rate' => $salary['rate'] ?? (string) $member->rate,
                 'amount' => Decimal::fromUnits($amountUnits),
                 'notes' => 'Attendance salary '.$monthStart->format('Y-m'),
                 'terms' => [
@@ -595,11 +504,12 @@ class StaffBulkAttendanceService
                     'currency' => $member->currency,
                     'attendance_salary' => true,
                     'period' => $monthStart->format('Y-m'),
-                    'present_days' => $presentDays,
-                    'absent_days' => $absentDays,
-                    'missing_days' => $missingDays,
-                    'payable_days' => $payableDays,
+                    'present_days' => $salary['present_days'],
+                    'absent_days' => $salary['absent_days'],
+                    'missing_days' => $salary['missing_days'],
+                    'payable_days' => $salary['payable_days'],
                     'expected_work_days' => $expectedWorkDays,
+                    'calendar_days' => $salary['calendar_days'],
                     'accrual_through' => $accrualEnd->toDateString(),
                     'missing_attendance_deducted' => false,
                     'bulk_attendance' => true,

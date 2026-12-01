@@ -376,105 +376,16 @@ class StaffMonthlyEntitlementService
             ->get()
             ->keyBy(fn (object $row): string => substr((string) $row->occurred_on, 0, 10));
 
-        $weightedMonthlyRateUnits = 0;
-        $overridePaidUnits = 0;
-        $overrideDeltaUnits = 0;
-        $presentDays = 0;
-        $absentDays = 0;
-        $missingDays = 0;
-        $payableDays = 0;
-        $lastMonthlyRate = null;
-        $startedOn = CarbonImmutable::parse((string) $member->started_on)->startOfDay();
         $orgPrefs = app(TenantContext::class)->organization()->preferences ?? [];
-        $globalDeductionUnits = Decimal::toUnits((string) ($orgPrefs['absent_deduction_per_day'] ?? '0'));
-        $totalAbsentDeductionUnits = 0;
-        $implicitAbsentDays = 0;
-        $hasExplicitDeductions = $globalDeductionUnits > 0;
-
-        for ($date = $monthStart; $date->lte($accrualEnd); $date = $date->addDay()) {
-            if ($date->isFriday() || $date->lt($startedOn)) {
-                continue;
-            }
-
-            $terms = $this->termsAt($member, $date->toDateString(), $history);
-
-            if (
-                ($terms['basis'] ?? null) !== 'month'
-                || ! ($terms['active'] ?? true)
-            ) {
-                continue;
-            }
-
-            $rate = (string) ($terms['rate'] ?? '0');
-            $rateUnits = Decimal::toUnits($rate);
-
-            if ($rateUnits <= 0) {
-                continue;
-            }
-
-            $row = $attendance->get($date->toDateString());
-            $status = $row?->status !== null
-                ? (string) $row->status
-                : null;
-
-            if ($status === 'absent') {
-                $absentDays++;
-                $lastMonthlyRate = $rate;
-
-                $overrideUnits = $row ? Decimal::toUnits((string) ($row->deduction_override ?? '0')) : 0;
-
-                if ($overrideUnits > 0) {
-                    $totalAbsentDeductionUnits += $overrideUnits;
-                    $hasExplicitDeductions = true;
-                } elseif ($globalDeductionUnits > 0) {
-                    $totalAbsentDeductionUnits += $globalDeductionUnits;
-                } else {
-                    $implicitAbsentDays++;
-                }
-
-                continue;
-            }
-
-            $dayOverrideUnits = $status === 'present' && $row
-                ? Decimal::toUnits((string) ($row->day_amount_override ?? '0'))
-                : 0;
-
-            if ($status === 'present') {
-                $presentDays++;
-            } else {
-                $missingDays++;
-            }
-
-            // Missing attendance is deliberately neutral. Only an explicit
-            // absent record removes that workday from monthly entitlement.
-            if ($dayOverrideUnits > 0) {
-                $overridePaidUnits += $dayOverrideUnits;
-                $overrideDeltaUnits += $dayOverrideUnits - intdiv($rateUnits + intdiv($expectedWorkDays, 2), $expectedWorkDays);
-            } else {
-                $weightedMonthlyRateUnits += $rateUnits;
-            }
-
-            $payableDays++;
-            $lastMonthlyRate = $rate;
-        }
-
-        if ($hasExplicitDeductions && $lastMonthlyRate !== null) {
-            $lastRateUnits = Decimal::toUnits($lastMonthlyRate);
-            $autoDeductionPerDay = $expectedWorkDays > 0
-                ? intdiv($lastRateUnits + intdiv($expectedWorkDays, 2), $expectedWorkDays)
-                : 0;
-            $amountUnits = max(
-                0,
-                $lastRateUnits - $totalAbsentDeductionUnits - $implicitAbsentDays * $autoDeductionPerDay + $overrideDeltaUnits,
-            );
-        } else {
-            $amountUnits = ($payableDays > 0
-                ? intdiv(
-                    $weightedMonthlyRateUnits + intdiv($expectedWorkDays, 2),
-                    $expectedWorkDays,
-                )
-                : 0) + $overridePaidUnits;
-        }
+        $salary = app(StaffMonthlySalaryCalculator::class)->calculate(
+            $monthStart,
+            $accrualEnd,
+            $attendance,
+            fn (string $date): array => $this->termsAt($member, $date, $history),
+            $expectedWorkDays,
+            Decimal::toUnits((string) ($orgPrefs['absent_deduction_per_day'] ?? '0')),
+        );
+        $amountUnits = $salary['amount_units'];
 
         $periodEntries = $generatedEntries
             ->filter(fn (StaffEntry $entry): bool => substr((string) $entry->occurred_on, 0, 7) === $period)
@@ -499,8 +410,8 @@ class StaffMonthlyEntitlementService
         $payload = [
             'kind' => 'work',
             'occurred_on' => $monthStart->toDateString(),
-            'quantity' => number_format($payableDays, 4, '.', ''),
-            'rate' => $lastMonthlyRate ?? (string) $member->rate,
+            'quantity' => number_format($salary['payable_days'], 4, '.', ''),
+            'rate' => $salary['rate'] ?? (string) $member->rate,
             'amount' => Decimal::fromUnits($amountUnits),
             'notes' => 'Attendance salary '.$period,
             'terms' => [
@@ -508,11 +419,12 @@ class StaffMonthlyEntitlementService
                 'currency' => $member->currency,
                 'attendance_salary' => true,
                 'period' => $period,
-                'present_days' => $presentDays,
-                'absent_days' => $absentDays,
-                'missing_days' => $missingDays,
-                'payable_days' => $payableDays,
+                'present_days' => $salary['present_days'],
+                'absent_days' => $salary['absent_days'],
+                'missing_days' => $salary['missing_days'],
+                'payable_days' => $salary['payable_days'],
                 'expected_work_days' => $expectedWorkDays,
+                'calendar_days' => $salary['calendar_days'],
                 'accrual_through' => $accrualEnd->toDateString(),
                 'missing_attendance_deducted' => false,
             ],
@@ -728,9 +640,8 @@ class StaffMonthlyEntitlementService
     }
 
     /**
-     * How many working days (non-Friday, or a tenant-fixed override) a month
-     * holds. Exposed publicly so other reports can show the same per-day
-     * share of a monthly salary that the entitlement sync itself uses.
+     * Divisor for automatic absence deductions only. The agreed monthly base
+     * and partial employment periods use calendar days instead.
      */
     public function expectedWorkDays(
         CarbonImmutable $monthStart,

@@ -193,7 +193,7 @@ class StaffAttendanceImportPayrollTest extends TestCase
             'kind' => 'work',
             'occurred_on' => '2026-09-01',
             'quantity' => '1.0000',
-            'amount' => '100.0000',
+            'amount' => '86.6667',
         ]);
     }
 }

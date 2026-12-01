@@ -327,7 +327,6 @@ class StaffAttendanceHistoryController extends Controller
             $workByAttendance,
             $overtimeByAttendance,
             $history,
-            $entitlements,
         ): array {
             $row = (array) $row;
             $date = substr((string) $row['occurred_on'], 0, 10);
@@ -349,7 +348,7 @@ class StaffAttendanceHistoryController extends Controller
 
             if ($basis === 'month' && (string) $row['status'] === 'present') {
                 $monthStart = CarbonImmutable::parse($date)->startOfMonth();
-                $expectedDays = $entitlements->expectedWorkDays($monthStart, $monthStart->endOfMonth());
+                $calendarDays = $monthStart->daysInMonth;
                 $rateUnits = Decimal::toUnits((string) ($terms['rate'] ?? $member->rate ?? '0'));
                 $typedUnits = Decimal::toUnits((string) ($row['day_amount_override'] ?? '0'));
                 $shareUnits = $typedUnits > 0

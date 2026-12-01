@@ -88,8 +88,8 @@ class StaffPayBasisCalculationTest extends TestCase
         $this->attendance($staffId, '2026-01-05', 'present', '1.0000');
         $this->attendance($staffId, '2026-01-06', 'absent', '0.0000');
 
-        // January 2026 has 26 non-Friday workdays. One explicit absence leaves
-        // 25 payable days: 2600 * 25 / 26 = 2500. Missing days do not deduct.
+        // Full salary is 2600; the default absence divisor is 26 workdays.
+        // One explicit absence deducts 100. Missing attendance is neutral.
         $this
             ->getJson('/api/staff/'.$staffId.'/ledger')
             ->assertOk()
@@ -105,13 +105,13 @@ class StaffPayBasisCalculationTest extends TestCase
 
         DB::table('staff_members')->where('id', $staffId)->update(['active' => false]);
 
-        // Worked 1, 3, 4 and 5 January (Friday excluded) out of 26 workdays:
-        // 2600 * 4 / 26 = 400. Nothing accrues after the last attendance.
+        // Employment through January 5 earns 2600 * 5 / 31, including Friday.
+        // Nothing accrues after the last attendance of this legacy stopped employee.
         $this
             ->getJson('/api/staff/'.$staffId.'/ledger')
             ->assertOk()
-            ->assertJsonPath('totals.work', '400.0000')
-            ->assertJsonPath('member.payroll_summary.remaining_due', '400.0000');
+            ->assertJsonPath('totals.work', '419.3548')
+            ->assertJsonPath('member.payroll_summary.remaining_due', '419.3548');
     }
 
     private function employee(string $basis, string $rate): int

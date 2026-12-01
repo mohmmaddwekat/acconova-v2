@@ -13,7 +13,7 @@ use Tests\TestCase;
 
 /**
  * A typed amount for a day wins over the automatic one (salary shared over the
- * working days, or the day rate); with nothing typed the automatic amount stays.
+ * calendar days, or the day rate); with nothing typed the automatic amount stays.
  */
 class StaffDayAmountOverrideTest extends TestCase
 {
@@ -53,15 +53,15 @@ class StaffDayAmountOverrideTest extends TestCase
     {
         $automatic = $this->staff('month', '3000');
         $this->attendance($automatic)->assertCreated();
-        $this->assertSame('230.7692', $this->balance($automatic), 'two payable days, each 3000 over 26 working days');
+        $this->assertSame('200.0000', $this->balance($automatic), 'two calendar days, each 3000 over 30 calendar days');
 
         $typed = $this->staff('month', '3000');
         $this->attendance($typed, ['day_amount_override' => '50'])->assertCreated();
-        $this->assertSame('165.3846', $this->balance($typed), 'the 16th earns the typed 50, the 17th keeps its share');
+        $this->assertSame('150.0000', $this->balance($typed), 'the 16th earns the typed 50, the 17th keeps its share');
 
         $above = $this->staff('month', '3000');
         $this->attendance($above, ['day_amount_override' => '400'])->assertCreated();
-        $this->assertSame('515.3846', $this->balance($above), 'a typed amount may exceed the daily share');
+        $this->assertSame('500.0000', $this->balance($above), 'a typed amount may exceed the daily share');
     }
 
     public function test_a_daily_worker_uses_the_typed_amount_or_the_day_rate(): void
@@ -94,7 +94,7 @@ class StaffDayAmountOverrideTest extends TestCase
         $daily = $this->staff('day', '100');
 
         $roster = collect($this->getJson('/api/staff-attendance/bulk?date=2026-09-16')->assertOk()->json('data'));
-        $this->assertSame('115.38', $roster->firstWhere('id', $monthly)['auto_day_amount']);
+        $this->assertSame('100.00', $roster->firstWhere('id', $monthly)['auto_day_amount']);
         $this->assertSame('100.00', $roster->firstWhere('id', $daily)['auto_day_amount']);
 
         $this->postJson('/api/staff-attendance/bulk', [
@@ -106,7 +106,7 @@ class StaffDayAmountOverrideTest extends TestCase
             ],
         ])->assertOk()->assertJsonPath('processed', 2);
 
-        $this->assertSame('165.3846', $this->balance($monthly));
+        $this->assertSame('150.0000', $this->balance($monthly));
         $this->assertSame('150.0000', $this->balance($daily));
 
         $again = collect($this->getJson('/api/staff-attendance/bulk?date=2026-09-16')->json('data'));
@@ -117,7 +117,7 @@ class StaffDayAmountOverrideTest extends TestCase
             'overtime_hours' => '0', 'overtime_rate' => '0', 'staff_ids' => [$monthly, $daily],
         ])->assertOk();
 
-        $this->assertSame('230.7692', $this->balance($monthly), 'clearing the typed amount goes back to automatic');
+        $this->assertSame('200.0000', $this->balance($monthly), 'clearing the typed amount goes back to automatic');
         $this->assertSame('100.0000', $this->balance($daily));
     }
 }
