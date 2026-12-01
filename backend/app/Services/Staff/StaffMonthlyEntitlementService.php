@@ -77,9 +77,34 @@ class StaffMonthlyEntitlementService
                 return (string) $terms['period'];
             });
 
+        // Fixed monthly salary accrues for each eligible month even when no
+        // attendance row was entered. Missing attendance is neutral; only an
+        // explicit absence record can reduce the monthly entitlement.
+        $hasMonthlyTerms = $member->basis === 'month'
+            || $history->contains(function (StaffEntry $entry): bool {
+                $terms = is_array($entry->terms) ? $entry->terms : [];
+
+                return ($terms['before']['basis'] ?? null) === 'month'
+                    || ($terms['after']['basis'] ?? null) === 'month';
+            });
+
+        $monthlyPeriods = collect();
+
+        if ($hasMonthlyTerms) {
+            $initialTerms = $history->first()?->terms['before'] ?? [];
+            $employmentStart = (string) ($initialTerms['started_on'] ?? $member->started_on);
+            $firstMonth = CarbonImmutable::parse($employmentStart)->startOfMonth();
+            $lastMonth = CarbonImmutable::today()->startOfMonth();
+
+            for ($month = $firstMonth; $month->lte($lastMonth); $month = $month->addMonth()) {
+                $monthlyPeriods->push($month->format('Y-m'));
+            }
+        }
+
         $attendancePeriods
             ->merge($generatedPeriods)
             ->merge($adjustmentEntryPeriods)
+            ->merge($monthlyPeriods)
             ->unique()
             ->sort()
             ->values()
