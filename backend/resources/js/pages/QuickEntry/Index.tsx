@@ -140,11 +140,11 @@ const CATEGORIES: Array<[string, string, string]> = [
 ];
 
 const STAFF_KINDS: Array<[string, string, string]> = [
+    ['payment', 'دفعة راتب', 'Salary payment'],
     ['advance', 'سلفة', 'Advance'],
     ['deduction', 'خصم', 'Deduction'],
     ['bonus', 'مكافأة', 'Bonus'],
     ['allowance', 'بدل', 'Allowance'],
-    ['payment', 'دفعة راتب', 'Payment'],
 ];
 
 const DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -213,7 +213,7 @@ const newRow = (type: RowType, date: string): Row => ({
     ref: '',
     amt: '',
     cat: 'operating_expense',
-    staffKind: type === 'attendance' ? 'present' : 'advance',
+    staffKind: type === 'attendance' ? 'present' : 'payment',
     productId: null,
     notes: '',
     lines: META[type].invoice ? [newLine()] : [],
@@ -903,7 +903,7 @@ export default function QuickEntry() {
                     ? {
                         type: value as RowType,
                         partyId: null,
-                        staffKind: value === 'attendance' ? 'present' : 'advance',
+                        staffKind: value === 'attendance' ? 'present' : 'payment',
                         stock: ['purchase', 'sale', 'misc'].includes(value),
                         lines: META[value as RowType].invoice && ! row.lines.length ? [newLine()] : row.lines,
                     }
@@ -2612,7 +2612,7 @@ export default function QuickEntry() {
                     </td>
                     <td className="w-7 text-center text-xs text-[var(--ac-text-muted)]">{index + 1}</td>
                     <td className="px-1.5 py-1.5">
-                        <Select data-typecell className={field + ' min-w-[112px] font-bold'} style={{ color: meta.color }} value={row.type} onChange={(event) => patch(row.id, { type: event.target.value as RowType, partyId: null, staffKind: event.target.value === 'attendance' ? 'present' : 'advance', stock: ['purchase', 'sale', 'misc'].includes(event.target.value), lines: META[event.target.value as RowType].invoice && ! row.lines.length ? [newLine()] : row.lines })}>
+                        <Select data-typecell className={field + ' min-w-[112px] font-bold'} style={{ color: meta.color }} value={row.type} onChange={(event) => patch(row.id, { type: event.target.value as RowType, partyId: null, staffKind: event.target.value === 'attendance' ? 'present' : 'payment', stock: ['purchase', 'sale', 'misc'].includes(event.target.value), lines: META[event.target.value as RowType].invoice && ! row.lines.length ? [newLine()] : row.lines })}>
                             {visibleTypes.map((type) => <option key={type} value={type} data-color={META[type].color}>{typeName(type)}</option>)}
                         </Select>
                     </td>
