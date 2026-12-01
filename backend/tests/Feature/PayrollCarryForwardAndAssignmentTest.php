@@ -32,17 +32,17 @@ class PayrollCarryForwardAndAssignmentTest extends TestCase
         return ['name' => 'Worker', 'basis' => 'month', 'rate' => '1000', 'monthly_allowance' => '100', 'started_on' => '2026-01-01'];
     }
 
-    public function test_partial_payments_leave_a_cumulative_balance_and_accrual_is_idempotent(): void
+    public function test_monthly_salary_and_allowance_accrue_automatically_with_payments_carried_forward(): void
     {
         $this->travelTo(now()->setDate(2026, 4, 1));
         $this->workspace();
         $id = $this->postJson('/api/staff', $this->data())->assertCreated()->json('data.id');
         $this->postJson('/api/staff/'.$id.'/accrue', ['through' => '2026-02'])->assertOk()->assertJsonPath('created', 4);
         $this->postJson('/api/staff/'.$id.'/entries', ['request_id' => (string) Str::uuid(), 'kind' => 'payment', 'amount' => '700', 'occurred_on' => '2026-02-28', 'notes' => 'Partial payment'])->assertCreated();
-        $this->getJson('/api/staff/'.$id.'/ledger')->assertOk()->assertJsonPath('balance', '1500.0000');
+        $this->getJson('/api/staff/'.$id.'/ledger')->assertOk()->assertJsonPath('balance', '2738.4615');
         $this->postJson('/api/staff/'.$id.'/accrue', ['through' => '2026-02'])->assertOk()->assertJsonPath('created', 0);
-        $this->postJson('/api/staff/'.$id.'/accrue', ['through' => '2026-03'])->assertOk()->assertJsonPath('created', 2);
-        $this->getJson('/api/staff/'.$id.'/ledger')->assertOk()->assertJsonPath('balance', '2600.0000');
+        $this->postJson('/api/staff/'.$id.'/accrue', ['through' => '2026-03'])->assertOk()->assertJsonPath('created', 0);
+        $this->getJson('/api/staff/'.$id.'/ledger')->assertOk()->assertJsonPath('balance', '2738.4615');
         $this->postJson('/api/staff/'.$id.'/accrue', ['through' => '2026-04'])->assertUnprocessable();
     }
 
