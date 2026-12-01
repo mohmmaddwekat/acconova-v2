@@ -2888,64 +2888,15 @@ function StaffWorkspace() {
                                                 <section className="rounded-[22px] border border-[var(--ac-line)] bg-white p-5">
                                                     <h3 className="font-semibold">
                                                         {ar
-                                                            ? 'اعتماد الراتب الشهري'
-                                                            : 'Monthly salary accrual'}
+                                                            ? 'الراتب الأساسي الشهري'
+                                                            : 'Base monthly salary'}
                                                     </h3>
 
                                                     <p className="mt-2 text-xs leading-5 text-[var(--ac-text-muted)]">
                                                         {ar
-                                                            ? 'يسجل الاستحقاق للشهور المكتملة غير المسجلة. الدفع يبقى عملية مستقلة.'
-                                                            : 'Records missing completed salary months. Payment remains a separate transaction.'}
+                                                            ? 'يُحتسب الراتب الأساسي تلقائيًا كل شهر حسب الراتب وتاريخ سريانه. الحضور لا ينشئ الراتب من الصفر؛ الغياب المسجّل فقط يخصم منه. سجّل المبلغ المدفوع في عملية مستقلة.'
+                                                            : 'Base salary accrues automatically each month from the salary terms and effective date. Attendance does not create salary; only recorded absences deduct from it. Record money actually paid as a separate transaction.'}
                                                     </p>
-
-                                                    <form
-                                                        onSubmit={(
-                                                            event,
-                                                        ) =>
-                                                            void accrueSalary(
-                                                                event,
-                                                            )
-                                                        }
-                                                        className="mt-4"
-                                                    >
-                                                        <label className="text-xs font-semibold">
-                                                            {ar
-                                                                ? 'حتى شهر'
-                                                                : 'Through month'}
-
-                                                            <input
-                                                                required
-                                                                type="month"
-                                                                value={
-                                                                    through
-                                                                }
-                                                                max={previousCompletedMonth()}
-                                                                onChange={(
-                                                                    event,
-                                                                ) =>
-                                                                    setThrough(
-                                                                        event
-                                                                            .target
-                                                                            .value,
-                                                                    )
-                                                                }
-                                                                className={
-                                                                    field
-                                                                }
-                                                            />
-                                                        </label>
-
-                                                        <button
-                                                            disabled={
-                                                                busy
-                                                            }
-                                                            className={`${primaryButton} mt-3 w-full`}
-                                                        >
-                                                            {ar
-                                                                ? 'اعتماد الاستحقاق'
-                                                                : 'Approve accrual'}
-                                                        </button>
-                                                    </form>
                                                 </section>
                                             )}
 
@@ -2959,8 +2910,8 @@ function StaffWorkspace() {
 
                                                     <p className="mt-2 text-xs leading-5 text-[var(--ac-text-muted)]">
                                                         {ar
-                                                            ? 'للمكافآت والبدلات والخصومات والدفعات والسلف غير المرتبطة بالحضور.'
-                                                            : 'For bonuses, allowances, deductions, payments and advances not generated by attendance.'}
+                                                            ? 'للمكافآت والبدلات والخصومات لمرة واحدة، ولتسجيل المبالغ المدفوعة أو السلف. الراتب الأساسي يُحتسب تلقائيًا.'
+                                                            : 'For one-time bonuses, allowances and deductions, and for recording payments or advances. Base salary accrues automatically.'}
                                                     </p>
 
                                                     <form
@@ -2980,14 +2931,15 @@ function StaffWorkspace() {
 
                                                             <Select
                                                                 name="kind"
+                                                                defaultValue="payment"
                                                                 className={
                                                                     field
                                                                 }
                                                             >
                                                                 <option value="payment">
                                                                     {ar
-                                                                        ? 'دفعة للموظف'
-                                                                        : 'Payment'}
+                                                                        ? 'دفع راتب مستحق'
+                                                                        : 'Salary payment'}
                                                                 </option>
 
                                                                 <option value="bonus">
