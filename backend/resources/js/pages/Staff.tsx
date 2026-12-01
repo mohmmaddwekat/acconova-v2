@@ -251,26 +251,6 @@ function today(): string {
 }
 
 /**
- * Return the previous completed month in YYYY-MM format.
- */
-function previousCompletedMonth(): string {
-    const date =
-        new Date();
-
-    date.setDate(
-        1,
-    );
-
-    date.setMonth(
-        date.getMonth() - 1,
-    );
-
-    return `${date.getFullYear()}-${String(
-        date.getMonth() + 1,
-    ).padStart(2, '0')}`;
-}
-
-/**
  * Convert an API error into one useful surface message.
  */
 function errorText(
@@ -567,14 +547,6 @@ function StaffWorkspace() {
     ] =
         useState(
             false,
-        );
-
-    const [
-        through,
-        setThrough,
-    ] =
-        useState(
-            previousCompletedMonth(),
         );
 
     const staffFormRef =
@@ -1180,29 +1152,6 @@ function StaffWorkspace() {
                 requestToken(),
             );
         }
-    }
-
-    /**
-     * Approve missing monthly salary accruals through a completed month.
-     */
-    async function accrueSalary(
-        event:
-            FormEvent<HTMLFormElement>,
-    ): Promise<void> {
-        event.preventDefault();
-
-        if (
-            ! selected
-        ) {
-            return;
-        }
-
-        await mutate(
-            `/api/staff/${selected}/accrue`,
-            {
-                through,
-            },
-        );
     }
 
     /**
