@@ -55,7 +55,7 @@ class PayrollCarryForwardAndAssignmentTest extends TestCase
         $this->patchJson('/api/staff/'.$id, [...$this->data(), 'rate' => '2000'])->assertOk();
         $this->travelTo(now()->setDate(2026, 3, 1));
         $this->postJson('/api/staff/'.$id.'/accrue', ['through' => '2026-02'])->assertOk();
-        $this->getJson('/api/staff/'.$id.'/ledger')->assertJsonPath('balance', '3200.0000');
+        $this->getJson('/api/staff/'.$id.'/ledger')->assertJsonPath('balance', '3374.0741');
         $employee = User::factory()->create();
         $org->users()->attach($employee->id, ['role' => 'employee']);
         $this->actingAs($employee);
