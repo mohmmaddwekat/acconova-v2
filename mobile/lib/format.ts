@@ -8,6 +8,15 @@ export function formatMoney(value?: number | string | null, withSymbol = true): 
   return withSymbol ? `${text} ${CURRENCY_SYMBOL}` : text;
 }
 
+/** An amount followed by the currency code it is in (100 USD is not 100 ILS, so they are never added together). */
+export function formatMoneyIn(value: number | string | null | undefined, currency?: string | null): string {
+  if (value == null || value === '') return '—';
+  const n = Number(value);
+  if (Number.isNaN(n)) return '—';
+  const text = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
+  return currency ? `${text} ${currency}` : formatMoney(n);
+}
+
 export function todayISO(): string {
   const d = new Date();
   const m = String(d.getMonth() + 1).padStart(2, '0');

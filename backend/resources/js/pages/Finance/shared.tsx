@@ -77,6 +77,50 @@ export function SummaryCard({
     );
 }
 
+const METHOD_LABELS: Record<string, [string, string]> = {
+    cash: ['نقدي', 'Cash'],
+    check: ['شيك', 'Cheque'],
+    bank_transfer: ['تحويل بنكي', 'Bank transfer'],
+    card: ['بطاقة', 'Card'],
+    electronic_wallet: ['محفظة إلكترونية', 'E-wallet'],
+    direct_debit: ['خصم مباشر', 'Direct debit'],
+    other: ['أخرى', 'Other'],
+};
+
+const CASH_CATEGORY_LABELS: Record<string, [string, string]> = {
+    customer_receipt: ['قبض من عميل', 'Customer receipt'],
+    supplier_payment: ['دفعة مورد / دفعة مقدمة', 'Supplier payment / advance'],
+    capital: ['تمويل أو رأس مال', 'Capital / funding'],
+    loan: ['قرض مستلم', 'Loan received'],
+    asset_sale: ['بيع أصل', 'Asset sale'],
+    refund: ['مرتجع / تسوية', 'Refund / settlement'],
+    other_income: ['دخل آخر', 'Other income'],
+    raw_material: ['مواد خام', 'Raw materials'],
+    goods_for_resale: ['بضائع لإعادة البيع', 'Goods for resale'],
+    packaging: ['تعبئة وتغليف', 'Packaging'],
+    operating_expense: ['مصروف تشغيلي', 'Operating expense'],
+    rent: ['إيجار', 'Rent'],
+    utilities: ['كهرباء ومياه', 'Utilities'],
+    shipping_customs: ['شحن وجمارك', 'Freight & customs'],
+    maintenance: ['صيانة', 'Maintenance'],
+    marketing: ['تسويق', 'Marketing'],
+    tax_payment: ['دفع ضريبة', 'Tax payment'],
+    government_fee: ['رسوم حكومية', 'Government fee'],
+    asset_purchase: ['شراء أصل', 'Asset purchase'],
+    other_expense: ['مصروف آخر', 'Other expense'],
+    other: ['أخرى', 'Other'],
+};
+
+/** A payment method code (bank_transfer…) as a word a person reads. Unknown codes are shown as they are. */
+export function methodLabel(method: string | null | undefined, ar: boolean): string {
+    return method ? (METHOD_LABELS[method]?.[ar ? 0 : 1] ?? method) : '—';
+}
+
+/** A receipt or payment category code (utilities, customer_receipt…) in words. */
+export function cashCategoryLabel(category: string | null | undefined, ar: boolean): string {
+    return category ? (CASH_CATEGORY_LABELS[category]?.[ar ? 0 : 1] ?? category) : '—';
+}
+
 export function StatusBadge({
     status,
     ar,
@@ -100,6 +144,10 @@ export function StatusBadge({
         cleared: ['محصل', 'Cleared'],
         bounced: ['مرتجع', 'Bounced'],
         cancelled: ['ملغي', 'Cancelled'],
+        fulfilled: ['تم الوفاء', 'Fulfilled'],
+        missed: ['فات الموعد', 'Missed'],
+        approved: ['تمت الموافقة', 'Approved'],
+        rejected: ['مرفوض', 'Rejected'],
     };
 
     const tone =

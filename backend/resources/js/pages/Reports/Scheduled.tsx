@@ -79,6 +79,22 @@ function label(value: string, ar: boolean): string {
         ap_aging: ['أعمار الذمم الدائنة', 'A/P aging'],
         collections: ['التحصيل والمتأخرات', 'Collections'],
         budget_vs_actual: ['الميزانية مقابل الفعلي', 'Budget vs actual'],
+        currency: ['العملة', 'Currency'],
+        invoice_count: ['عدد الفواتير', 'Invoices'],
+        sales_total: ['إجمالي المبيعات', 'Sales total'],
+        outstanding: ['المتبقي للتحصيل', 'Outstanding'],
+        collected: ['المحصّل', 'Collected'],
+        current: ['غير متأخر', 'Current'],
+        '0_30': ['١–٣٠ يوم', '1–30 days'],
+        '31_60': ['٣١–٦٠ يوم', '31–60 days'],
+        '61_90': ['٦١–٩٠ يوم', '61–90 days'],
+        '90_plus': ['أكثر من ٩٠ يوم', 'Over 90 days'],
+        overdue_invoices: ['الفواتير المتأخرة', 'Overdue invoices'],
+        overdue_amount: ['المبلغ المتأخر', 'Overdue amount'],
+        department: ['القسم', 'Department'],
+        budget: ['الميزانية', 'Budget'],
+        actual: ['الفعلي', 'Actual'],
+        variance: ['الفرق', 'Variance'],
         daily: ['يومي', 'Daily'],
         weekly: ['أسبوعي', 'Weekly'],
         monthly: ['شهري', 'Monthly'],
@@ -1102,13 +1118,7 @@ export default function ScheduledReports() {
                                                 </span>
                                             </div>
 
-                                            <pre className="mt-4 max-h-[420px] overflow-auto rounded-[13px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-[10px] leading-5 text-[var(--ac-text-soft)]">
-                                                {JSON.stringify(
-                                                    activeRun.snapshot,
-                                                    null,
-                                                    2,
-                                                )}
-                                            </pre>
+                                            <SnapshotTable snapshot={activeRun.snapshot} ar={ar} />
                                         </article>
                                     )}
                                 </div>
@@ -1119,6 +1129,32 @@ export default function ScheduledReports() {
             </main>
         </AppShell>
     );
+}
+
+function SnapshotTable({ snapshot, ar }: { snapshot: Run['snapshot']; ar: boolean }) {
+    const rows: Record<string, string | number>[] = Array.isArray(snapshot?.rows) ? snapshot.rows : [];
+    const columns = [...new Set(rows.flatMap(row => Object.keys(row)))];
+    const period = snapshot?.period;
+    const periodLabel = typeof period === 'string' ? period : [period?.from, period?.to].filter(Boolean).join(' – ');
+    const numbers = new Intl.NumberFormat(ar ? 'ar' : 'en', { maximumFractionDigits: 4 });
+
+    return <div className="mt-4">
+        {periodLabel && <p className="mb-2 text-xs">{ar ? 'الفترة' : 'Period'} {periodLabel}</p>}
+        {rows.length === 0 ? <p className="p-4 text-sm">{ar ? 'لا توجد بيانات في هذا التقرير.' : 'No data for this report.'}</p> :
+            <div className="max-h-[420px] overflow-auto">
+                <table className="w-full whitespace-nowrap text-start text-xs">
+                    <thead className="sticky top-0 bg-[var(--ac-surface-soft)]"><tr>
+                        {columns.map(key => <th className="p-2 text-start" scope="col" key={key}>{label(key, ar)}</th>)}
+                    </tr></thead>
+                    <tbody>{rows.map((row, index) => <tr key={index} className="border-t border-[var(--ac-line)]">
+                        {columns.map(key => <td key={key} className="p-2 tabular-nums">{
+                            row[key] == null ? '—' : key !== 'department' && key !== 'currency' && Number.isFinite(Number(row[key]))
+                                ? numbers.format(Number(row[key])) : row[key]
+                        }</td>)}
+                    </tr>)}</tbody>
+                </table>
+            </div>}
+    </div>;
 }
 
 function FieldLabel({

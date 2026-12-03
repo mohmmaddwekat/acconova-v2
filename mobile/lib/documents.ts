@@ -25,6 +25,7 @@ export interface DocumentSummary {
   outstanding: string;
   overdue: number;
   overdue_amount: string;
+  overdue_by_currency?: { currency: string; amount: string }[];
 }
 
 export function partyLabel(party: DocumentRow['party']): string {
@@ -107,8 +108,8 @@ export async function fetchMonthlyTotals(count = 6): Promise<{ label: string; re
   return Promise.all(
     months.map(async (m) => {
       const [s, p] = await Promise.all([
-        fetchSummary('sale_invoice', { date_from: m.from, date_to: m.to }),
-        fetchSummary('purchase_invoice', { date_from: m.from, date_to: m.to }),
+        fetchSummary('sale_invoice', { date_from: m.from, date_to: m.to, exclude_drafts: 1 }),
+        fetchSummary('purchase_invoice', { date_from: m.from, date_to: m.to, exclude_drafts: 1 }),
       ]);
       return { label: m.label, revenue: Number(s.total), expenses: Number(p.total) };
     }),

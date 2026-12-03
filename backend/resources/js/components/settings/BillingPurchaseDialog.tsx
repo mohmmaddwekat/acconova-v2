@@ -61,16 +61,17 @@ export type BillingAiCredits = {
     };
 };
 
+// The amount and its currency sign are isolated, so inside Arabic text they stay in one piece (20 US$, not $US 20).
 function money(amountMinor: number, currency: string, locale: string): string {
     try {
-        return new Intl.NumberFormat(locale, {
+        return '⁦' + new Intl.NumberFormat(locale, {
             style: 'currency',
             currency,
             minimumFractionDigits: amountMinor % 100 === 0 ? 0 : 2,
             maximumFractionDigits: 2,
-        }).format(amountMinor / 100);
+        }).format(amountMinor / 100) + '⁩';
     } catch {
-        return `${(amountMinor / 100).toFixed(2)} ${currency}`;
+        return `⁦${(amountMinor / 100).toFixed(2)} ${currency}⁩`;
     }
 }
 
@@ -362,7 +363,7 @@ export function BillingPurchaseDialog({
                         </span>
                         <div>
                             <h2 className="text-base font-extrabold text-[var(--acs-text)]">{title}</h2>
-                            <p className="mt-1 text-[9px] leading-5 text-[var(--acs-text-muted)]">
+                            <p className="mt-1 text-xs leading-5 text-[var(--acs-text-muted)]">
                                 {kind === 'ai'
                                     ? text('اشترِ الرصيد الذي تحتاجه، ويمكنك تشغيل أو إيقاف إعادة الشحن التلقائي في أي وقت.', 'Buy the credits you need and turn auto-recharge on or off at any time.')
                                     : text('اختر العدد النهائي الذي تريده. يمكنك الزيادة أو التخفيض أو الإلغاء بالكامل، ويُحدّث نفس اشتراك Stripe.', 'Choose the final amount you want. Increase, reduce, or remove it completely on the same Stripe subscription.')}
@@ -384,8 +385,8 @@ export function BillingPurchaseDialog({
                         <>
                             <div>
                                 <div className="mb-2.5 flex items-center justify-between gap-3">
-                                    <strong className="text-[10px] text-[var(--acs-text)]">{text('اختر مقدار الرصيد', 'Choose credit amount')}</strong>
-                                    <span className="text-[8px] font-semibold text-[var(--acs-text-muted)]">
+                                    <strong className="text-[13px] text-[var(--acs-text)]">{text('اختر مقدار الرصيد', 'Choose credit amount')}</strong>
+                                    <span className="text-xs font-semibold text-[var(--acs-text-muted)]">
                                         {text('الرصيد الحالي', 'Current balance')}: {compact(credits.balance_tokens, locale)} Tokens
                                     </span>
                                 </div>
@@ -408,7 +409,7 @@ export function BillingPurchaseDialog({
                                             <strong className="block text-[13px] font-extrabold text-[var(--acs-text)]">
                                                 {money(preset.amount_minor, preset.currency, locale)}
                                             </strong>
-                                            <span className="mt-1.5 block text-[8px] font-semibold text-[var(--acs-text-muted)]">
+                                            <span className="mt-1.5 block text-xs font-semibold text-[var(--acs-text-muted)]">
                                                 {compact(preset.tokens, locale)} Tokens
                                             </span>
                                         </button>
@@ -424,13 +425,13 @@ export function BillingPurchaseDialog({
                                         ].join(' ')}
                                     >
                                         <strong className="block text-[11px] font-extrabold text-[var(--acs-text)]">{text('مبلغ آخر', 'Other amount')}</strong>
-                                        <span className="mt-1.5 block text-[8px] text-[var(--acs-text-muted)]">{text('حدد القيمة', 'Custom')}</span>
+                                        <span className="mt-1.5 block text-xs text-[var(--acs-text-muted)]">{text('حدد القيمة', 'Custom')}</span>
                                     </button>
                                 </div>
 
                                 {customAmountMode && (
                                     <div className="mt-3 rounded-[14px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-3.5">
-                                        <label className="text-[8px] font-bold text-[var(--acs-text-muted)]">{text('المبلغ بالدولار', 'Amount in USD')}</label>
+                                        <label className="text-xs font-bold text-[var(--acs-text-muted)]">{text('المبلغ بالدولار', 'Amount in USD')}</label>
                                         <div className="mt-2 flex items-center gap-2">
                                             <span className="text-sm font-bold text-[var(--acs-text-muted)]">$</span>
                                             <input
@@ -444,7 +445,7 @@ export function BillingPurchaseDialog({
                                                 className="w-full rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-surface)] px-3 py-2.5 text-sm font-bold text-[var(--acs-text)] outline-none focus:border-[var(--acs-accent)]"
                                             />
                                         </div>
-                                        <p className="mt-2 text-[8px] text-[var(--acs-text-muted)]">
+                                        <p className="mt-2 text-xs text-[var(--acs-text-muted)]">
                                             {aiAmountMinor > 0 ? `${compact(aiTokens, locale)} Tokens` : '—'}
                                         </p>
                                     </div>
@@ -460,8 +461,8 @@ export function BillingPurchaseDialog({
                                         className="mt-0.5 size-4 accent-[var(--acs-accent)]"
                                     />
                                     <div className="flex-1">
-                                        <strong className="block text-[10px] text-[var(--acs-text)]">{text('إعادة الشحن التلقائي', 'Automatic recharge')}</strong>
-                                        <p className="mt-1 text-[8px] leading-4 text-[var(--acs-text-muted)]">
+                                        <strong className="block text-[13px] text-[var(--acs-text)]">{text('إعادة الشحن التلقائي', 'Automatic recharge')}</strong>
+                                        <p className="mt-1 text-xs leading-4 text-[var(--acs-text-muted)]">
                                             {text('يمكنك تفعيلها أو إيقافها دون شراء رصيد جديد. عند التفعيل تستخدم وسيلة الدفع المحفوظة.', 'You can enable or disable it without buying new credits. When enabled, it uses the saved payment method.')}
                                         </p>
                                     </div>
@@ -469,7 +470,7 @@ export function BillingPurchaseDialog({
 
                                 {autoRecharge && (
                                     <div className="mt-3 border-t border-[var(--acs-line)] pt-3">
-                                        <span className="text-[8px] font-bold text-[var(--acs-text-muted)]">{text('أعد الشحن عندما يصبح الرصيد أقل من', 'Recharge when balance is below')}</span>
+                                        <span className="text-xs font-bold text-[var(--acs-text-muted)]">{text('أعد الشحن عندما يصبح الرصيد أقل من', 'Recharge when balance is below')}</span>
                                         <div className="mt-2 flex flex-wrap gap-2">
                                             {credits.pricing.threshold_options.map(option => (
                                                 <button
@@ -477,7 +478,7 @@ export function BillingPurchaseDialog({
                                                     type="button"
                                                     onClick={() => setThresholdTokens(option)}
                                                     className={[
-                                                        'rounded-[10px] border px-3 py-2 text-[8px] font-bold transition',
+                                                        'rounded-[10px] border px-3 py-2 text-xs font-bold transition',
                                                         thresholdTokens === option
                                                             ? 'border-[var(--acs-accent)] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]'
                                                             : 'border-[var(--acs-line)] text-[var(--acs-text-muted)] hover:border-[var(--acs-line-strong)]',
@@ -494,21 +495,21 @@ export function BillingPurchaseDialog({
                                     type="button"
                                     onClick={() => void saveAutoRechargeSettings()}
                                     disabled={busy || settingsBusy || (autoRecharge && ! aiValid)}
-                                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3 py-2.5 text-[9px] font-bold text-[var(--acs-text)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)] disabled:cursor-not-allowed disabled:opacity-45"
+                                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3 py-2.5 text-xs font-bold text-[var(--acs-text)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)] disabled:cursor-not-allowed disabled:opacity-45"
                                 >
                                     {settingsBusy ? <LoaderCircle size={13} className="animate-spin" /> : <Save size={13} />}
                                     {autoRecharge ? text('حفظ إعدادات إعادة الشحن', 'Save auto-recharge settings') : text('حفظ وإيقاف إعادة الشحن', 'Save and disable auto-recharge')}
                                 </button>
-                                {settingsMessage && <p className="mt-2 text-[8px] font-bold text-emerald-500">{settingsMessage}</p>}
+                                {settingsMessage && <p className="mt-2 text-xs font-bold text-emerald-500">{settingsMessage}</p>}
                             </div>
                         </>
                     ) : (
                         <div>
                             <div className="flex items-center justify-between gap-3">
-                                <strong className="text-[10px] text-[var(--acs-text)]">
+                                <strong className="text-[13px] text-[var(--acs-text)]">
                                     {kind === 'storage' ? text('اختر إجمالي التخزين الإضافي', 'Choose total extra storage') : text('اختر إجمالي المقاعد الإضافية', 'Choose total extra seats')}
                                 </strong>
-                                <span className="rounded-full border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] px-2.5 py-1 text-[8px] font-bold text-[var(--acs-text-muted)]">
+                                <span className="rounded-full border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] px-2.5 py-1 text-xs font-bold text-[var(--acs-text-muted)]">
                                     {text('الحالي', 'Current')}: {displayCapacity(currentQuantity)}
                                 </span>
                             </div>
@@ -532,7 +533,7 @@ export function BillingPurchaseDialog({
                                         <strong className="block text-base font-extrabold text-[var(--acs-text)]">
                                             {kind === 'storage' ? `${option} GB` : option}
                                         </strong>
-                                        <span className="mt-1 block text-[8px] text-[var(--acs-text-muted)]">
+                                        <span className="mt-1 block text-xs text-[var(--acs-text-muted)]">
                                             {capacity ? money(capacity.unitAmount * option, addon?.currency ?? 'USD', locale) : '—'} / {addon?.interval === 'year' ? text('سنة', 'year') : text('شهر', 'month')}
                                         </span>
                                     </button>
@@ -548,13 +549,13 @@ export function BillingPurchaseDialog({
                                     ].join(' ')}
                                 >
                                     <strong className="block text-[11px] font-extrabold text-[var(--acs-text)]">{text('مخصص', 'Custom')}</strong>
-                                    <span className="mt-1 block text-[8px] text-[var(--acs-text-muted)]">{text('مثلاً 3', 'e.g. 3')}</span>
+                                    <span className="mt-1 block text-xs text-[var(--acs-text-muted)]">{text('مثلاً 3', 'e.g. 3')}</span>
                                 </button>
                             </div>
 
                             {customMode && capacity && (
                                 <div className="mt-3 rounded-[14px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-3.5">
-                                    <label className="text-[8px] font-bold text-[var(--acs-text-muted)]">
+                                    <label className="text-xs font-bold text-[var(--acs-text-muted)]">
                                         {kind === 'storage' ? text('إجمالي التخزين الإضافي بالـ GB', 'Total extra storage in GB') : text('إجمالي المقاعد الإضافية', 'Total extra seats')}
                                     </label>
                                     <input
@@ -568,7 +569,7 @@ export function BillingPurchaseDialog({
                                         placeholder={kind === 'storage' ? '25' : '3'}
                                         className="mt-2 w-full rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-surface)] px-3 py-2.5 text-sm font-bold text-[var(--acs-text)] outline-none focus:border-[var(--acs-accent)]"
                                     />
-                                    <p className="mt-2 text-[8px] text-[var(--acs-text-muted)]">
+                                    <p className="mt-2 text-xs text-[var(--acs-text-muted)]">
                                         {text('اكتب العدد النهائي الذي تريده. اكتب 0 لإزالة الإضافة بالكامل.', 'Enter the final amount you want. Enter 0 to remove the add-on completely.')}
                                     </p>
                                 </div>
@@ -582,7 +583,7 @@ export function BillingPurchaseDialog({
                                         setTargetQuantity(0);
                                     }}
                                     className={[
-                                        'mt-3 flex w-full items-center justify-center gap-2 rounded-[11px] border px-3 py-2.5 text-[9px] font-bold transition',
+                                        'mt-3 flex w-full items-center justify-center gap-2 rounded-[11px] border px-3 py-2.5 text-xs font-bold transition',
                                         ! customMode && targetQuantity === 0
                                             ? 'border-red-400/50 bg-red-500/10 text-red-500'
                                             : 'border-[var(--acs-line)] text-[var(--acs-text-muted)] hover:border-red-400/40 hover:text-red-500',
@@ -595,26 +596,26 @@ export function BillingPurchaseDialog({
 
                             <div className="mt-4 rounded-[14px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-3.5">
                                 <div className="flex items-center justify-between gap-3">
-                                    <span className="text-[9px] text-[var(--acs-text-muted)]">{text('الحالي', 'Current')}</span>
-                                    <strong className="text-[10px] text-[var(--acs-text)]">{displayCapacity(currentQuantity)}</strong>
+                                    <span className="text-xs text-[var(--acs-text-muted)]">{text('الحالي', 'Current')}</span>
+                                    <strong className="text-[13px] text-[var(--acs-text)]">{displayCapacity(currentQuantity)}</strong>
                                 </div>
                                 <div className="mt-2 flex items-center justify-between gap-3">
-                                    <span className="text-[9px] text-[var(--acs-text-muted)]">{text('بعد التعديل', 'After change')}</span>
-                                    <strong className="text-[10px] text-[var(--acs-accent)]">{displayCapacity(requestedTarget)}</strong>
+                                    <span className="text-xs text-[var(--acs-text-muted)]">{text('بعد التعديل', 'After change')}</span>
+                                    <strong className="text-[13px] text-[var(--acs-accent)]">{displayCapacity(requestedTarget)}</strong>
                                 </div>
                                 <div className="mt-2 flex items-center justify-between gap-3">
-                                    <span className="text-[9px] text-[var(--acs-text-muted)]">{text('السعر الدوري الجديد', 'New recurring price')}</span>
-                                    <strong className="text-[10px] text-[var(--acs-text)]">
+                                    <span className="text-xs text-[var(--acs-text-muted)]">{text('السعر الدوري الجديد', 'New recurring price')}</span>
+                                    <strong className="text-[13px] text-[var(--acs-text)]">
                                         {money(recurringAmount, addon?.currency ?? 'USD', locale)} / {addon?.interval === 'year' ? text('سنة', 'year') : text('شهر', 'month')}
                                     </strong>
                                 </div>
                                 {currentQuantity > 0 && (
                                     <div className="mt-2 flex items-center justify-between gap-3">
-                                        <span className="text-[8px] text-[var(--acs-text-muted)]">{text('السعر الحالي للإضافة', 'Current add-on price')}</span>
-                                        <span className="text-[8px] text-[var(--acs-text-muted)]">{money(currentRecurringAmount, addon?.currency ?? 'USD', locale)}</span>
+                                        <span className="text-xs text-[var(--acs-text-muted)]">{text('السعر الحالي للإضافة', 'Current add-on price')}</span>
+                                        <span className="text-xs text-[var(--acs-text-muted)]">{money(currentRecurringAmount, addon?.currency ?? 'USD', locale)}</span>
                                     </div>
                                 )}
-                                <p className="mt-2 border-t border-[var(--acs-line)] pt-2 text-[8px] leading-4 text-[var(--acs-text-muted)]">
+                                <p className="mt-2 border-t border-[var(--acs-line)] pt-2 text-xs leading-4 text-[var(--acs-text-muted)]">
                                     {text('Stripe يحسب الفرق النسبي للفترة الحالية تلقائيًا. الزيادة أو التخفيض يبقيان داخل نفس اشتراكك الرئيسي.', 'Stripe automatically prorates the current period. Increases and decreases stay on your main subscription.')}
                                 </p>
                             </div>
@@ -622,7 +623,7 @@ export function BillingPurchaseDialog({
                     )}
 
                     {error && (
-                        <div className="flex items-start gap-2 rounded-[12px] border border-red-400/25 bg-red-500/8 px-3.5 py-3 text-[9px] text-red-500">
+                        <div className="flex items-start gap-2 rounded-[12px] border border-red-400/25 bg-red-500/8 px-3.5 py-3 text-xs text-red-500">
                             <CircleAlert size={14} className="mt-0.5 shrink-0" />
                             {error}
                         </div>
@@ -633,8 +634,8 @@ export function BillingPurchaseDialog({
                             <div className="flex items-center gap-2.5">
                                 <span className="flex size-9 items-center justify-center rounded-[11px] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><CreditCard size={15} /></span>
                                 <div>
-                                    <strong className="block text-[9px] text-[var(--acs-text)]">{text('الدفع الآمن عبر Stripe', 'Secure payment with Stripe')}</strong>
-                                    <span className="mt-0.5 block text-[7px] text-[var(--acs-text-muted)]">{text('الإضافات الدورية تُربط بنفس الاشتراك الرئيسي، ولا ننشئ اشتراكًا ثانيًا.', 'Recurring add-ons are attached to the same main subscription; no second subscription is created.')}</span>
+                                    <strong className="block text-xs text-[var(--acs-text)]">{text('الدفع الآمن عبر Stripe', 'Secure payment with Stripe')}</strong>
+                                    <span className="mt-0.5 block text-[11px] text-[var(--acs-text-muted)]">{text('الإضافات الدورية تُربط بنفس الاشتراك الرئيسي، ولا ننشئ اشتراكًا ثانيًا.', 'Recurring add-ons are attached to the same main subscription; no second subscription is created.')}</span>
                                 </div>
                             </div>
                             <Check size={15} className="text-emerald-500" />
@@ -645,7 +646,7 @@ export function BillingPurchaseDialog({
                         type="button"
                         onClick={() => void submit()}
                         disabled={busy || settingsBusy || (kind === 'ai' ? ! aiValid : ! resourceValid || ! resourceChanged)}
-                        className="flex w-full items-center justify-center gap-2 rounded-[13px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-4 py-3.5 text-[10px] font-extrabold text-white shadow-[0_10px_24px_rgba(35,120,220,.2)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="flex w-full items-center justify-center gap-2 rounded-[13px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-4 py-3.5 text-[13px] font-extrabold text-white shadow-[0_10px_24px_rgba(35,120,220,.2)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                         {busy ? <LoaderCircle size={15} className="animate-spin" /> : kind !== 'ai' && requestedTarget === 0 ? <Trash2 size={15} /> : <Zap size={15} />}
                         {kind === 'ai'

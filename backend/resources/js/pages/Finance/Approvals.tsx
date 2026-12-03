@@ -28,9 +28,27 @@ type ApprovalRow = {
     snapshot: Record<string, unknown> | null;
     requested_by: number;
     requested_by_name: string | null;
+    required_approvals?: number;
+    approved_count?: number;
+    subject?: {
+        number: string;
+        kind: string;
+        status: string;
+        date: string;
+        amount: string;
+        currency: string;
+        party: string | null;
+        method?: string;
+    } | null;
     reviewed_by_name: string | null;
     reviewed_at: string | null;
     created_at: string;
+};
+
+const money = (value: string | number | null | undefined, currency?: string): string => {
+    const number = Number(value ?? 0);
+
+    return number.toLocaleString('en', { maximumFractionDigits: 2 }) + (currency ? ' ' + currency : '');
 };
 
 export default function Approvals() {
@@ -169,6 +187,95 @@ export default function Approvals() {
         }
     }
 
+    const kindName = (kind: string): string => {
+        switch (kind) {
+            case 'sale_invoice': return text('فاتورة بيع', 'Sales invoice');
+            case 'purchase_invoice': return text('فاتورة شراء', 'Purchase invoice');
+            case 'payment': return text('سند دفع', 'Payment');
+            case 'receipt': return text('سند قبض', 'Receipt');
+            default: return kind;
+        }
+    };
+
+    const methodName = (method: string): string => {
+        switch (method) {
+            case 'cash': return text('نقداً', 'Cash');
+            case 'bank_transfer': return text('تحويل بنكي', 'Bank transfer');
+            case 'check': return text('شيك', 'Cheque');
+            case 'card': return text('بطاقة', 'Card');
+            default: return method;
+        }
+    };
+
+    const statusName = (value: string): string => {
+        switch (value) {
+            case 'pending': return text('بانتظار القرار', 'Waiting for a decision');
+            case 'approved': return text('تمت الموافقة', 'Approved');
+            case 'rejected': return text('مرفوض', 'Rejected');
+            default: return value;
+        }
+    };
+
+    /** The kind of request in plain words. */
+    const categoryTitle = (row: ApprovalRow): string => {
+        if (row.category === 'high_value_invoice') {
+            return row.subject?.kind === 'purchase_invoice' ? text('فاتورة شراء بمبلغ كبير', 'Large purchase invoice') : text('فاتورة بمبلغ كبير', 'Large invoice');
+        }
+
+        if (row.category === 'high_discount') {
+            return text('خصم كبير على فاتورة بيع', 'Large discount on a sales invoice');
+        }
+
+        if (row.category === 'payment') {
+            return text('دفعة صادرة تحتاج موافقة', 'Outgoing payment needs approval');
+        }
+
+        if (row.category.startsWith('custom_rule_')) {
+            return text('قاعدة موافقة خاصة بك', 'Your own approval rule');
+        }
+
+        return row.category;
+    };
+
+    /** Why it stopped here, in a sentence a person can read, with the numbers. */
+    const explanation = (row: ApprovalRow): string => {
+        const snapshot = row.snapshot ?? {};
+        const subject = row.subject;
+        const number = String(snapshot.number ?? subject?.number ?? '');
+        const currency = subject?.currency ?? '';
+
+        if (row.category === 'high_value_invoice') {
+            return text(
+                'قيمة الفاتورة ' + number + ' هي ' + money(snapshot.total as string, currency) + '، وهذا يتجاوز الحد المسموح بلا موافقة (' + money(snapshot.threshold as string, currency) + ').',
+                'Invoice ' + number + ' totals ' + money(snapshot.total as string, currency) + ', which is above the limit allowed without approval (' + money(snapshot.threshold as string, currency) + ').',
+            );
+        }
+
+        if (row.category === 'high_discount') {
+            return text(
+                'الفاتورة ' + number + ' فيها خصم ' + String(snapshot.max_discount_percent ?? '') + '%، وهذا أعلى من الحد المسموح بلا موافقة (' + String(snapshot.threshold ?? '') + '%).',
+                'Invoice ' + number + ' has a ' + String(snapshot.max_discount_percent ?? '') + '% discount, above the limit allowed without approval (' + String(snapshot.threshold ?? '') + '%).',
+            );
+        }
+
+        if (row.category === 'payment') {
+            const method = String(snapshot.method ?? subject?.method ?? '');
+            const amount = money((snapshot.amount ?? subject?.amount) as string, currency);
+
+            return method === 'bank_transfer'
+                ? text(
+                    'الدفعة ' + number + ' بمبلغ ' + amount + ' بتحويل بنكي. التحويلات البنكية الصادرة تحتاج موافقة دائماً.',
+                    'Payment ' + number + ' of ' + amount + ' by bank transfer. Outgoing bank transfers always need approval.',
+                )
+                : text(
+                    'الدفعة ' + number + ' بمبلغ ' + amount + ' (' + methodName(method) + ')، وهذا يتجاوز الحد المسموح بلا موافقة (' + money(snapshot.threshold as string, currency) + ').',
+                    'Payment ' + number + ' of ' + amount + ' (' + methodName(method) + '), above the limit allowed without approval (' + money(snapshot.threshold as string, currency) + ').',
+                );
+        }
+
+        return row.reason;
+    };
+
     function subjectHref(
         row: ApprovalRow,
     ): string | null {
@@ -245,6 +352,14 @@ export default function Approvals() {
                             </p>
                         </div>
                     </div>
+
+                    <Link
+                        href="/app/settings?section=finance"
+                        className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 text-xs font-semibold text-[var(--ac-text)] hover:bg-[var(--ac-bg-soft)]"
+                    >
+                        <ShieldCheck size={14} />
+                        {text('إعدادات الموافقات (الحدود)', 'Approval settings (limits)')}
+                    </Link>
 
                     <Select
                         value={
@@ -329,28 +444,31 @@ export default function Approvals() {
                                             >
                                                 <div>
                                                     <div className="flex flex-wrap items-center gap-2">
-                                                        <span className="rounded-full bg-[var(--ac-accent-soft)] px-2.5 py-1 text-[9px] font-semibold text-[var(--ac-accent)]">
-                                                            {
-                                                                row.category
-                                                            }
+                                                        <span className="rounded-full bg-[var(--ac-accent-soft)] px-3 py-1 text-xs font-bold text-[var(--ac-accent)]">
+                                                            {categoryTitle(row)}
                                                         </span>
 
-                                                        <span className="text-[9px] text-[var(--ac-text-muted)]">
-                                                            #
-                                                            {
-                                                                row.id
-                                                            }
-                                                            {' · '}
-                                                            {
-                                                                row.status
-                                                            }
+                                                        <span className={'rounded-full px-2.5 py-1 text-[11px] font-semibold ' + (row.status === 'pending' ? 'bg-amber-50 text-amber-700' : row.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700')}>
+                                                            {statusName(row.status)}
+                                                        </span>
+
+                                                        <span className="text-[10px] text-[var(--ac-text-muted)]">
+                                                            {text('طلب رقم ', 'Request #')}{row.id}
                                                         </span>
                                                     </div>
 
-                                                    <p className="mt-3 text-sm font-semibold text-[var(--ac-text)]">
-                                                        {
-                                                            row.reason
-                                                        }
+                                                    {row.subject && (
+                                                        <div className="mt-3 grid gap-x-6 gap-y-1 rounded-[14px] bg-[var(--ac-bg-soft)] p-3 text-xs sm:grid-cols-2">
+                                                            <div><span className="text-[var(--ac-text-muted)]">{text('النوع: ', 'Type: ')}</span><b>{kindName(row.subject.kind)} {row.subject.number}</b></div>
+                                                            <div><span className="text-[var(--ac-text-muted)]">{text('المبلغ: ', 'Amount: ')}</span><b dir="ltr">{money(row.subject.amount, row.subject.currency)}</b></div>
+                                                            <div><span className="text-[var(--ac-text-muted)]">{row.subject.kind === 'sale_invoice' || row.subject.kind === 'receipt' ? text('العميل: ', 'Customer: ') : text('الجهة: ', 'Party: ')}</span><b>{row.subject.party ?? text('بدون طرف مسجل', 'No saved party')}</b></div>
+                                                            <div><span className="text-[var(--ac-text-muted)]">{text('التاريخ: ', 'Date: ')}</span><b dir="ltr">{row.subject.date}</b></div>
+                                                            {row.subject.method && <div><span className="text-[var(--ac-text-muted)]">{text('الطريقة: ', 'Method: ')}</span><b>{methodName(row.subject.method)}</b></div>}
+                                                        </div>
+                                                    )}
+
+                                                    <p className="mt-3 text-sm leading-6 font-semibold text-[var(--ac-text)]">
+                                                        {explanation(row)}
                                                     </p>
 
                                                     <p className="mt-2 text-[10px] text-[var(--ac-text-muted)]">
@@ -374,12 +492,11 @@ export default function Approvals() {
                                                             href={
                                                                 href
                                                             }
-                                                            className="mt-3 inline-flex text-[10px] font-semibold text-[var(--ac-accent)]"
+                                                            className="mt-3 inline-flex min-h-9 items-center rounded-[11px] border border-[var(--ac-accent)] px-4 text-xs font-bold text-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)]"
                                                         >
-                                                            {text(
-                                                                'فتح السجل',
-                                                                'Open record',
-                                                            )}
+                                                            {row.subject
+                                                                ? text('افتح ' + kindName(row.subject.kind) + ' ' + row.subject.number + ' لتراجعها قبل القرار', 'Open ' + kindName(row.subject.kind) + ' ' + row.subject.number + ' to review before deciding')
+                                                                : text('فتح السجل', 'Open record')}
                                                         </Link>
                                                     )}
                                                 </div>

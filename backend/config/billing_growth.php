@@ -46,8 +46,8 @@ return [
         'extra_seats_5' => [
             'name_ar' => 'مقاعد إضافية',
             'name_en' => 'Extra seats',
-            'description_ar' => 'اختر العدد الدقيق الذي تحتاجه. السعر 2$ لكل مقعد شهريًا؛ 5 مقاعد = 10$.',
-            'description_en' => 'Choose the exact number you need. $2 per seat/month; 5 seats = $10.',
+            'description_ar' => 'اختر العدد الدقيق الذي تحتاجه. السعر 2$ لكل مقعد شهريًا، أو 20$ سنويًا إذا كان اشتراكك سنويًا.',
+            'description_en' => 'Choose the exact number you need. $2 per seat per month, or $20 per year if your subscription is yearly.',
             'unit' => 'seats',
             'quantity' => 1,
             'display_bundle_quantity' => 5,
@@ -93,8 +93,8 @@ return [
         'storage_25gb' => [
             'name_ar' => 'تخزين إضافي',
             'name_en' => 'Extra storage',
-            'description_ar' => 'اختر المساحة الدقيقة بالـ GB. السعر 0.20$ لكل GB شهريًا؛ 25 GB = 5$.',
-            'description_en' => 'Choose the exact GB you need. $0.20 per GB/month; 25 GB = $5.',
+            'description_ar' => 'اختر المساحة الدقيقة بالـ GB. السعر 0.20$ لكل GB شهريًا، أو 2$ سنويًا إذا كان اشتراكك سنويًا.',
+            'description_en' => 'Choose the exact GB you need. $0.20 per GB per month, or $2 per year if your subscription is yearly.',
             'unit' => 'storage_bytes',
             'quantity' => 1024 * 1024 * 1024,
             'display_bundle_quantity' => 25,

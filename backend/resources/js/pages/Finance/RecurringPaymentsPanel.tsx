@@ -28,6 +28,7 @@ import {
     financeButton,
     financeInput,
     financePrimary,
+    methodLabel,
 } from './shared';
 
 type Frequency =
@@ -1122,7 +1123,7 @@ export function RecurringPaymentsPanel() {
                                     </span>
 
                                     <span>
-                                        {record.method}
+                                        {methodLabel(record.method, ar)}
                                     </span>
 
                                     <strong className="text-[var(--ac-text)]">

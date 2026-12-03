@@ -6,6 +6,7 @@ use App\Http\Middleware\ClearTenantContext;
 use App\Http\Middleware\EnsurePlatformAdmin;
 use App\Http\Middleware\ForcePasswordChange;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetUserLocale;
 use App\Http\Middleware\TrackDataVersion;
 use App\Http\Middleware\TranslateMarketingResponse;
@@ -59,6 +60,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(ClearTenantContext::class);
         $middleware->prepend(AuthenticateMobileToken::class);
         $middleware->prepend(SetUserLocale::class);
+        $middleware->append(SecurityHeaders::class);
         $middleware->encryptCookies(except: ['acconova_locale']);
 
         $middleware->alias([

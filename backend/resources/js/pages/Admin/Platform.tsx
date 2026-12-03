@@ -145,11 +145,11 @@ const card = 'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border
 
 function formatMoney(amountMinor: number, currency: string, locale: string): string {
     try {
-        return new Intl.NumberFormat(locale, {
+        return '⁦' + new Intl.NumberFormat(locale, {
             style: 'currency',
             currency,
             maximumFractionDigits: 2,
-        }).format(amountMinor / 100);
+        }).format(amountMinor / 100) + '⁩';
     } catch {
         return `${currency} ${(amountMinor / 100).toFixed(2)}`;
     }

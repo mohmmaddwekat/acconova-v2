@@ -357,6 +357,41 @@ class ReportBuilderController extends Controller
                 ->values()
                 ->all();
 
+        /*
+         * The screen shows at most the first 1000 rows, but the totals must cover every record the filters match.
+         * They are summed in the database, not from the rows that came back.
+         */
+        $numberColumns = collect($columns)
+            ->filter(fn (string $column): bool => $definition['columns'][$column]['type'] === 'number')
+            ->values();
+
+        $sumSelects = $numberColumns
+            ->map(fn (string $column): string => 'COALESCE(SUM('.$definition['columns'][$column]['expression'].'), 0) as sum_'.$column)
+            ->implode(', ');
+
+        $aggregate = (clone $query)
+            ->selectRaw('COUNT(*) as matching_rows'.($sumSelects !== '' ? ', '.$sumSelects : ''))
+            ->first();
+
+        $totalCount = (int) ($aggregate->matching_rows ?? 0);
+        $overallTotals = [];
+
+        foreach ($numberColumns as $column) {
+            $overallTotals[$column] = number_format((float) ($aggregate->{'sum_'.$column} ?? 0), 4, '.', '');
+        }
+
+        $groupAggregates = collect();
+
+        if (! empty($data['group_by']) && isset($definition['columns'][$data['group_by']])) {
+            $groupExpression = $definition['columns'][$data['group_by']]['expression'];
+
+            $groupAggregates = (clone $query)
+                ->selectRaw($groupExpression.' as group_key, COUNT(*) as matching_rows'.($sumSelects !== '' ? ', '.$sumSelects : ''))
+                ->groupByRaw($groupExpression)
+                ->get()
+                ->keyBy(fn ($row): string => (string) ($row->group_key ?? '—'));
+        }
+
         $selects = collect(
             $columns,
         )
@@ -495,6 +530,27 @@ class ReportBuilderController extends Controller
                     ->values()
                 : collect();
 
+        if ($groupAggregates->isNotEmpty()) {
+            $shown = $groups->keyBy('key');
+
+            $groups = $groupAggregates
+                ->map(function ($row, string $key) use ($shown, $numberColumns): array {
+                    $totals = [];
+
+                    foreach ($numberColumns as $column) {
+                        $totals[$column] = number_format((float) ($row->{'sum_'.$column} ?? 0), 4, '.', '');
+                    }
+
+                    return [
+                        'key' => $key,
+                        'count' => (int) $row->matching_rows,
+                        'totals' => $totals,
+                        'rows' => $shown->has($key) ? $shown[$key]['rows'] : [],
+                    ];
+                })
+                ->values();
+        }
+
         return response()->json([
             'data' => [
                 'columns' => collect(
@@ -521,8 +577,9 @@ class ReportBuilderController extends Controller
                 'rows' => $rows,
                 'groups' => $groups,
                 'group_by' => $groupBy,
-                'limited' => $rows->count()
-                    >= 1000,
+                'limited' => $totalCount > $rows->count(),
+                'total_count' => $totalCount,
+                'totals' => $overallTotals,
             ],
         ]);
     }

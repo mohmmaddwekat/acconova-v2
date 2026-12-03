@@ -137,20 +137,20 @@ const panel =
     'rounded-[20px] border border-[var(--acs-line)] bg-[var(--acs-surface)] shadow-[0_14px_38px_rgba(15,40,80,.055)]';
 
 const outlineButton =
-    'inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3.5 py-2.5 text-[9px] font-bold text-[var(--acs-text)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)] disabled:cursor-not-allowed disabled:opacity-45';
+    'inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3.5 py-2.5 text-xs font-bold text-[var(--acs-text)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)] disabled:cursor-not-allowed disabled:opacity-45';
 
 const primaryButton =
-    'inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-4 py-2.5 text-[9px] font-bold text-white shadow-[0_8px_20px_rgba(35,120,220,.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45';
+    'inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-4 py-2.5 text-xs font-bold text-white shadow-[0_8px_20px_rgba(35,120,220,.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45';
 
 function money(amountMinor: number | null, currency: string | null, locale: string): string {
     if (amountMinor === null || ! currency) return '—';
 
     try {
-        return new Intl.NumberFormat(locale, {
+        return '⁦' + new Intl.NumberFormat(locale, {
             style: 'currency',
             currency,
             maximumFractionDigits: 2,
-        }).format(amountMinor / 100);
+        }).format(amountMinor / 100) + '⁩';
     } catch {
         return `${(amountMinor / 100).toFixed(2)} ${currency}`;
     }
@@ -240,7 +240,7 @@ function ResourceCard({
         <article className={panel + ' flex min-h-[195px] flex-col p-4'}>
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <p className="text-[9px] font-bold text-[var(--acs-text-soft)]">{label}</p>
+                    <p className="text-xs font-bold text-[var(--acs-text-soft)]">{label}</p>
                     <strong className="mt-1.5 block text-lg font-extrabold tracking-tight text-[var(--acs-text)] sm:text-xl">{value}</strong>
                 </div>
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]">
@@ -249,7 +249,7 @@ function ResourceCard({
             </div>
 
             <div className="mt-3">
-                <div className="flex items-center justify-between gap-2 text-[8px] font-bold text-[var(--acs-text-muted)]">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--acs-text-muted)]">
                     <span>{meta}</span>
                     {usagePercent !== null && <span>{Math.round(usagePercent)}%</span>}
                 </div>
@@ -260,7 +260,7 @@ function ResourceCard({
                     />
                 </div>
                 {addonHint && (
-                    <p className="mt-2 text-[8px] font-semibold text-[var(--acs-accent)]">{addonHint}</p>
+                    <p className="mt-2 text-xs font-semibold text-[var(--acs-accent)]">{addonHint}</p>
                 )}
             </div>
 
@@ -422,7 +422,7 @@ export function BillingPanel() {
                 <CircleAlert className="mt-0.5 shrink-0 text-amber-500" size={18} />
                 <div>
                     <strong className="text-xs text-[var(--acs-text)]">{text('تعذر تحميل الاشتراك', 'Subscription unavailable')}</strong>
-                    <p className="mt-1 text-[10px] text-[var(--acs-text-muted)]">{error}</p>
+                    <p className="mt-1 text-[13px] text-[var(--acs-text-muted)]">{error}</p>
                 </div>
             </div>
         );
@@ -518,35 +518,35 @@ export function BillingPanel() {
     return (
         <div className="space-y-4">
             {checkoutState === 'success' && (
-                <div className="flex items-center gap-2.5 rounded-[14px] border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-[9px] text-[var(--acs-text)]">
+                <div className="flex items-center gap-2.5 rounded-[14px] border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-xs text-[var(--acs-text)]">
                     <ShieldCheck size={16} className="shrink-0 text-emerald-500" />
                     {text('تمت عملية الدفع وسيتم تحديث اشتراكك تلقائيًا.', 'Payment completed. Your subscription will update automatically.')}
                 </div>
             )}
 
             {checkoutState === 'cancelled' && (
-                <div className="flex items-center gap-2 rounded-[14px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] px-4 py-3 text-[9px] text-[var(--acs-text-muted)]">
+                <div className="flex items-center gap-2 rounded-[14px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] px-4 py-3 text-xs text-[var(--acs-text-muted)]">
                     <CircleAlert size={15} />
                     {text('لم يتم إكمال الدفع ولم يتغير اشتراكك.', 'Checkout was not completed and your subscription was not changed.')}
                 </div>
             )}
 
             {creditState === 'success' && (
-                <div className="flex items-center gap-2.5 rounded-[14px] border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-[9px] text-[var(--acs-text)]">
+                <div className="flex items-center gap-2.5 rounded-[14px] border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-xs text-[var(--acs-text)]">
                     <ShieldCheck size={16} className="shrink-0 text-emerald-500" />
                     {text('تم دفع رصيد AccoNova AI وسيظهر بعد تأكيد Stripe.', 'AccoNova AI credits were paid and will appear after Stripe confirmation.')}
                 </div>
             )}
 
             {successMessage && (
-                <div className="flex items-center gap-2 rounded-[14px] border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-[9px] text-emerald-600">
+                <div className="flex items-center gap-2 rounded-[14px] border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-600">
                     <ShieldCheck size={15} />
                     {successMessage}
                 </div>
             )}
 
             {actionError && (
-                <div role="alert" className="rounded-[12px] border border-red-400/25 bg-red-500/8 px-3.5 py-2.5 text-[9px] text-red-500">
+                <div role="alert" className="rounded-[12px] border border-red-400/25 bg-red-500/8 px-3.5 py-2.5 text-xs text-red-500">
                     {actionError}
                 </div>
             )}
@@ -558,7 +558,7 @@ export function BillingPanel() {
                             <span className="flex size-10 items-center justify-center rounded-[12px] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><Sparkles size={17} /></span>
                             <div>
                                 <h2 className="text-base font-bold text-[var(--acs-text)]">{text('اختر الباقة المناسبة لشركتك', 'Choose the right plan for your company')}</h2>
-                                <p className="mt-1 text-[9px] text-[var(--acs-text-muted)]">{text('يمكنك تغيير الباقة وإدارة السعة الإضافية لاحقًا.', 'You can change plans and manage extra capacity later.')}</p>
+                                <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('يمكنك تغيير الباقة وإدارة السعة الإضافية لاحقًا.', 'You can change plans and manage extra capacity later.')}</p>
                             </div>
                         </div>
                         <div className="inline-flex rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-1">
@@ -568,7 +568,7 @@ export function BillingPanel() {
                                     type="button"
                                     onClick={() => setCheckoutInterval(item)}
                                     className={[
-                                        'rounded-[9px] px-3.5 py-2 text-[9px] font-bold transition',
+                                        'rounded-[9px] px-3.5 py-2 text-xs font-bold transition',
                                         checkoutInterval === item
                                             ? 'bg-[var(--acs-surface)] text-[var(--acs-text)] shadow-sm ring-1 ring-[var(--acs-line-strong)]'
                                             : 'text-[var(--acs-text-muted)] hover:text-[var(--acs-text)]',
@@ -597,20 +597,20 @@ export function BillingPanel() {
                                     ].join(' ')}
                                 >
                                     {plan.recommended && (
-                                        <span className="absolute end-4 top-4 rounded-full border border-[var(--acs-accent)]/30 bg-[var(--acs-surface)] px-2.5 py-1 text-[8px] font-bold text-[var(--acs-accent)]">{text('الأكثر اختيارًا', 'Most popular')}</span>
+                                        <span className="absolute end-4 top-4 rounded-full border border-[var(--acs-accent)]/30 bg-[var(--acs-surface)] px-2.5 py-1 text-xs font-bold text-[var(--acs-accent)]">{text('الأكثر اختيارًا', 'Most popular')}</span>
                                     )}
                                     <div className="pe-20">
                                         <h3 className="text-lg font-bold text-[var(--acs-text)]">{ar ? plan.name_ar : plan.name_en}</h3>
-                                        <p className="mt-1 min-h-10 text-[9px] leading-5 text-[var(--acs-text-muted)]">{ar ? plan.description_ar : plan.description_en}</p>
+                                        <p className="mt-1 min-h-10 text-xs leading-5 text-[var(--acs-text-muted)]">{ar ? plan.description_ar : plan.description_en}</p>
                                     </div>
                                     <div className="mt-5 flex items-end gap-1.5">
                                         <strong className="text-3xl font-extrabold tracking-[-0.04em] text-[var(--acs-text)]">{money(price.amount_minor, price.currency, locale)}</strong>
-                                        <span className="mb-1 text-[9px] font-semibold text-[var(--acs-text-muted)]">/ {checkoutInterval === 'month' ? text('شهر', 'month') : text('سنة', 'year')}</span>
+                                        <span className="mb-1 text-xs font-semibold text-[var(--acs-text-muted)]">/ {checkoutInterval === 'month' ? text('شهر', 'month') : text('سنة', 'year')}</span>
                                     </div>
                                     <div className="my-5 h-px bg-[var(--acs-line)]" />
                                     <ul className="flex-1 space-y-2.5">
                                         {features.map(feature => (
-                                            <li key={feature} className="flex items-start gap-2 text-[9px] leading-5 text-[var(--acs-text-soft)]">
+                                            <li key={feature} className="flex items-start gap-2 text-xs leading-5 text-[var(--acs-text-soft)]">
                                                 <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500"><Check size={10} strokeWidth={3} /></span>
                                                 <span>{feature}</span>
                                             </li>
@@ -642,27 +642,27 @@ export function BillingPanel() {
                                     <span className="flex size-14 shrink-0 items-center justify-center rounded-[17px] border border-[var(--acs-line)] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><WalletCards size={24} /></span>
                                     <div>
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <span className="text-[9px] font-bold text-[var(--acs-text-muted)]">{text('الباقة الحالية', 'Current plan')}</span>
+                                            <span className="text-xs font-bold text-[var(--acs-text-muted)]">{text('الباقة الحالية', 'Current plan')}</span>
                                             <span className={[
-                                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[8px] font-bold',
+                                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold',
                                                 unlocked ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-500' : 'border-amber-400/25 bg-amber-500/10 text-amber-500',
                                             ].join(' ')}>
                                                 <span className="size-1.5 rounded-full bg-current" />{statusLabel}
                                             </span>
                                         </div>
                                         <h2 className="mt-1 text-lg font-extrabold text-[var(--acs-text)] sm:text-xl">{ar ? overview.subscription?.name_ar : overview.subscription?.name_en}</h2>
-                                        <p className="mt-1 max-w-xl text-[9px] leading-5 text-[var(--acs-text-muted)]">{text('الباقة الأساسية والإضافات والتجديد في فاتورة واحدة.', 'Base plan, add-ons and renewal are managed as one subscription.')}</p>
+                                        <p className="mt-1 max-w-xl text-xs leading-5 text-[var(--acs-text-muted)]">{text('الباقة الأساسية والإضافات والتجديد في فاتورة واحدة.', 'Base plan, add-ons and renewal are managed as one subscription.')}</p>
                                         <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
                                             <div>
-                                                <span className="block text-[8px] font-semibold text-[var(--acs-text-muted)]">{text('سعر الباقة الأساسية', 'Base plan price')}</span>
+                                                <span className="block text-xs font-semibold text-[var(--acs-text-muted)]">{text('سعر الباقة الأساسية', 'Base plan price')}</span>
                                                 <strong className="mt-0.5 block text-sm text-[var(--acs-text)]">
                                                     {money(baseAmount, baseCurrency, locale)}{' '}
-                                                    <span className="text-[9px] font-semibold text-[var(--acs-text-muted)]">/ {intervalText}</span>
+                                                    <span className="text-xs font-semibold text-[var(--acs-text-muted)]">/ {intervalText}</span>
                                                 </strong>
                                             </div>
                                             <div className="border-s border-[var(--acs-line)] ps-5">
-                                                <span className="flex items-center gap-1.5 text-[8px] font-semibold text-[var(--acs-text-muted)]"><CalendarDays size={11} />{overview.subscription?.cancel_at_period_end ? text('ينتهي الاشتراك', 'Subscription ends') : text('التجديد القادم', 'Next renewal')}</span>
-                                                <strong className="mt-0.5 block text-[10px] text-[var(--acs-text)]">{dateLabel(overview.subscription?.renews_at ?? null, locale)}</strong>
+                                                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--acs-text-muted)]"><CalendarDays size={11} />{overview.subscription?.cancel_at_period_end ? text('ينتهي الاشتراك', 'Subscription ends') : text('التجديد القادم', 'Next renewal')}</span>
+                                                <strong className="mt-0.5 block text-[13px] text-[var(--acs-text)]">{dateLabel(overview.subscription?.renews_at ?? null, locale)}</strong>
                                             </div>
                                         </div>
                                     </div>
@@ -670,29 +670,29 @@ export function BillingPanel() {
 
                                 <div className="rounded-[16px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-4">
                                     <div className="flex items-center justify-between gap-3">
-                                        <strong className="text-[10px] text-[var(--acs-text)]">{text('تفاصيل التجديد', 'Renewal breakdown')}</strong>
-                                        <span className="text-[8px] text-[var(--acs-text-muted)]">{intervalText}</span>
+                                        <strong className="text-[13px] text-[var(--acs-text)]">{text('تفاصيل التجديد', 'Renewal breakdown')}</strong>
+                                        <span className="text-xs text-[var(--acs-text-muted)]">{intervalText}</span>
                                     </div>
                                     <div className="mt-3 space-y-2.5">
                                         <div className="flex items-start justify-between gap-3">
                                             <div>
-                                                <span className="block text-[9px] font-bold text-[var(--acs-text)]">{ar ? overview.subscription?.name_ar : overview.subscription?.name_en}</span>
-                                                <span className="mt-0.5 block text-[7px] text-[var(--acs-text-muted)]">{text('الباقة الأساسية', 'Base plan')}</span>
+                                                <span className="block text-xs font-bold text-[var(--acs-text)]">{ar ? overview.subscription?.name_ar : overview.subscription?.name_en}</span>
+                                                <span className="mt-0.5 block text-[11px] text-[var(--acs-text-muted)]">{text('الباقة الأساسية', 'Base plan')}</span>
                                             </div>
-                                            <strong className="text-[9px] text-[var(--acs-text)]">{money(baseAmount, baseCurrency, locale)}</strong>
+                                            <strong className="text-xs text-[var(--acs-text)]">{money(baseAmount, baseCurrency, locale)}</strong>
                                         </div>
                                         {recurringLines.map(line => (
                                             <div key={line.key} className="flex items-start justify-between gap-3 border-t border-[var(--acs-line)] pt-2.5">
                                                 <div>
-                                                    <span className="block text-[9px] font-bold text-[var(--acs-text)]">{line.title}</span>
-                                                    <span className="mt-0.5 block text-[7px] text-[var(--acs-text-muted)]">{line.detail}</span>
+                                                    <span className="block text-xs font-bold text-[var(--acs-text)]">{line.title}</span>
+                                                    <span className="mt-0.5 block text-[11px] text-[var(--acs-text-muted)]">{line.detail}</span>
                                                 </div>
                                                 <div className="text-end">
-                                                    <strong className="block text-[9px] text-[var(--acs-text)]">{money(line.amountMinor, line.currency, locale)}</strong>
+                                                    <strong className="block text-xs text-[var(--acs-text)]">{money(line.amountMinor, line.currency, locale)}</strong>
                                                     {line.kind && (
                                                         <button
                                                             type="button"
-                                                            className="mt-1 text-[7px] font-bold text-[var(--acs-accent)] hover:underline"
+                                                            className="mt-1 text-[11px] font-bold text-[var(--acs-accent)] hover:underline"
                                                             onClick={() => setPurchaseKind(line.kind)}
                                                         >
                                                             {text('تعديل / إلغاء', 'Edit / remove')}
@@ -704,10 +704,10 @@ export function BillingPanel() {
                                     </div>
                                     <div className="mt-3 border-t border-[var(--acs-line-strong)] pt-3">
                                         <div className="flex items-end justify-between gap-3">
-                                            <span className="text-[9px] font-bold text-[var(--acs-text)]">{text('الإجمالي عند التجديد', 'Total at renewal')}</span>
+                                            <span className="text-xs font-bold text-[var(--acs-text)]">{text('الإجمالي عند التجديد', 'Total at renewal')}</span>
                                             <strong className="text-lg font-extrabold text-[var(--acs-accent)]">{money(recurringTotal, recurringCurrency, locale)}</strong>
                                         </div>
-                                        <p className="mt-1 text-[7px] leading-4 text-[var(--acs-text-muted)]">{text('قد تختلف فاتورة اليوم بسبب الفرق النسبي الذي يحسبه Stripe.', 'Today’s invoice can differ because Stripe applies proration.')}</p>
+                                        <p className="mt-1 text-[11px] leading-4 text-[var(--acs-text-muted)]">{text('قد تختلف فاتورة اليوم بسبب الفرق النسبي الذي يحسبه Stripe.', 'Today’s invoice can differ because Stripe applies proration.')}</p>
                                     </div>
                                     <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                                         <button
@@ -776,15 +776,15 @@ export function BillingPanel() {
                                     <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><CreditCard size={17} /></span>
                                     <div>
                                         <h3 className="text-xs font-bold text-[var(--acs-text)]">{text('طريقة الدفع', 'Payment method')}</h3>
-                                        <p className="mt-1 text-[8px] text-[var(--acs-text-muted)]">{text('وسيلة الدفع المستخدمة للاشتراك والإضافات.', 'Payment method used for the subscription and add-ons.')}</p>
+                                        <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('وسيلة الدفع المستخدمة للاشتراك والإضافات.', 'Payment method used for the subscription and add-ons.')}</p>
                                     </div>
                                 </div>
                             </div>
                             <div className="flex items-center justify-between gap-3 p-5">
                                 <div>
-                                    <strong className="text-[10px] text-[var(--acs-text)]">{overview.payment_method ? `${overview.payment_method.brand ?? text('بطاقة', 'Card')} •••• ${overview.payment_method.last4}` : text('لا توجد بطاقة محفوظة', 'No saved card')}</strong>
+                                    <strong className="text-[13px] text-[var(--acs-text)]">{overview.payment_method ? `${overview.payment_method.brand ?? text('بطاقة', 'Card')} •••• ${overview.payment_method.last4}` : text('لا توجد بطاقة محفوظة', 'No saved card')}</strong>
                                     {overview.payment_method?.expires_month && overview.payment_method.expires_year && (
-                                        <p className="mt-1 text-[8px] text-[var(--acs-text-muted)]">{text('تنتهي', 'Expires')} {overview.payment_method.expires_month}/{overview.payment_method.expires_year}</p>
+                                        <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('تنتهي', 'Expires')} {overview.payment_method.expires_month}/{overview.payment_method.expires_year}</p>
                                     )}
                                 </div>
                                 <button
@@ -805,7 +805,7 @@ export function BillingPanel() {
                                     <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><ReceiptText size={17} /></span>
                                     <div>
                                         <h3 className="text-xs font-bold text-[var(--acs-text)]">{text('الفواتير السابقة', 'Previous invoices')}</h3>
-                                        <p className="mt-1 text-[8px] text-[var(--acs-text-muted)]">{text('آخر الفواتير والمدفوعات الخاصة باشتراكك.', 'Recent invoices and subscription payments.')}</p>
+                                        <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('آخر الفواتير والمدفوعات الخاصة باشتراكك.', 'Recent invoices and subscription payments.')}</p>
                                     </div>
                                 </div>
                                 {overview.invoices.length > 2 && (
@@ -815,18 +815,18 @@ export function BillingPanel() {
                                 )}
                             </div>
                             {overview.invoices.length === 0 ? (
-                                <div className="p-5 text-[9px] text-[var(--acs-text-muted)]">{text('لا توجد فواتير سابقة بعد.', 'No previous invoices yet.')}</div>
+                                <div className="p-5 text-xs text-[var(--acs-text-muted)]">{text('لا توجد فواتير سابقة بعد.', 'No previous invoices yet.')}</div>
                             ) : (
                                 <div className="divide-y divide-[var(--acs-line)]">
                                     {(showAllInvoices ? overview.invoices : overview.invoices.slice(0, 2)).map(invoice => (
                                         <div key={invoice.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-5 py-3">
                                             <div className="min-w-0">
-                                                <strong className="block truncate text-[9px] text-[var(--acs-text)]">{invoice.number ?? text('فاتورة اشتراك', 'Subscription invoice')}</strong>
-                                                <span className="mt-0.5 block text-[8px] text-[var(--acs-text-muted)]">{dateLabel(invoice.issued_at, locale)}</span>
+                                                <strong className="block truncate text-xs text-[var(--acs-text)]">{invoice.number ?? text('فاتورة اشتراك', 'Subscription invoice')}</strong>
+                                                <span className="mt-0.5 block text-xs text-[var(--acs-text-muted)]">{dateLabel(invoice.issued_at, locale)}</span>
                                             </div>
                                             <div className="text-end">
-                                                <strong className="block text-[9px] text-[var(--acs-text)]">{money(invoice.amount_due_minor, invoice.currency, locale)}</strong>
-                                                <span className="mt-0.5 inline-flex rounded-full bg-emerald-500/10 px-2 py-0.5 text-[7px] font-bold text-emerald-500">{invoiceStatus(invoice.status)}</span>
+                                                <strong className="block text-xs text-[var(--acs-text)]">{money(invoice.amount_due_minor, invoice.currency, locale)}</strong>
+                                                <span className="mt-0.5 inline-flex rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-500">{invoiceStatus(invoice.status)}</span>
                                             </div>
                                             {invoice.url ? (
                                                 <a href={invoice.url} target="_blank" rel="noreferrer" className="flex size-8 items-center justify-center rounded-[9px] border border-[var(--acs-line)] text-[var(--acs-accent)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)]">
@@ -845,7 +845,7 @@ export function BillingPanel() {
                             <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><Sparkles size={17} /></span>
                             <div>
                                 <h3 className="text-xs font-bold text-[var(--acs-text)]">{text('الإضافات الحالية', 'Current add-ons')}</h3>
-                                <p className="mt-1 text-[8px] leading-4 text-[var(--acs-text-muted)]">{text('عدّل أو ألغِ المقاعد والتخزين من هنا. رصيد AI شراء مرن منفصل عن التجديد الشهري.', 'Edit or remove seats and storage here. AI credits are flexible purchases outside recurring renewal.')}</p>
+                                <p className="mt-1 text-xs leading-4 text-[var(--acs-text-muted)]">{text('عدّل أو ألغِ المقاعد والتخزين من هنا. رصيد AI شراء مرن منفصل عن التجديد الشهري.', 'Edit or remove seats and storage here. AI credits are flexible purchases outside recurring renewal.')}</p>
                             </div>
                         </div>
                         <div className="mt-4 grid gap-3 md:grid-cols-3">
@@ -853,13 +853,13 @@ export function BillingPanel() {
                                 const kind = addonKind(item);
                                 return (
                                     <div key={item.key} className="rounded-[14px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-3.5">
-                                        <strong className="block text-[9px] text-[var(--acs-text)]">{ar ? item.name_ar : item.name_en}</strong>
-                                        <p className="mt-1 min-h-8 text-[8px] leading-4 text-[var(--acs-text-muted)]">{ar ? item.description_ar : item.description_en}</p>
+                                        <strong className="block text-xs text-[var(--acs-text)]">{ar ? item.name_ar : item.name_en}</strong>
+                                        <p className="mt-1 min-h-8 text-xs leading-4 text-[var(--acs-text-muted)]">{ar ? item.description_ar : item.description_en}</p>
                                         <div className="mt-3 flex items-end justify-between gap-2">
-                                            <span className="text-[10px] font-extrabold text-[var(--acs-text)]">{money(unitAmount(item), item.currency, locale)}</span>
-                                            <span className="text-[7px] text-[var(--acs-text-muted)]">{item.interval === 'year' ? text('/ وحدة / سنة', '/ unit / year') : text('/ وحدة / شهر', '/ unit / month')}</span>
+                                            <span className="text-[13px] font-extrabold text-[var(--acs-text)]">{money(unitAmount(item), item.currency, locale)}</span>
+                                            <span className="text-[11px] text-[var(--acs-text-muted)]">{item.interval === 'year' ? text('/ وحدة / سنة', '/ unit / year') : text('/ وحدة / شهر', '/ unit / month')}</span>
                                         </div>
-                                        <p className={['mt-2 text-[8px] font-bold', item.active_quantity > 0 ? 'text-emerald-500' : 'text-[var(--acs-text-muted)]'].join(' ')}>
+                                        <p className={['mt-2 text-xs font-bold', item.active_quantity > 0 ? 'text-emerald-500' : 'text-[var(--acs-text-muted)]'].join(' ')}>
                                             {item.active_quantity > 0
                                                 ? text(`الكمية الحالية: ${item.active_quantity}`, `Current quantity: ${item.active_quantity}`)
                                                 : text('لا توجد إضافة فعالة', 'No active add-on')}
@@ -877,11 +877,11 @@ export function BillingPanel() {
                             })}
 
                             <div className="rounded-[14px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-3.5">
-                                <strong className="block text-[9px] text-[var(--acs-text)]">{text('رصيد AccoNova AI', 'AccoNova AI credits')}</strong>
-                                <p className="mt-1 min-h-8 text-[8px] leading-4 text-[var(--acs-text-muted)]">{text('اشترِ الرصيد الذي تحتاجه فقط مع خيار إعادة الشحن التلقائي.', 'Buy only the credits you need with optional automatic recharge.')}</p>
+                                <strong className="block text-xs text-[var(--acs-text)]">{text('رصيد AccoNova AI', 'AccoNova AI credits')}</strong>
+                                <p className="mt-1 min-h-8 text-xs leading-4 text-[var(--acs-text-muted)]">{text('اشترِ الرصيد الذي تحتاجه فقط مع خيار إعادة الشحن التلقائي.', 'Buy only the credits you need with optional automatic recharge.')}</p>
                                 <div className="mt-3 flex items-end justify-between gap-2">
-                                    <span className="text-[10px] font-extrabold text-[var(--acs-text)]">{compactNumber(overview.ai_credits.balance_tokens, locale)} Tokens</span>
-                                    <span className="text-[7px] text-[var(--acs-text-muted)]">{overview.ai_credits.auto_recharge.enabled ? text('إعادة الشحن مفعلة', 'Auto-recharge on') : text('شراء مرن', 'Flexible top-up')}</span>
+                                    <span className="text-[13px] font-extrabold text-[var(--acs-text)]">{compactNumber(overview.ai_credits.balance_tokens, locale)} Tokens</span>
+                                    <span className="text-[11px] text-[var(--acs-text-muted)]">{overview.ai_credits.auto_recharge.enabled ? text('إعادة الشحن مفعلة', 'Auto-recharge on') : text('شراء مرن', 'Flexible top-up')}</span>
                                 </div>
                                 <button type="button" className={outlineButton + ' mt-3 w-full'} disabled={actionLoading !== '' || ! overview.payments_available} onClick={() => setPurchaseKind('ai')}>
                                     <Pencil size={12} />{text('إدارة الرصيد', 'Manage credits')}
@@ -893,7 +893,7 @@ export function BillingPanel() {
             )}
 
             {! overview.payments_available && (
-                <div className="flex items-center gap-2 rounded-[12px] border border-amber-400/20 bg-amber-500/5 px-3.5 py-2.5 text-[9px] text-[var(--acs-text-muted)]">
+                <div className="flex items-center gap-2 rounded-[12px] border border-amber-400/20 bg-amber-500/5 px-3.5 py-2.5 text-xs text-[var(--acs-text-muted)]">
                     <CircleAlert size={14} className="shrink-0 text-amber-500" />
                     {text('الدفع الإلكتروني غير متاح مؤقتًا. بيانات الاشتراك ستبقى ظاهرة ويمكنك المحاولة لاحقًا.', 'Online billing is temporarily unavailable. Your subscription details remain visible; please try again later.')}
                 </div>
@@ -905,7 +905,7 @@ export function BillingPanel() {
                         <span className="flex size-10 items-center justify-center rounded-[12px] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><CircleHelp size={17} /></span>
                         <div>
                             <h3 className="text-xs font-bold text-[var(--acs-text)]">{text('الأسئلة الشائعة', 'Frequently asked questions')}</h3>
-                            <p className="mt-1 text-[8px] text-[var(--acs-text-muted)]">{text('إجابات سريعة عن الباقة والإضافات والدفع.', 'Quick answers about plans, add-ons and billing.')}</p>
+                            <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('إجابات سريعة عن الباقة والإضافات والدفع.', 'Quick answers about plans, add-ons and billing.')}</p>
                         </div>
                     </div>
                     <ShieldCheck size={17} className="text-[var(--acs-accent)]" />
@@ -930,10 +930,10 @@ export function BillingPanel() {
                         },
                     ].map(item => (
                         <details key={item.q} className="group rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)]">
-                            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 text-[9px] font-bold text-[var(--acs-text)]">
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 text-xs font-bold text-[var(--acs-text)]">
                                 {item.q}<ChevronDown size={13} className="shrink-0 text-[var(--acs-text-muted)] transition group-open:rotate-180" />
                             </summary>
-                            <p className="border-t border-[var(--acs-line)] px-3.5 py-3 text-[9px] leading-5 text-[var(--acs-text-muted)]">{item.a}</p>
+                            <p className="border-t border-[var(--acs-line)] px-3.5 py-3 text-xs leading-5 text-[var(--acs-text-muted)]">{item.a}</p>
                         </details>
                     ))}
                 </div>

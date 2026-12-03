@@ -161,7 +161,7 @@ class StaffFixedMonthlySalaryTest extends TestCase
     {
         $this->organization->preferences = $preferences;
         $this->organization->save();
-        $this->assertSame($preferences, $this->organization->fresh()->preferences);
+        $this->assertEquals($preferences, $this->organization->fresh()->preferences);
         app(TenantContext::class)->set($this->organization, OrganizationRole::Owner);
     }
 

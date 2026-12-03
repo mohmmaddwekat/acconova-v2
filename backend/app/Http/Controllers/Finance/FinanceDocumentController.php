@@ -29,7 +29,10 @@ class FinanceDocumentController extends Controller
             'status' => ['nullable', Rule::in(['draft', 'issued', 'partially_paid', 'paid', 'overpaid', 'superseded', 'voided'])],
             'party_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:120'],
+            'overdue_only' => ['sometimes', 'boolean'],
             'open_only' => ['sometimes', 'boolean'],
+            // Reports count issued documents only; the invoice list still shows drafts.
+            'exclude_drafts' => ['sometimes', 'boolean'],
             'misc' => ['sometimes', 'boolean'],
             'min_total' => ['nullable', 'numeric', 'min:0'],
             'max_total' => ['nullable', 'numeric', 'min:0'],
@@ -56,6 +59,10 @@ class FinanceDocumentController extends Controller
                 /* Replaced and voided invoices live in the finance archive, not the normal list. */
                 fn ($query) => $query->whereNotIn('status', FinanceArchiveService::ARCHIVED_DOCUMENT_STATUSES),
             )
+            ->when($request->boolean('exclude_drafts'), fn ($query) => $query->where('status', '!=', 'draft'))
+            ->when($request->boolean('overdue_only'), fn ($query) => $query
+                ->whereIn('status', ['issued', 'partially_paid'])
+                ->whereDate('due_date', '<', today()))
             ->when($data['party_id'] ?? null, fn ($query, $partyId) => $query->where('party_id', $partyId))
             ->when(isset($data['min_total']), fn ($query) => $query->where('total', '>=', $data['min_total']))
             ->when(isset($data['max_total']), fn ($query) => $query->where('total', '<=', $data['max_total']))
@@ -86,7 +93,9 @@ class FinanceDocumentController extends Controller
             );
 
         $summaryQuery = clone $query;
-        $summaryRows = $summaryQuery->get(['status', 'total', 'paid_total', 'balance_due', 'due_date']);
+        $summaryRows = $summaryQuery->get(['status', 'total', 'paid_total', 'balance_due', 'due_date', 'currency']);
+        $overdueRows = $summaryRows->whereIn('status', ['issued', 'partially_paid'])
+            ->filter(fn (FinancialDocument $row): bool => $row->due_date !== null && $row->due_date->lt(today()));
 
         $paginator = $query->paginate($data['per_page'] ?? 20);
 
@@ -109,14 +118,13 @@ class FinanceDocumentController extends Controller
                 'open_count' => $summaryRows
                     ->whereIn('status', ['issued', 'partially_paid'])
                     ->count(),
-                'overdue' => $summaryRows
-                    ->whereIn('status', ['issued', 'partially_paid'])
-                    ->filter(fn (FinancialDocument $row): bool => $row->due_date !== null && $row->due_date->lt(today()))
-                    ->count(),
+                'overdue' => $overdueRows->count(),
+                'overdue_by_currency' => $overdueRows->groupBy('currency')->map(fn ($rows, $currency): array => [
+                    'currency' => $currency,
+                    'amount' => number_format((float) $rows->sum('balance_due'), 4, '.', ''),
+                ])->values(),
                 'overdue_amount' => number_format(
-                    (float) $summaryRows
-                        ->whereIn('status', ['issued', 'partially_paid'])
-                        ->filter(fn (FinancialDocument $row): bool => $row->due_date !== null && $row->due_date->lt(today()))
+                    (float) $overdueRows
                         ->sum(fn (FinancialDocument $row): float => (float) $row->balance_due),
                     4,
                     '.',

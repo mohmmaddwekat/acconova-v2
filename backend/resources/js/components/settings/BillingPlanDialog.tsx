@@ -43,11 +43,11 @@ function money(amountMinor: number | null, currency: string | null, locale: stri
     if (amountMinor === null || ! currency) return '—';
 
     try {
-        return new Intl.NumberFormat(locale, {
+        return '⁦' + new Intl.NumberFormat(locale, {
             style: 'currency',
             currency,
             maximumFractionDigits: 2,
-        }).format(amountMinor / 100);
+        }).format(amountMinor / 100) + '⁩';
     } catch {
         return `${(amountMinor / 100).toFixed(2)} ${currency}`;
     }
@@ -177,7 +177,7 @@ export function BillingPlanDialog({
                             <h2 className="text-base font-extrabold text-[var(--acs-text)]">
                                 {text('تغيير / ترقية باقة AccoNova', 'Change / upgrade AccoNova plan')}
                             </h2>
-                            <p className="mt-1 text-[9px] leading-5 text-[var(--acs-text-muted)]">
+                            <p className="mt-1 text-xs leading-5 text-[var(--acs-text-muted)]">
                                 {text(
                                     'اختر الباقة والفترة الجديدة. المقاعد والتخزين الإضافيان يبقيان على نفس اشتراك Stripe.',
                                     'Choose the new plan and billing period. Extra seats and storage remain on the same Stripe subscription.',
@@ -198,7 +198,7 @@ export function BillingPlanDialog({
                 <div className="space-y-5 px-5 py-5 sm:px-7 sm:py-6">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                            <span className="text-[8px] font-semibold text-[var(--acs-text-muted)]">
+                            <span className="text-xs font-semibold text-[var(--acs-text-muted)]">
                                 {text('الفوترة', 'Billing period')}
                             </span>
                             <div className="mt-2 inline-flex rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-1">
@@ -208,7 +208,7 @@ export function BillingPlanDialog({
                                         type="button"
                                         onClick={() => setInterval(value)}
                                         className={[
-                                            'rounded-[9px] px-4 py-2 text-[9px] font-bold transition',
+                                            'rounded-[9px] px-4 py-2 text-xs font-bold transition',
                                             interval === value
                                                 ? 'bg-[var(--acs-surface)] text-[var(--acs-text)] shadow-sm ring-1 ring-[var(--acs-line-strong)]'
                                                 : 'text-[var(--acs-text-muted)] hover:text-[var(--acs-text)]',
@@ -219,7 +219,7 @@ export function BillingPlanDialog({
                                 ))}
                             </div>
                         </div>
-                        <div className="rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] px-3.5 py-2.5 text-[8px] text-[var(--acs-text-muted)]">
+                        <div className="rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] px-3.5 py-2.5 text-xs text-[var(--acs-text-muted)]">
                             {text('الإضافات الحالية لا تُحذف عند تغيير الباقة.', 'Current add-ons are preserved when changing plan.')}
                         </div>
                     </div>
@@ -248,12 +248,12 @@ export function BillingPlanDialog({
                                             <strong className="block text-base font-extrabold text-[var(--acs-text)]">
                                                 {ar ? plan.name_ar : plan.name_en}
                                             </strong>
-                                            <p className="mt-1 text-[8px] leading-4 text-[var(--acs-text-muted)]">
+                                            <p className="mt-1 text-xs leading-4 text-[var(--acs-text-muted)]">
                                                 {ar ? plan.description_ar : plan.description_en}
                                             </p>
                                         </div>
                                         {current && (
-                                            <span className="shrink-0 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2 py-1 text-[7px] font-bold text-emerald-500">
+                                            <span className="shrink-0 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2 py-1 text-[11px] font-bold text-emerald-500">
                                                 {text('الحالية', 'Current')}
                                             </span>
                                         )}
@@ -263,7 +263,7 @@ export function BillingPlanDialog({
                                         <strong className="text-2xl font-extrabold text-[var(--acs-text)]">
                                             {money(price.amount_minor, price.currency, locale)}
                                         </strong>
-                                        <span className="mb-1 text-[8px] text-[var(--acs-text-muted)]">
+                                        <span className="mb-1 text-xs text-[var(--acs-text-muted)]">
                                             / {interval === 'year' ? text('سنة', 'year') : text('شهر', 'month')}
                                         </span>
                                     </div>
@@ -271,7 +271,7 @@ export function BillingPlanDialog({
                                     <div className="my-4 h-px bg-[var(--acs-line)]" />
                                     <ul className="space-y-2">
                                         {features.slice(0, 5).map(feature => (
-                                            <li key={feature} className="flex items-start gap-2 text-[8px] leading-4 text-[var(--acs-text-soft)]">
+                                            <li key={feature} className="flex items-start gap-2 text-xs leading-4 text-[var(--acs-text-soft)]">
                                                 <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
                                                     <Check size={9} strokeWidth={3} />
                                                 </span>
@@ -287,17 +287,17 @@ export function BillingPlanDialog({
                     <div className="rounded-[16px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-4">
                         <div className="grid gap-3 sm:grid-cols-3">
                             <div>
-                                <span className="block text-[8px] text-[var(--acs-text-muted)]">{text('الباقة الجديدة', 'New plan')}</span>
-                                <strong className="mt-1 block text-[10px] text-[var(--acs-text)]">{ar ? selectedPlan.name_ar : selectedPlan.name_en}</strong>
+                                <span className="block text-xs text-[var(--acs-text-muted)]">{text('الباقة الجديدة', 'New plan')}</span>
+                                <strong className="mt-1 block text-[13px] text-[var(--acs-text)]">{ar ? selectedPlan.name_ar : selectedPlan.name_en}</strong>
                             </div>
                             <div>
-                                <span className="block text-[8px] text-[var(--acs-text-muted)]">{text('السعر الأساسي', 'Base price')}</span>
-                                <strong className="mt-1 block text-[10px] text-[var(--acs-text)]">{money(selectedPrice.amount_minor, selectedPrice.currency, locale)} / {interval === 'year' ? text('سنة', 'year') : text('شهر', 'month')}</strong>
+                                <span className="block text-xs text-[var(--acs-text-muted)]">{text('السعر الأساسي', 'Base price')}</span>
+                                <strong className="mt-1 block text-[13px] text-[var(--acs-text)]">{money(selectedPrice.amount_minor, selectedPrice.currency, locale)} / {interval === 'year' ? text('سنة', 'year') : text('شهر', 'month')}</strong>
                             </div>
                             <div>
-                                <span className="block text-[8px] text-[var(--acs-text-muted)]">{text('الفرق عن الباقة الحالية', 'Difference vs current')}</span>
+                                <span className="block text-xs text-[var(--acs-text-muted)]">{text('الفرق عن الباقة الحالية', 'Difference vs current')}</span>
                                 <strong className={[
-                                    'mt-1 block text-[10px]',
+                                    'mt-1 block text-[13px]',
                                     priceDelta !== null && priceDelta < 0 ? 'text-emerald-500' : 'text-[var(--acs-text)]',
                                 ].join(' ')}>
                                     {priceDelta === null
@@ -306,7 +306,7 @@ export function BillingPlanDialog({
                                 </strong>
                             </div>
                         </div>
-                        <p className="mt-3 border-t border-[var(--acs-line)] pt-3 text-[8px] leading-4 text-[var(--acs-text-muted)]">
+                        <p className="mt-3 border-t border-[var(--acs-line)] pt-3 text-xs leading-4 text-[var(--acs-text-muted)]">
                             {text(
                                 'Stripe يحسب الزيادة أو الرصيد النسبي للفترة الحالية تلقائيًا. بعد ذلك يتجدد سعر الباقة الجديد مع إضافاتك الحالية في نفس الاشتراك.',
                                 'Stripe automatically calculates the prorated charge or credit for the current period. The new plan then renews with your existing add-ons on the same subscription.',
@@ -315,7 +315,7 @@ export function BillingPlanDialog({
                     </div>
 
                     {seatBlocked && (
-                        <div className="flex items-start gap-2 rounded-[13px] border border-amber-400/30 bg-amber-500/10 px-3.5 py-3 text-[9px] text-amber-600">
+                        <div className="flex items-start gap-2 rounded-[13px] border border-amber-400/30 bg-amber-500/10 px-3.5 py-3 text-xs text-amber-600">
                             <CircleAlert size={14} className="mt-0.5 shrink-0" />
                             <span>
                                 {text(
@@ -327,7 +327,7 @@ export function BillingPlanDialog({
                     )}
 
                     {error && (
-                        <div className="flex items-start gap-2 rounded-[13px] border border-red-400/25 bg-red-500/10 px-3.5 py-3 text-[9px] text-red-500">
+                        <div className="flex items-start gap-2 rounded-[13px] border border-red-400/25 bg-red-500/10 px-3.5 py-3 text-xs text-red-500">
                             <CircleAlert size={14} className="mt-0.5 shrink-0" />
                             {error}
                         </div>
@@ -337,7 +337,7 @@ export function BillingPlanDialog({
                         type="button"
                         disabled={busy || isSame || seatBlocked || ! selectedPrice.available}
                         onClick={() => void submit()}
-                        className="flex w-full items-center justify-center gap-2 rounded-[13px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-4 py-3.5 text-[10px] font-extrabold text-white shadow-[0_10px_24px_rgba(35,120,220,.2)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="flex w-full items-center justify-center gap-2 rounded-[13px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-4 py-3.5 text-[13px] font-extrabold text-white shadow-[0_10px_24px_rgba(35,120,220,.2)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                         {busy ? <LoaderCircle size={15} className="animate-spin" /> : <Zap size={15} />}
                         {isSame

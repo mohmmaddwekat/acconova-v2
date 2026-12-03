@@ -2395,6 +2395,8 @@ class WorkspaceConversationController extends Controller
                 ),
 
             'Cache-Control' => 'private, max-age=3600',
+
+            'X-Content-Type-Options' => 'nosniff',
         ];
 
         try {

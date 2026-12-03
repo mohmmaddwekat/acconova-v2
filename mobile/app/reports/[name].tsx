@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { BarChart } from '../../components/BarChart';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -9,8 +9,8 @@ import { SkeletonList } from '../../components/ui/Skeleton';
 import { Text } from '../../components/ui/Text';
 import { Colors, Radius, Shadow, StatusText, Tint } from '../../constants/theme';
 import { api } from '../../lib/api';
-import { fetchMonthlyTotals, fetchSummary } from '../../lib/documents';
-import { formatMoney } from '../../lib/format';
+import { type DocumentRow, fetchMonthlyTotals, fetchSummary, partyLabel } from '../../lib/documents';
+import { formatMoney, formatMoneyIn } from '../../lib/format';
 import { useBottomInset } from '../../lib/insets';
 import { useStyles } from '../../lib/theme';
 
@@ -21,19 +21,24 @@ function useReport<T>(loader: () => Promise<T>) {
   const [state, setState] = useState<State>('loading');
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setData(await loader());
+  const latest = useRef<symbol | null>(null);
+  const load = useCallback(() => {
+    const request = Symbol();
+    latest.current = request;
+    return loader().then(result => {
+      if (request !== latest.current) return;
+      setData(result);
       setState('ok');
-    } catch (err: any) {
-      setState(err?.response?.status === 403 ? 'forbidden' : 'failed');
-    } finally {
-      setRefreshing(false);
-    }
+    }).catch(error => {
+      if (request === latest.current) setState(error?.response?.status === 403 ? 'forbidden' : 'failed');
+    }).finally(() => {
+      if (request === latest.current) setRefreshing(false);
+    });
   }, [loader]);
 
   useEffect(() => {
     void load();
+    return () => { latest.current = null; };
   }, [load]);
 
   return {
@@ -110,8 +115,8 @@ function Hero({ label, value, sub }: { label: string; value: string; sub?: strin
 async function loadSalesPurchases() {
   const [months, sales, purchases] = await Promise.all([
     fetchMonthlyTotals(6),
-    fetchSummary('sale_invoice'),
-    fetchSummary('purchase_invoice'),
+    fetchSummary('sale_invoice', { exclude_drafts: 1 }),
+    fetchSummary('purchase_invoice', { exclude_drafts: 1 }),
   ]);
   return { months, sales, purchases };
 }
@@ -139,7 +144,10 @@ function SalesPurchasesReport() {
             <View style={styles.sep} />
             <Stat label="مستحق التحصيل من العملاء" value={formatMoney(d.sales.outstanding)} />
             <Stat label="مستحق الدفع للموردين" value={formatMoney(d.purchases.outstanding)} />
-            <Stat label="متأخر عند العملاء" value={formatMoney(d.sales.overdue_amount)} color={StatusText.danger} />
+            <Pressable accessibilityRole="button" onPress={() => router.push('/reports/overdue-sales')}>
+              <Stat label="متأخر عند العملاء" value={d.sales.overdue_by_currency?.length ? d.sales.overdue_by_currency.map((entry) => formatMoneyIn(entry.amount, entry.currency)).join(' · ') : formatMoney(d.sales.overdue_amount)} color={StatusText.danger} />
+              <Text style={styles.sub}>عرض الفواتير المتأخرة ‹</Text>
+            </Pressable>
             <Stat label="متأخر علينا" value={formatMoney(d.purchases.overdue_amount)} color={StatusText.warning} />
           </View>
           <View style={styles.card}>
@@ -154,6 +162,42 @@ function SalesPurchasesReport() {
           </View>
         </>
       ) : null}
+    </ReportShell>
+  );
+}
+
+function OverdueSalesReport() {
+  const [page, setPage] = useState(1);
+  return <OverdueSalesPage key={page} page={page} setPage={setPage} />;
+}
+
+function OverdueSalesPage({ page, setPage }: { page: number; setPage: (page: number) => void }) {
+  const styles = useStyles(createStyles);
+  const loadPage = useCallback(async () => {
+    const { data } = await api.get<{ data: DocumentRow[]; meta: { last_page: number } }>('/finance/documents', {
+      params: { kind: 'sale_invoice', overdue_only: 1, page, per_page: 50, sort: 'due_date', sort_direction: 'asc' },
+    });
+    return data;
+  }, [page]);
+  const report = useReport(loadPage);
+  return (
+    <ReportShell title="فواتير العملاء المتأخرة" {...report}>
+      {report.data && <View style={styles.card}>
+        {report.data.data.length === 0 && <Text style={styles.sub}>لا توجد فواتير متأخرة في هذه الصفحة.</Text>}
+        {report.data.data.map((invoice) => (
+          <Pressable accessibilityRole="button" key={invoice.id} style={styles.partyRow} onPress={() => router.push(`/invoice/${invoice.id}`)}>
+            <View style={styles.line}>
+              <Text style={styles.lineLabelStrong}>{partyLabel(invoice.party)} · {invoice.number}</Text>
+              <Text style={styles.lineValue}>{formatMoneyIn(invoice.balance_due, invoice.currency)}</Text>
+            </View>
+            <Text style={styles.sub}>تاريخ الاستحقاق {invoice.due_date}</Text>
+          </Pressable>
+        ))}
+        <View style={styles.line}>
+          {page > 1 && <Pressable accessibilityRole="button" onPress={() => setPage(page - 1)}><Text>الصفحة السابقة</Text></Pressable>}
+          {page < report.data.meta.last_page && <Pressable accessibilityRole="button" onPress={() => setPage(page + 1)}><Text>الصفحة التالية</Text></Pressable>}
+        </View>
+      </View>}
     </ReportShell>
   );
 }
@@ -279,44 +323,64 @@ const loadApAging = makeAgingLoader('ap-aging');
 function AgingView({ title, label, rows, state, refreshing, retry, refresh }: { title: string; label: string; rows: AgingRow[] | null } & Omit<ShellProps, 'children' | 'title'>) {
   const styles = useStyles(createStyles);
   const list = rows ?? [];
-  const sums = BUCKETS.map(([key]) => list.reduce((s, r) => s + Number(r[key] ?? 0), 0));
-  const total = list.reduce((s, r) => s + Number(r.total ?? 0), 0);
-  const late = sums.slice(1).reduce((a, b) => a + b, 0);
+
+  // Each currency is its own group: 100 USD and 100 ILS never add up to 200 of anything.
+  const currencies = [...new Set(list.map((r) => r.currency || ''))];
+  const groups = currencies.map((currency) => {
+    const part = list.filter((r) => (r.currency || '') === currency);
+    const sums = BUCKETS.map(([key]) => part.reduce((s, r) => s + Number(r[key] ?? 0), 0));
+
+    return {
+      currency,
+      part,
+      sums,
+      total: part.reduce((s, r) => s + Number(r.total ?? 0), 0),
+      late: sums.slice(1).reduce((a, b) => a + b, 0),
+    };
+  });
+
   return (
     <ReportShell title={title} state={state} refreshing={refreshing} retry={retry} refresh={refresh}>
-      <Hero label={label} value={formatMoney(total)} sub={`منه متأخر ${formatMoney(late)}`} />
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>حسب عمر الدين</Text>
-        {BUCKETS.map(([key, name], i) => (
-          <View key={key} style={styles.bucket}>
-            <View style={styles.line}>
-              <Text style={styles.lineLabel}>{name}</Text>
-              <Text style={[styles.lineValue, i > 0 && sums[i] > 0 ? { color: StatusText.warning } : null]}>{formatMoney(sums[i])}</Text>
-            </View>
-            <View style={styles.track}>
-              <View style={[styles.fill, { width: `${total > 0 ? Math.round((sums[i] / total) * 100) : 0}%`, backgroundColor: i === 0 ? Colors.accent : i < 3 ? Colors.warning : Colors.danger }]} />
-            </View>
-          </View>
-        ))}
-      </View>
       {list.length === 0 ? (
         <EmptyState icon="users" title="لا توجد ذمم مفتوحة" message="كل الفواتير مسدّدة." compact />
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>حسب الطرف</Text>
-          {[...list].sort((a, b) => Number(b.total) - Number(a.total)).map((r) => (
-            <Pressable key={`${r.party_id}-${r.currency}`} accessibilityRole="button" onPress={() => router.push(`/party/${r.party_id}` as any)} style={styles.partyRow}>
-              <View style={styles.line}>
-                <Text style={styles.lineLabelStrong}>{r.party}</Text>
-                <Text style={styles.lineValue}>{formatMoney(r.total)}</Text>
+      ) : null}
+      {groups.map((g) => (
+        <View key={g.currency || 'default'}>
+          <Hero
+            label={groups.length > 1 ? `${label} (${g.currency || '—'})` : label}
+            value={formatMoneyIn(g.total, g.currency)}
+            sub={`منه متأخر ${formatMoneyIn(g.late, g.currency)}`}
+          />
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>{groups.length > 1 ? `حسب عمر الدين — ${g.currency || '—'}` : 'حسب عمر الدين'}</Text>
+            {BUCKETS.map(([key, name], i) => (
+              <View key={key} style={styles.bucket}>
+                <View style={styles.line}>
+                  <Text style={styles.lineLabel}>{name}</Text>
+                  <Text style={[styles.lineValue, i > 0 && g.sums[i] > 0 ? { color: StatusText.warning } : null]}>{formatMoneyIn(g.sums[i], g.currency)}</Text>
+                </View>
+                <View style={styles.track}>
+                  <View style={[styles.fill, { width: `${g.total > 0 ? Math.round((g.sums[i] / g.total) * 100) : 0}%`, backgroundColor: i === 0 ? Colors.accent : i < 3 ? Colors.warning : Colors.danger }]} />
+                </View>
               </View>
-              <Text style={styles.sub}>
-                {BUCKETS.filter(([k]) => Number(r[k]) > 0).map(([k, n]) => `${n}: ${formatMoney(r[k], false)}`).join(' · ')}
-              </Text>
-            </Pressable>
-          ))}
+            ))}
+          </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>{groups.length > 1 ? `حسب الطرف — ${g.currency || '—'}` : 'حسب الطرف'}</Text>
+            {[...g.part].sort((a, b) => Number(b.total) - Number(a.total)).map((r) => (
+              <Pressable key={`${r.party_id}-${r.currency}`} accessibilityRole="button" onPress={() => router.push(`/party/${r.party_id}` as any)} style={styles.partyRow}>
+                <View style={styles.line}>
+                  <Text style={styles.lineLabelStrong}>{r.party}</Text>
+                  <Text style={styles.lineValue}>{formatMoneyIn(r.total, r.currency)}</Text>
+                </View>
+                <Text style={styles.sub}>
+                  {BUCKETS.filter(([k]) => Number(r[k]) > 0).map(([k, n]) => `${n}: ${formatMoneyIn(r[k], r.currency)}`).join(' · ')}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
-      )}
+      ))}
     </ReportShell>
   );
 }
@@ -344,7 +408,7 @@ interface CashFlowData {
     };
     timeline: { from: string; to: string; expected_receipts: string; confirmed_outflows: string; expected_balance: string }[];
   };
-  days: { date: string; incoming: string; outgoing: string }[];
+  days: { date: string; currencies: { currency: string; incoming: string; outgoing: string; net: string }[] }[];
 }
 
 async function loadCashFlow(): Promise<CashFlowData> {
@@ -387,11 +451,13 @@ function CashFlowReport() {
               <Text style={styles.sub}>لا توجد استحقاقات.</Text>
             ) : (
               d.days.map((day) => (
-                <View key={day.date} style={styles.line}>
+                <View key={day.date} style={styles.partyRow}>
                   <Text style={styles.lineLabelStrong}>{day.date}</Text>
-                  <Text style={[styles.lineValue, { color: Number(day.incoming) > 0 ? StatusText.success : StatusText.danger }]}>
-                    {Number(day.incoming) > 0 ? `+${formatMoney(day.incoming, false)}` : `-${formatMoney(day.outgoing, false)}`}
-                  </Text>
+                  {day.currencies.map((entry) => <View key={entry.currency}>
+                    <Stat label="وارد" value={formatMoneyIn(entry.incoming, entry.currency)} color={StatusText.success} />
+                    <Stat label="صادر" value={formatMoneyIn(entry.outgoing, entry.currency)} color={StatusText.danger} />
+                    <Stat label="الصافي" value={formatMoneyIn(entry.net, entry.currency)} />
+                  </View>)}
                 </View>
               ))
             )}
@@ -441,6 +507,8 @@ function InventoryReport() {
 export default function ReportScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
   switch (name) {
+    case 'overdue-sales':
+      return <OverdueSalesReport />;
     case 'sales-purchases':
       return <SalesPurchasesReport />;
     case 'profitability':

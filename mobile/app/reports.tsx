@@ -1,6 +1,8 @@
+import { isAxiosError } from 'axios';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Gradient } from '../components/ui/Gradient';
 import { Icon, IconName } from '../components/ui/Icon';
 import { SkeletonList } from '../components/ui/Skeleton';
@@ -36,7 +38,7 @@ const getCards = (): ReportCard[] => [
   { name: 'ap-aging', title: 'أعمار الذمم الدائنة', desc: 'ما علينا للموردين حسب عمر الاستحقاق', icon: 'card', fg: StatusText.danger, bg: Tint.dangerBg },
   { name: 'cashflow', title: 'التدفق النقدي', desc: 'السيولة المؤكدة والمتوقعة والاستحقاقات القادمة', icon: 'dollar', fg: Colors.info, bg: Tint.infoBg },
   { name: 'inventory', title: 'المخزون', desc: 'قيمة المخزون والمنتجات المنخفضة والنافدة', icon: 'file', fg: Colors.accentStrong, bg: Tint.infoBg },
-  { name: 'payroll', title: 'الرواتب والموظفون', desc: 'المستحقات والحضور والالتزام الشهري', icon: 'users', fg: Colors.accentStrong, bg: Tint.infoBg, route: '/employees?tab=salary' },
+  { name: 'payroll', title: 'رواتب الموظفين', desc: 'عرض رواتب الموظفين ومستحقاتهم', icon: 'users', fg: Colors.accentStrong, bg: Tint.infoBg, route: '/employees?tab=salary' },
   { name: 'transactions', title: 'سجل المعاملات', desc: 'كل سندات القبض والدفع المرحّلة', icon: 'banknote', fg: StatusText.success, bg: Tint.successBg, route: '/transactions' },
 ];
 
@@ -47,19 +49,31 @@ export default function ReportsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.get('/dashboard-intelligence');
+  const [profitFailed, setProfitFailed] = useState(false);
+
+  const latest = useRef<symbol | null>(null);
+  const load = useCallback(() => {
+    const request = Symbol();
+    latest.current = request;
+    return api.get('/dashboard-intelligence').then(({ data }) => {
+      if (request !== latest.current) return;
+      setProfitFailed(false);
       setProfit(data?.data?.profitability ?? null);
-    } catch {
+    }).catch((error: unknown) => {
+      if (request !== latest.current) return;
+      setProfitFailed(!(isAxiosError(error) && error.response?.status === 403));
       setProfit(null);
-    } finally {
+    }).finally(() => {
+      if (request !== latest.current) return;
       setLoading(false);
       setRefreshing(false);
-    }
+    });
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { latest.current = null; };
+  }, [load]);
 
   if (loading) return <SkeletonList rows={4} />;
 
@@ -69,6 +83,7 @@ export default function ReportsScreen() {
       contentContainerStyle={[styles.container, { paddingBottom: bottomInset }]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={Colors.accent} />}
     >
+      {profitFailed && <EmptyState compact icon="wifiOff" title="تعذّر تحميل ملخّص الربحية" actionLabel="إعادة المحاولة" onAction={() => { setRefreshing(true); void load(); }} />}
       {profit?.visible ? (
         <Gradient colors={[Colors.accent, Colors.accentHover]} style={styles.strip}>
           <Text style={styles.stripCaption}>أداء شهر {profit.period}</Text>

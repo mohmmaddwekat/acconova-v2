@@ -31,20 +31,25 @@ class ProductionCostingService
 
     /**
      * Compute, per month and product, the unit production cost: raw material
-     * cost from the recipe plus the product's share of that month's wages and
-     * running expenses. The overhead is shared in proportion to each product's
-     * produced quantity times its material cost, so large or expensive bottles
-     * carry more than small ones.
+     * cost from the recipe plus the product's share of the wages and running
+     * expenses. The overhead is spread over a window of months (the month and
+     * the ones before it): everything paid in the window divided by everything
+     * produced in it. Dividing one month's bills by that month's output alone
+     * made a slow month look expensive (the same wages over a few hundred
+     * units cost several times more per unit than over a busy month), and the
+     * product's current cost is the latest month's, so it swung with it.
      *
      * @return list<array<string, mixed>>
      */
-    public function compute(string $basis = self::BASIS_UNITS, int $smoothMonths = 3): array
+    public function compute(string $basis = self::BASIS_UNITS, int $smoothMonths = 6): array
     {
         $materialCosts = $this->recipeCosts->costs();
         $production = $this->monthlyProduction();
-        $wages = $this->smooth($this->monthlyWages(), array_keys($production), $smoothMonths);
-        $expenses = $this->smooth($this->monthlyExpenses(), array_keys($production), $smoothMonths);
-        $rows = [];
+        $wages = $this->monthlyWages();
+        $expenses = $this->monthlyExpenses();
+        $window = max(1, $smoothMonths);
+        $weightUnits = [];
+        $monthWeight = [];
 
         foreach ($production as $month => $products) {
             $costed = array_filter($products, fn (float $quantity, int $productId): bool => (float) ($materialCosts[$productId] ?? 0) > 0, ARRAY_FILTER_USE_BOTH);
@@ -55,21 +60,38 @@ class ProductionCostingService
             }
 
             $fallback = $costed === [] ? 1.0 : $costedWeight / array_sum($costed);
-            $weightUnit = [];
-            $totalWeight = 0.0;
+            $monthWeight[$month] = 0.0;
 
             foreach ($products as $productId => $quantity) {
-                $weightUnit[$productId] = $basis === self::BASIS_UNITS
+                $weightUnits[$month][$productId] = $basis === self::BASIS_UNITS
                     ? 1.0
                     : ((float) ($materialCosts[$productId] ?? 0) ?: $fallback);
-                $totalWeight += $quantity * $weightUnit[$productId];
+                $monthWeight[$month] += $quantity * $weightUnits[$month][$productId];
+            }
+        }
+
+        $rows = [];
+
+        foreach ($production as $month => $products) {
+            $pool = 0.0;
+            $weight = 0.0;
+            $wagesPool = 0.0;
+            $expensesPool = 0.0;
+
+            for ($back = 0; $back < $window; $back++) {
+                $key = CarbonImmutable::parse($month.'-01')->subMonths($back)->format('Y-m');
+
+                $wagesPool += $wages[$key] ?? 0.0;
+                $expensesPool += $expenses[$key] ?? 0.0;
+                $weight += $monthWeight[$key] ?? 0.0;
             }
 
-            $pool = ($wages[$month] ?? 0.0) + ($expenses[$month] ?? 0.0);
+            $pool = $wagesPool + $expensesPool;
+            $perWeight = $weight > 0 ? $pool / $weight : 0.0;
 
             foreach ($products as $productId => $quantity) {
                 $materialUnit = (float) ($materialCosts[$productId] ?? 0);
-                $overheadUnit = $totalWeight > 0 ? $pool * $weightUnit[$productId] / $totalWeight : 0.0;
+                $overheadUnit = $perWeight * $weightUnits[$month][$productId];
 
                 $rows[] = [
                     'product_id' => $productId,
@@ -78,8 +100,8 @@ class ProductionCostingService
                     'material_unit_cost' => $materialUnit,
                     'overhead_unit_cost' => $overheadUnit,
                     'unit_cost' => $materialUnit + $overheadUnit,
-                    'wages_pool' => $wages[$month] ?? 0.0,
-                    'expenses_pool' => $expenses[$month] ?? 0.0,
+                    'wages_pool' => $wagesPool / $window,
+                    'expenses_pool' => $expensesPool / $window,
                 ];
             }
         }
@@ -152,32 +174,6 @@ class ProductionCostingService
 
             return ['periods' => count($rows), 'products' => count($byProduct), 'lines' => $lines];
         });
-    }
-
-    /**
-     * Average each month with the previous ones so one-off payments (e.g. a
-     * large electricity top-up) do not distort a single month's unit cost.
-     *
-     * @param  array<string, float>  $totals
-     * @param  list<string>  $months
-     * @return array<string, float>
-     */
-    private function smooth(array $totals, array $months, int $window): array
-    {
-        $smoothed = [];
-
-        foreach ($months as $month) {
-            $sum = 0.0;
-
-            for ($back = 0; $back < $window; $back++) {
-                $key = CarbonImmutable::parse($month.'-01')->subMonths($back)->format('Y-m');
-                $sum += $totals[$key] ?? 0.0;
-            }
-
-            $smoothed[$month] = $sum / $window;
-        }
-
-        return $smoothed;
     }
 
     /** @return array<string, float> */

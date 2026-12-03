@@ -25,6 +25,8 @@ import {
     StatusBadge,
     apiErrorText,
     financeButton,
+    cashCategoryLabel,
+    methodLabel,
 } from './shared';
 import type {
     AuditEvent,
@@ -346,10 +348,10 @@ export function CashDetail({
                     <Money value={movement.amount} currency={movement.currency} />
                 </InfoCard>
                 <InfoCard label={text('الفئة', 'Category')}>
-                    {movement.category}
+                    {cashCategoryLabel(movement.category, ar)}
                 </InfoCard>
                 <InfoCard label={text('طريقة الدفع', 'Method')}>
-                    {movement.method}
+                    {methodLabel(movement.method, ar)}
                 </InfoCard>
                 <InfoCard label={text('التاريخ', 'Date')}>
                     {movement.movement_date}
@@ -796,7 +798,7 @@ function CashVoucherPrintView({
                     </div>
                     <div>
                         <span className="block text-[9px] text-slate-400">{text('طريقة الدفع', 'Payment method')}</span>
-                        <strong>{movement.method}</strong>
+                        <strong>{methodLabel(movement.method, ar)}</strong>
                     </div>
                     <div>
                         <span className="block text-[9px] text-slate-400">{text('الحساب / الصندوق', 'Account / cash box')}</span>
@@ -808,7 +810,7 @@ function CashVoucherPrintView({
                     </div>
                     <div>
                         <span className="block text-[9px] text-slate-400">{text('الحالة', 'Status')}</span>
-                        <strong>{movement.status}</strong>
+                        <strong><StatusBadge status={movement.status} ar={ar} /></strong>
                     </div>
                 </div>
 

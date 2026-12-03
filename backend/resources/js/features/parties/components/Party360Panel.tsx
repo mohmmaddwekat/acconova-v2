@@ -1,4 +1,5 @@
 import { apiRequest } from '@/lib/http';
+import { StatusBadge, methodLabel } from '@/pages/Finance/shared';
 import { PaymentPromisePanel } from '@/features/parties/components/PaymentPromisePanel';
 import type { Party } from '@/features/parties/types';
 import type { AppPageProps } from '@/types/app';
@@ -458,7 +459,7 @@ export function Party360Panel({
                                         {document.number}
                                     </p>
                                     <p className="mt-0.5 text-[9px] text-[var(--ac-text-muted)]">
-                                        {document.date ?? '—'} · {document.status}
+                                        {document.date ?? '—'} · <StatusBadge status={document.status} ar={ar} />
                                     </p>
                                 </div>
                                 <strong className="text-[11px] text-[var(--ac-text-soft)]">
@@ -495,7 +496,7 @@ export function Party360Panel({
                                         {movement.number}
                                     </p>
                                     <p className="text-[9px] text-[var(--ac-text-muted)]">
-                                        {movement.date ?? '—'} · {movement.method}
+                                        {movement.date ?? '—'} · {methodLabel(movement.method, ar)}
                                     </p>
                                 </div>
                                 <strong className="text-[11px] text-[var(--ac-text-soft)]">

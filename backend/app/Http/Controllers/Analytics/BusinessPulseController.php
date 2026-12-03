@@ -368,24 +368,24 @@ class BusinessPulseController extends Controller
             ->sortBy('date')
             ->groupBy('date')
             ->map(function ($items, $date) {
+                $currencies = $items->groupBy('currency')->map(function ($entries, $currency): array {
+                    $incoming = $entries->where('direction', 'incoming')->sum('amount');
+                    $outgoing = $entries->where('direction', 'outgoing')->sum('amount');
+
+                    return [
+                        'currency' => $currency,
+                        'incoming' => number_format($incoming, 4, '.', ''),
+                        'outgoing' => number_format($outgoing, 4, '.', ''),
+                        'net' => number_format($incoming - $outgoing, 4, '.', ''),
+                    ];
+                })->values();
+                $single = $currencies->count() === 1 ? $currencies->first() : null;
+
                 return [
                     'date' => $date,
-                    'incoming' => number_format(
-                        (float) $items
-                            ->where('direction', 'incoming')
-                            ->sum(fn ($item) => (float) $item['amount']),
-                        4,
-                        '.',
-                        '',
-                    ),
-                    'outgoing' => number_format(
-                        (float) $items
-                            ->where('direction', 'outgoing')
-                            ->sum(fn ($item) => (float) $item['amount']),
-                        4,
-                        '.',
-                        '',
-                    ),
+                    'currencies' => $currencies,
+                    'incoming' => $single['incoming'] ?? null,
+                    'outgoing' => $single['outgoing'] ?? null,
                     'items' => $items->values(),
                 ];
             })

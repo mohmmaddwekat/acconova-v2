@@ -135,17 +135,17 @@ type GrowthSnapshot = {
 const panel =
     'rounded-[18px] border border-[var(--acs-line)] bg-[var(--acs-surface)] p-4 shadow-[0_12px_30px_rgba(15,40,80,.045)]';
 const button =
-    'inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3.5 py-2 text-[9px] font-bold text-[var(--acs-text)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)] disabled:cursor-not-allowed disabled:opacity-45';
+    'inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3.5 py-2 text-xs font-bold text-[var(--acs-text)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)] disabled:cursor-not-allowed disabled:opacity-45';
 const input =
-    'w-full rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-bg)] px-3 py-2 text-[10px] text-[var(--acs-text)] outline-none focus:border-[var(--acs-accent)]';
+    'w-full rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-bg)] px-3 py-2 text-[13px] text-[var(--acs-text)] outline-none focus:border-[var(--acs-accent)]';
 
 function money(amount: number, currency: string, locale: string): string {
     try {
-        return new Intl.NumberFormat(locale, {
+        return '⁦' + new Intl.NumberFormat(locale, {
             style: 'currency',
             currency,
             maximumFractionDigits: 2,
-        }).format(amount / 100);
+        }).format(amount / 100) + '⁩';
     } catch {
         return `${(amount / 100).toFixed(2)} ${currency}`;
     }
@@ -172,14 +172,14 @@ function Metric({ icon: Icon, label, value, hint }: {
         <div className={panel}>
             <div className="flex items-center justify-between gap-3">
                 <div>
-                    <p className="text-[8px] font-semibold text-[var(--acs-text-muted)]">{label}</p>
+                    <p className="text-xs font-semibold text-[var(--acs-text-muted)]">{label}</p>
                     <strong className="mt-1 block text-lg font-bold">{value}</strong>
                 </div>
                 <span className="flex size-9 items-center justify-center rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]">
                     <Icon size={16} />
                 </span>
             </div>
-            <p className="mt-2 text-[8px] leading-4 text-[var(--acs-text-muted)]">{hint}</p>
+            <p className="mt-2 text-xs leading-4 text-[var(--acs-text-muted)]">{hint}</p>
         </div>
     );
 }
@@ -306,7 +306,7 @@ export function BillingGrowthCenter() {
                     </span>
                     <div>
                         <h2 className="text-sm font-bold">{text('AccoNova Smart Billing', 'AccoNova Smart Billing')}</h2>
-                        <p className="mt-1 text-[9px] text-[var(--acs-text-muted)]">
+                        <p className="mt-1 text-xs text-[var(--acs-text-muted)]">
                             {text(
                                 'حماية الاشتراك، الاسترداد، التوقعات، العروض والاستخدام من مكان واحد.',
                                 'Subscription health, recovery, forecasts, retention and usage in one place.',
@@ -320,7 +320,7 @@ export function BillingGrowthCenter() {
             </div>
 
             {message && (
-                <div className="rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-accent-soft)] px-4 py-3 text-[9px] font-semibold">
+                <div className="rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-accent-soft)] px-4 py-3 text-xs font-semibold">
                     {message}
                 </div>
             )}
@@ -329,7 +329,7 @@ export function BillingGrowthCenter() {
                 <div className="flex flex-col gap-3 rounded-[16px] border border-amber-400/30 bg-amber-500/8 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <strong className="text-[11px]">{text('استعادة الاشتراك بنقرة واحدة', 'One-click subscription recovery')}</strong>
-                        <p className="mt-1 text-[9px] text-[var(--acs-text-muted)]">
+                        <p className="mt-1 text-xs text-[var(--acs-text-muted)]">
                             {text('بياناتك محفوظة. حدّث الدفع لإرجاع مساحة العمل للوضع الطبيعي.', 'Your data is preserved. Update billing to restore full workspace access.')}
                         </p>
                     </div>
@@ -371,26 +371,26 @@ export function BillingGrowthCenter() {
                     <div className="flex items-start justify-between gap-3">
                         <div>
                             <div className="flex items-center gap-2 text-[11px] font-bold"><TrendingUp size={14} />{text('توصية الباقة ومحاكاة الترقية', 'Plan recommendation & upgrade simulator')}</div>
-                            <p className="mt-1 text-[8px] text-[var(--acs-text-muted)]">{text('التوصية مبنية على الاستخدام الفعلي والسعة الحالية.', 'Recommendation uses current workspace usage and capacity.')}</p>
+                            <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('التوصية مبنية على الاستخدام الفعلي والسعة الحالية.', 'Recommendation uses current workspace usage and capacity.')}</p>
                         </div>
-                        <span className="rounded-full border border-[var(--acs-line)] px-2.5 py-1 text-[8px] font-bold">{data.recommendation.plan_key}</span>
+                        <span className="rounded-full border border-[var(--acs-line)] px-2.5 py-1 text-xs font-bold">{data.recommendation.plan_key}</span>
                     </div>
                     {recommendedPreview && (
                         <div className="mt-4 grid grid-cols-3 gap-2">
-                            <div className="rounded-[12px] border border-[var(--acs-line)] p-3"><span className="block text-[8px] text-[var(--acs-text-muted)]">{text('شهري', 'Monthly')}</span><strong className="mt-1 block text-[11px]">{money(recommendedPreview.month_amount_minor, 'USD', locale)}</strong></div>
-                            <div className="rounded-[12px] border border-[var(--acs-line)] p-3"><span className="block text-[8px] text-[var(--acs-text-muted)]">{text('سنوي', 'Yearly')}</span><strong className="mt-1 block text-[11px]">{money(recommendedPreview.year_amount_minor, 'USD', locale)}</strong></div>
-                            <div className="rounded-[12px] border border-[var(--acs-line)] p-3"><span className="block text-[8px] text-[var(--acs-text-muted)]">{text('فرق تقديري الآن', 'Estimated change now')}</span><strong className="mt-1 block text-[11px]">{money(recommendedPreview.estimated_proration_minor, 'USD', locale)}</strong></div>
+                            <div className="rounded-[12px] border border-[var(--acs-line)] p-3"><span className="block text-xs text-[var(--acs-text-muted)]">{text('شهري', 'Monthly')}</span><strong className="mt-1 block text-[11px]">{money(recommendedPreview.month_amount_minor, 'USD', locale)}</strong></div>
+                            <div className="rounded-[12px] border border-[var(--acs-line)] p-3"><span className="block text-xs text-[var(--acs-text-muted)]">{text('سنوي', 'Yearly')}</span><strong className="mt-1 block text-[11px]">{money(recommendedPreview.year_amount_minor, 'USD', locale)}</strong></div>
+                            <div className="rounded-[12px] border border-[var(--acs-line)] p-3"><span className="block text-xs text-[var(--acs-text-muted)]">{text('فرق تقديري الآن', 'Estimated change now')}</span><strong className="mt-1 block text-[11px]">{money(recommendedPreview.estimated_proration_minor, 'USD', locale)}</strong></div>
                         </div>
                     )}
                     <div className="mt-3 rounded-[12px] border border-dashed border-[var(--acs-line-strong)] p-3">
-                        <strong className="text-[9px]">{text('معاينة فتح المزايا', 'Feature unlock preview')}</strong>
-                        <p className="mt-1 text-[8px] leading-4 text-[var(--acs-text-muted)]">{text('قبل الترقية تشوف الباقة الأنسب والفرق التقديري بدون تنفيذ أي خصم تلقائي.', 'Preview the recommended plan and estimated difference before any billing change is made.')}</p>
+                        <strong className="text-xs">{text('معاينة فتح المزايا', 'Feature unlock preview')}</strong>
+                        <p className="mt-1 text-xs leading-4 text-[var(--acs-text-muted)]">{text('قبل الترقية تشوف الباقة الأنسب والفرق التقديري بدون تنفيذ أي خصم تلقائي.', 'Preview the recommended plan and estimated difference before any billing change is made.')}</p>
                     </div>
                 </div>
 
                 <div className={panel}>
                     <div className="flex items-center gap-2 text-[11px] font-bold"><CalendarClock size={14} />{text('التجديد والتجربة', 'Trial & renewal')}</div>
-                    <div className="mt-4 space-y-2 text-[9px]">
+                    <div className="mt-4 space-y-2 text-xs">
                         {data.renewal_calendar.length > 0 ? data.renewal_calendar.map((item) => (
                             <div key={`${item.kind}-${item.date}`} className="flex items-center justify-between rounded-[11px] border border-[var(--acs-line)] p-3">
                                 <span>{dateLabel(item.date, locale)}</span><strong>{money(item.amount_minor, item.currency, locale)}</strong>
@@ -403,8 +403,8 @@ export function BillingGrowthCenter() {
                                 <Gift size={12} />{text(`تمديد التجربة ${data.trial.extension_days} أيام`, `Extend trial ${data.trial.extension_days} days`)}
                             </button>
                         )}
-                        {data.annual_nudge.eligible && <span className="rounded-[11px] border border-[var(--acs-line)] px-3 py-2 text-[8px] font-semibold">{text('التوفير السنوي متاح لهذه الباقة', 'Annual savings are available for this plan')}</span>}
-                        {data.health.card_expiry_risk && <span className="rounded-[11px] border border-amber-400/30 px-3 py-2 text-[8px] font-semibold text-amber-500">{text('حدّث البطاقة قبل التجديد', 'Update card before renewal')}</span>}
+                        {data.annual_nudge.eligible && <span className="rounded-[11px] border border-[var(--acs-line)] px-3 py-2 text-xs font-semibold">{text('التوفير السنوي متاح لهذه الباقة', 'Annual savings are available for this plan')}</span>}
+                        {data.health.card_expiry_risk && <span className="rounded-[11px] border border-amber-400/30 px-3 py-2 text-xs font-semibold text-amber-500">{text('حدّث البطاقة قبل التجديد', 'Update card before renewal')}</span>}
                     </div>
                 </div>
             </div>
@@ -412,7 +412,7 @@ export function BillingGrowthCenter() {
             <div className="grid gap-4 xl:grid-cols-3">
                 <div className={panel}>
                     <div className="flex items-center gap-2 text-[11px] font-bold"><PauseCircle size={14} />{text('الاحتفاظ قبل الإلغاء', 'Cancellation save flow')}</div>
-                    <p className="mt-2 text-[8px] leading-4 text-[var(--acs-text-muted)]">{text('بدل الإلغاء الفوري: وقف مؤقت، تحويل سنوي، تخفيض باقة أو عرض مؤهل.', 'Before canceling: pause, annual billing, downgrade, or an eligible retention offer.')}</p>
+                    <p className="mt-2 text-xs leading-4 text-[var(--acs-text-muted)]">{text('بدل الإلغاء الفوري: وقف مؤقت، تحويل سنوي، تخفيض باقة أو عرض مؤهل.', 'Before canceling: pause, annual billing, downgrade, or an eligible retention offer.')}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
                         {data.pause.paused_until ? (
                             <button className={button} disabled={!!busy} onClick={() => void action('resume', '/api/billing/growth/resume')}><RotateCcw size={12} />{text('استئناف الآن', 'Resume now')}</button>
@@ -442,7 +442,7 @@ export function BillingGrowthCenter() {
 
                 <div className={panel}>
                     <div className="flex items-center gap-2 text-[11px] font-bold"><ShieldCheck size={14} />{text('الحماية والاستمرارية', 'Protection & continuity')}</div>
-                    <div className="mt-3 space-y-2 text-[8px]">
+                    <div className="mt-3 space-y-2 text-xs">
                         <div className="flex justify-between rounded-[10px] border border-[var(--acs-line)] p-2.5"><span>{text('فترة السماح', 'Grace period')}</span><strong>{dateLabel(data.health.grace_ends_at, locale)}</strong></div>
                         <div className="flex justify-between rounded-[10px] border border-[var(--acs-line)] p-2.5"><span>{text('وضع القراءة فقط', 'Read-only mode')}</span><strong>{data.soft_lock.read_only ? text('مفعّل', 'Enabled') : text('غير مفعّل', 'Off')}</strong></div>
                         <div className="flex justify-between rounded-[10px] border border-[var(--acs-line)] p-2.5"><span>{text('حفظ البيانات حتى', 'Data preserved until')}</span><strong>{dateLabel(data.soft_lock.preserve_until, locale)}</strong></div>
@@ -451,7 +451,7 @@ export function BillingGrowthCenter() {
 
                 <div className={panel}>
                     <div className="flex items-center gap-2 text-[11px] font-bold"><CircleDollarSign size={14} />{text('حد الإنفاق والتوقع', 'Spend guardrail & forecast')}</div>
-                    <p className="mt-2 text-[8px] text-[var(--acs-text-muted)]">{text('المتوقع هذا الشهر', 'Forecast this month')}: <strong className="text-[var(--acs-text)]">{money(data.spending_guardrail.forecast_minor, data.spending_guardrail.currency, locale)}</strong></p>
+                    <p className="mt-2 text-xs text-[var(--acs-text-muted)]">{text('المتوقع هذا الشهر', 'Forecast this month')}: <strong className="text-[var(--acs-text)]">{money(data.spending_guardrail.forecast_minor, data.spending_guardrail.currency, locale)}</strong></p>
                     <div className="mt-3 flex gap-2">
                         <input className={input} inputMode="decimal" value={spendCap} onChange={(event) => setSpendCap(event.target.value)} placeholder={text('حد شهري بالدولار', 'Monthly USD cap')} />
                         <button className={button} disabled={!!busy} onClick={() => void action('cap', '/api/billing/growth/spend-cap', {
@@ -459,7 +459,7 @@ export function BillingGrowthCenter() {
                             currency: 'USD',
                         }, 'PUT')}>{text('حفظ', 'Save')}</button>
                     </div>
-                    {data.spending_guardrail.over_cap && <p className="mt-2 text-[8px] font-semibold text-amber-500">{text('التوقع تجاوز الحد الذي حددته.', 'Forecast is above your configured guardrail.')}</p>}
+                    {data.spending_guardrail.over_cap && <p className="mt-2 text-xs font-semibold text-amber-500">{text('التوقع تجاوز الحد الذي حددته.', 'Forecast is above your configured guardrail.')}</p>}
                 </div>
             </div>
 
@@ -469,14 +469,14 @@ export function BillingGrowthCenter() {
                     <div className="mt-3 grid gap-2 sm:grid-cols-3">
                         {data.addons.catalog.map((addon) => (
                             <div key={addon.key} className="rounded-[12px] border border-[var(--acs-line)] p-3">
-                                <strong className="block text-[9px]">{ar ? addon.name_ar : addon.name_en}</strong>
-                                <span className="mt-1 block text-[8px] text-[var(--acs-text-muted)]">
+                                <strong className="block text-xs">{ar ? addon.name_ar : addon.name_en}</strong>
+                                <span className="mt-1 block text-xs text-[var(--acs-text-muted)]">
                                     {addon.enabled ? money(addon.amount_minor, addon.currency, locale) : text('يُفعّل عند تحديد السعر', 'Available once pricing is configured')}
                                 </span>
                             </div>
                         ))}
                     </div>
-                    <p className="mt-3 text-[8px] leading-4 text-[var(--acs-text-muted)]">{text('الإضافات المدفوعة لا تُفعّل أو تُخصم تلقائيًا قبل تحديد سعرها واعتمادها.', 'Paid add-ons are never activated or charged until their price is explicitly configured and approved.')}</p>
+                    <p className="mt-3 text-xs leading-4 text-[var(--acs-text-muted)]">{text('الإضافات المدفوعة لا تُفعّل أو تُخصم تلقائيًا قبل تحديد سعرها واعتمادها.', 'Paid add-ons are never activated or charged until their price is explicitly configured and approved.')}</p>
                 </div>
 
                 <div className={panel}>
@@ -485,12 +485,12 @@ export function BillingGrowthCenter() {
                         <input className={input} value={referralEmail} onChange={(event) => setReferralEmail(event.target.value)} placeholder={text('بريد الشركة المدعوة (اختياري)', 'Referral email (optional)')} />
                         <button className={button} disabled={!!busy} onClick={() => void createReferral()}><Gift size={12} />{text('إنشاء دعوة', 'Create referral')}</button>
                     </div>
-                    {referralCode && <div className="mt-2 rounded-[10px] border border-[var(--acs-line)] p-2.5 text-[9px] font-bold">{referralCode}</div>}
+                    {referralCode && <div className="mt-2 rounded-[10px] border border-[var(--acs-line)] p-2.5 text-xs font-bold">{referralCode}</div>}
                     <div className="mt-3 flex gap-2">
                         <input className={input} value={offerCode} onChange={(event) => setOfferCode(event.target.value)} placeholder={text('رمز العرض', 'Offer code')} />
                         <button className={button} disabled={!offerCode.trim() || !!busy} onClick={() => void action('offer', '/api/billing/growth/offers/redeem', { code: offerCode.trim() })}><TicketPercent size={12} />{text('تطبيق', 'Apply')}</button>
                     </div>
-                    <p className="mt-2 text-[8px] text-[var(--acs-text-muted)]">{text(`${data.referral.invited} دعوات · ${data.referral.converted} تحولت`, `${data.referral.invited} referrals · ${data.referral.converted} converted`)}</p>
+                    <p className="mt-2 text-xs text-[var(--acs-text-muted)]">{text(`${data.referral.invited} دعوات · ${data.referral.converted} تحولت`, `${data.referral.invited} referrals · ${data.referral.converted} converted`)}</p>
                 </div>
             </div>
 
@@ -498,10 +498,10 @@ export function BillingGrowthCenter() {
                 <div className={panel}>
                     <div className="flex items-center gap-2 text-[11px] font-bold"><BellRing size={14} />{text('مركز تنبيهات الدفع', 'Billing notification center')}</div>
                     <div className="mt-3 space-y-2">
-                        {data.notifications.length === 0 ? <p className="text-[8px] text-[var(--acs-text-muted)]">{text('لا توجد تنبيهات حالية.', 'No current billing alerts.')}</p> : data.notifications.slice(0, 6).map((notification) => (
+                        {data.notifications.length === 0 ? <p className="text-xs text-[var(--acs-text-muted)]">{text('لا توجد تنبيهات حالية.', 'No current billing alerts.')}</p> : data.notifications.slice(0, 6).map((notification) => (
                             <div key={notification.id} className="rounded-[11px] border border-[var(--acs-line)] p-3">
-                                <strong className="text-[9px]">{ar ? notification.title_ar : notification.title_en}</strong>
-                                <p className="mt-1 text-[8px] leading-4 text-[var(--acs-text-muted)]">{ar ? notification.body_ar : notification.body_en}</p>
+                                <strong className="text-xs">{ar ? notification.title_ar : notification.title_en}</strong>
+                                <p className="mt-1 text-xs leading-4 text-[var(--acs-text-muted)]">{ar ? notification.body_ar : notification.body_en}</p>
                             </div>
                         ))}
                     </div>
@@ -510,8 +510,8 @@ export function BillingGrowthCenter() {
                 <div className={panel}>
                     <div className="flex items-center gap-2 text-[11px] font-bold"><ReceiptText size={14} />{text('الفواتير المحلية', 'AccoNova invoices')}</div>
                     <div className="mt-3 space-y-2">
-                        {data.invoices.length === 0 ? <p className="text-[8px] text-[var(--acs-text-muted)]">{text('لا توجد فواتير بعد.', 'No invoices yet.')}</p> : data.invoices.slice(0, 6).map((invoice) => (
-                            <a key={invoice.id} href={invoice.local_url} target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-[11px] border border-[var(--acs-line)] p-3 text-[8px] transition hover:border-[var(--acs-accent)]">
+                        {data.invoices.length === 0 ? <p className="text-xs text-[var(--acs-text-muted)]">{text('لا توجد فواتير بعد.', 'No invoices yet.')}</p> : data.invoices.slice(0, 6).map((invoice) => (
+                            <a key={invoice.id} href={invoice.local_url} target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-[11px] border border-[var(--acs-line)] p-3 text-xs transition hover:border-[var(--acs-accent)]">
                                 <span>{invoice.number || `#${invoice.id}`} · {dateLabel(invoice.issued_at, locale)}</span>
                                 <strong>{money(invoice.amount_due_minor, invoice.currency || 'USD', locale)}</strong>
                             </a>
@@ -526,8 +526,8 @@ export function BillingGrowthCenter() {
                     <div className="mt-3 grid gap-2 sm:grid-cols-3">
                         {Object.entries(data.downgrade_readiness).map(([key, readiness]) => (
                             <div key={key} className="rounded-[11px] border border-[var(--acs-line)] p-3">
-                                <strong className="block text-[9px] capitalize">{key}</strong>
-                                <span className="mt-1 block text-[8px] text-[var(--acs-text-muted)]">{readiness.ready ? text('جاهز', 'Ready') : text(`${readiness.blockers.length} عوائق`, `${readiness.blockers.length} blockers`)}</span>
+                                <strong className="block text-xs capitalize">{key}</strong>
+                                <span className="mt-1 block text-xs text-[var(--acs-text-muted)]">{readiness.ready ? text('جاهز', 'Ready') : text(`${readiness.blockers.length} عوائق`, `${readiness.blockers.length} blockers`)}</span>
                             </div>
                         ))}
                     </div>
@@ -536,17 +536,17 @@ export function BillingGrowthCenter() {
                 <div className={panel}>
                     <div className="flex items-center gap-2 text-[11px] font-bold"><Bot size={14} />{text('توقع إنفاق الذكاء', 'AI spend forecast')}</div>
                     <strong className="mt-3 block text-xl">{money(data.ai_spend_forecast.estimated_minor, data.ai_spend_forecast.currency, locale)}</strong>
-                    <p className="mt-2 text-[8px] leading-4 text-[var(--acs-text-muted)]">{text('لن نعرض تكلفة إضافية وهمية؛ الاستخدام يبقى ضمن الباقة حتى يتم اعتماد تسعير استخدام منفصل.', 'No artificial overage is shown: AI remains included until separate metered pricing is explicitly enabled.')}</p>
+                    <p className="mt-2 text-xs leading-4 text-[var(--acs-text-muted)]">{text('لن نعرض تكلفة إضافية وهمية؛ الاستخدام يبقى ضمن الباقة حتى يتم اعتماد تسعير استخدام منفصل.', 'No artificial overage is shown: AI remains included until separate metered pricing is explicitly enabled.')}</p>
                 </div>
             </div>
 
             <div className={panel}>
                 <div className="flex items-center gap-2 text-[11px] font-bold"><CalendarClock size={14} />{text('سجل الاشتراك', 'Subscription timeline')}</div>
                 <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                    {data.timeline.length === 0 ? <p className="text-[8px] text-[var(--acs-text-muted)]">{text('سيظهر سجل تغييرات الاشتراك هنا.', 'Subscription changes will appear here.')}</p> : data.timeline.slice(0, 9).map((event, index) => (
+                    {data.timeline.length === 0 ? <p className="text-xs text-[var(--acs-text-muted)]">{text('سيظهر سجل تغييرات الاشتراك هنا.', 'Subscription changes will appear here.')}</p> : data.timeline.slice(0, 9).map((event, index) => (
                         <div key={`${event.type}-${event.occurred_at}-${index}`} className="rounded-[11px] border border-[var(--acs-line)] p-3">
-                            <strong className="block text-[9px]">{event.title}</strong>
-                            <span className="mt-1 block text-[8px] text-[var(--acs-text-muted)]">{dateLabel(event.occurred_at, locale)}</span>
+                            <strong className="block text-xs">{event.title}</strong>
+                            <span className="mt-1 block text-xs text-[var(--acs-text-muted)]">{dateLabel(event.occurred_at, locale)}</span>
                         </div>
                     ))}
                 </div>

@@ -3,6 +3,18 @@
  * used in the UI, and `t()` returns the Arabic text itself when no translation exists.
  */
 export const EN: Record<string, string> = {
+  'رواتب الموظفين': 'Employee payroll',
+  'عرض رواتب الموظفين ومستحقاتهم': 'View employee salaries and entitlements',
+  'تعذّر تحميل ملخّص الربحية': 'Could not load the profitability summary',
+  'عرض الفواتير المتأخرة ‹': 'View overdue invoices',
+  'فواتير العملاء المتأخرة': 'Overdue customer invoices',
+  'لا توجد فواتير متأخرة في هذه الصفحة.': 'No overdue invoices on this page.',
+  'الصفحة السابقة': 'Previous page',
+  'الصفحة التالية': 'Next page',
+  'تاريخ الاستحقاق': 'Due date',
+  'وارد': 'Incoming',
+  'صادر': 'Outgoing',
+  'الصافي': 'Net',
   // Navigation and titles
   'الرئيسية': 'Home',
   'الفواتير': 'Invoices',

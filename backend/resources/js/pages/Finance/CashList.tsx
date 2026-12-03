@@ -47,6 +47,8 @@ import {
     financeButton,
     financeInput,
     financePrimary,
+    cashCategoryLabel,
+    methodLabel,
 } from './shared';
 import type {
     CashRow,
@@ -920,13 +922,13 @@ export function CashList({
                                                     case 'party':
                                                         return <td key={key} className={cell}>{row.party?.name ?? '—'}</td>;
                                                     case 'category':
-                                                        return <td key={key} className={cell}>{row.category}</td>;
+                                                        return <td key={key} className={cell}>{cashCategoryLabel(row.category, ar)}</td>;
                                                     case 'method':
                                                         return (
                                                             <td key={key} className={cell}>
-                                                                {row.method}
+                                                                {methodLabel(row.method, ar)}
                                                                 {row.method === 'check' && row.check_status
-                                                                    ? <span className="ms-1 text-[9px] text-[var(--ac-text-muted)]">({row.check_status})</span>
+                                                                    ? <span className="ms-1 text-[9px] text-[var(--ac-text-muted)]">({row.check_status === 'pending' ? text('قيد التحصيل', 'Pending') : row.check_status === 'cleared' ? text('محصل', 'Cleared') : row.check_status === 'bounced' ? text('مرتجع', 'Bounced') : row.check_status})</span>
                                                                     : null}
                                                             </td>
                                                         );

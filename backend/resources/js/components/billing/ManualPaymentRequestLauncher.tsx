@@ -70,11 +70,11 @@ const methods: Array<{
 
 function money(amountMinor: number, currency: string, locale: string): string {
     try {
-        return new Intl.NumberFormat(locale, {
+        return '⁦' + new Intl.NumberFormat(locale, {
             style: 'currency',
             currency,
             maximumFractionDigits: 2,
-        }).format(amountMinor / 100);
+        }).format(amountMinor / 100) + '⁩';
     } catch {
         return `${(amountMinor / 100).toFixed(2)} ${currency}`;
     }
@@ -264,7 +264,7 @@ export function ManualPaymentRequestLauncher() {
                                     <h2 className="text-base font-extrabold text-[var(--acs-text)]">
                                         {text('طرق دفع أخرى', 'Other payment methods')}
                                     </h2>
-                                    <p className="mt-1 text-[10px] leading-5 text-[var(--acs-text-muted)]">
+                                    <p className="mt-1 text-[13px] leading-5 text-[var(--acs-text-muted)]">
                                         {text(
                                             'أرسل طلبك هنا. لن يتفعل الاشتراك إلا بعد أن تؤكد الإدارة استلام الدفعة.',
                                             'Submit a request here. Your subscription activates only after an admin confirms the payment.',
@@ -289,7 +289,7 @@ export function ManualPaymentRequestLauncher() {
                             ) : (
                                 <div className="space-y-5">
                                     {error && (
-                                        <div className="rounded-[12px] border border-red-400/25 bg-red-500/10 px-4 py-3 text-[10px] font-semibold text-red-500">
+                                        <div className="rounded-[12px] border border-red-400/25 bg-red-500/10 px-4 py-3 text-[13px] font-semibold text-red-500">
                                             {error}
                                         </div>
                                     )}
@@ -302,7 +302,7 @@ export function ManualPaymentRequestLauncher() {
                                                         <CheckCircle2 size={16} className="text-amber-500" />
                                                         {text('طلبك بانتظار تأكيد الإدارة', 'Your request is awaiting admin confirmation')}
                                                     </div>
-                                                    <p className="mt-1 text-[9px] text-[var(--acs-text-muted)]">
+                                                    <p className="mt-1 text-xs text-[var(--acs-text-muted)]">
                                                         {pendingMethod ? (ar ? pendingMethod.ar : pendingMethod.en) : pending.method}
                                                         {' · '}
                                                         {money(pending.amount_minor, pending.currency, locale)}
@@ -312,12 +312,12 @@ export function ManualPaymentRequestLauncher() {
                                                     type="button"
                                                     disabled={saving}
                                                     onClick={() => void cancelPending()}
-                                                    className="rounded-[10px] border border-red-400/30 px-3 py-2 text-[9px] font-bold text-red-500 transition hover:bg-red-500/10 disabled:opacity-50"
+                                                    className="rounded-[10px] border border-red-400/30 px-3 py-2 text-xs font-bold text-red-500 transition hover:bg-red-500/10 disabled:opacity-50"
                                                 >
                                                     {text('إلغاء الطلب', 'Cancel request')}
                                                 </button>
                                             </div>
-                                            <p className="mt-3 text-[9px] leading-5 text-[var(--acs-text-muted)]">
+                                            <p className="mt-3 text-xs leading-5 text-[var(--acs-text-muted)]">
                                                 {text(
                                                     'يمكنك تغيير الباقة أو طريقة الدفع أدناه وإعادة إرسال الطلب؛ سيتم تحديث نفس الطلب المعلق بدل إنشاء طلب جديد.',
                                                     'You can change the plan or payment method below and submit again; the same pending request will be updated instead of duplicated.',
@@ -328,7 +328,7 @@ export function ManualPaymentRequestLauncher() {
 
                                     <div className="grid gap-4 sm:grid-cols-2">
                                         <label className="block">
-                                            <span className="text-[9px] font-bold text-[var(--acs-text-soft)]">{text('الباقة', 'Plan')}</span>
+                                            <span className="text-xs font-bold text-[var(--acs-text-soft)]">{text('الباقة', 'Plan')}</span>
                                             <Select
                                                 value={planKey}
                                                 onChange={event => setPlanKey(event.target.value)}
@@ -343,7 +343,7 @@ export function ManualPaymentRequestLauncher() {
                                         </label>
 
                                         <label className="block">
-                                            <span className="text-[9px] font-bold text-[var(--acs-text-soft)]">{text('الفترة', 'Interval')}</span>
+                                            <span className="text-xs font-bold text-[var(--acs-text-soft)]">{text('الفترة', 'Interval')}</span>
                                             <Select
                                                 value={interval}
                                                 onChange={event => setInterval(event.target.value as 'month' | 'year')}
@@ -357,7 +357,7 @@ export function ManualPaymentRequestLauncher() {
 
                                     {selectedPrice && selectedPrice.amount_minor !== null && (
                                         <div className="flex items-center justify-between rounded-[13px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] px-4 py-3">
-                                            <span className="text-[9px] font-semibold text-[var(--acs-text-muted)]">{text('المبلغ المتوقع', 'Expected amount')}</span>
+                                            <span className="text-xs font-semibold text-[var(--acs-text-muted)]">{text('المبلغ المتوقع', 'Expected amount')}</span>
                                             <strong className="text-sm text-[var(--acs-text)]">
                                                 {money(selectedPrice.amount_minor, selectedPrice.currency, locale)}
                                             </strong>
@@ -365,7 +365,7 @@ export function ManualPaymentRequestLauncher() {
                                     )}
 
                                     <div>
-                                        <span className="text-[9px] font-bold text-[var(--acs-text-soft)]">{text('طريقة الدفع', 'Payment method')}</span>
+                                        <span className="text-xs font-bold text-[var(--acs-text-soft)]">{text('طريقة الدفع', 'Payment method')}</span>
                                         <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                                             {methods.map(item => {
                                                 const Icon = item.icon;
@@ -376,7 +376,7 @@ export function ManualPaymentRequestLauncher() {
                                                         type="button"
                                                         onClick={() => setMethod(item.key)}
                                                         className={[
-                                                            'flex min-h-12 items-center gap-2.5 rounded-[12px] border px-3 text-start text-[10px] font-bold transition',
+                                                            'flex min-h-12 items-center gap-2.5 rounded-[12px] border px-3 text-start text-[13px] font-bold transition',
                                                             selected
                                                                 ? 'border-[var(--acs-accent)] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]'
                                                                 : 'border-[var(--acs-line)] bg-[var(--acs-surface-soft)] text-[var(--acs-text)] hover:border-[var(--acs-line-strong)]',
@@ -392,7 +392,7 @@ export function ManualPaymentRequestLauncher() {
 
                                     <div className="grid gap-4 sm:grid-cols-2">
                                         <label className="block">
-                                            <span className="text-[9px] font-bold text-[var(--acs-text-soft)]">{text('مرجع العملية (اختياري)', 'Payment reference (optional)')}</span>
+                                            <span className="text-xs font-bold text-[var(--acs-text-soft)]">{text('مرجع العملية (اختياري)', 'Payment reference (optional)')}</span>
                                             <input
                                                 value={reference}
                                                 onChange={event => setReference(event.target.value)}
@@ -402,7 +402,7 @@ export function ManualPaymentRequestLauncher() {
                                             />
                                         </label>
                                         <label className="block">
-                                            <span className="text-[9px] font-bold text-[var(--acs-text-soft)]">{text('ملاحظة (اختياري)', 'Note (optional)')}</span>
+                                            <span className="text-xs font-bold text-[var(--acs-text-soft)]">{text('ملاحظة (اختياري)', 'Note (optional)')}</span>
                                             <input
                                                 value={notes}
                                                 onChange={event => setNotes(event.target.value)}
@@ -413,7 +413,7 @@ export function ManualPaymentRequestLauncher() {
                                         </label>
                                     </div>
 
-                                    <div className="rounded-[14px] border border-sky-400/20 bg-sky-500/8 p-4 text-[9px] leading-5 text-[var(--acs-text-muted)]">
+                                    <div className="rounded-[14px] border border-sky-400/20 bg-sky-500/8 p-4 text-xs leading-5 text-[var(--acs-text-muted)]">
                                         <div className="flex gap-2">
                                             <Building2 size={15} className="mt-0.5 shrink-0 text-[var(--acs-accent)]" />
                                             <p>
@@ -429,7 +429,7 @@ export function ManualPaymentRequestLauncher() {
                                         <button
                                             type="button"
                                             onClick={() => setOpen(false)}
-                                            className="min-h-11 rounded-[11px] border border-[var(--acs-line-strong)] px-4 text-[10px] font-bold text-[var(--acs-text)] transition hover:bg-[var(--acs-surface-soft)]"
+                                            className="min-h-11 rounded-[11px] border border-[var(--acs-line-strong)] px-4 text-[13px] font-bold text-[var(--acs-text)] transition hover:bg-[var(--acs-surface-soft)]"
                                         >
                                             {text('إغلاق', 'Close')}
                                         </button>
@@ -437,7 +437,7 @@ export function ManualPaymentRequestLauncher() {
                                             type="button"
                                             disabled={saving || ! planKey || ! selectedPrice || selectedPrice.amount_minor === null}
                                             onClick={() => void submit()}
-                                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-5 text-[10px] font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-5 text-[13px] font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                                         >
                                             {saving ? <LoaderCircle size={15} className="animate-spin" /> : <WalletCards size={15} />}
                                             {pending

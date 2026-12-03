@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from '@/lib/http';
+import { StatusBadge } from '@/pages/Finance/shared';
 import {
     CalendarClock,
     Check,
@@ -341,7 +342,7 @@ export function PaymentPromisePanel({
                             </p>
 
                             <p className="mt-0.5 text-[9px] text-[var(--ac-text-muted)]">
-                                {promise.status}
+                                <StatusBadge status={promise.status} ar={ar} />
                                 {promise.note
                                     ? ' · ' + promise.note
                                     : ''}

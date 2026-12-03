@@ -32,8 +32,7 @@ type CashflowItem = {
 
 type CashflowDay = {
     date: string;
-    incoming: string;
-    outgoing: string;
+    currencies: { currency: string; incoming: string; outgoing: string; net: string }[];
     items: CashflowItem[];
 };
 
@@ -249,18 +248,18 @@ export default function CashflowCalendar() {
 
                                         {info && (
                                             <div className="mt-2 space-y-1.5">
-                                                {Number(info.incoming) > 0 && (
+                                                {info.currencies.map(entry => <div key={entry.currency} className="space-y-1">
                                                     <div className="flex items-center gap-1 rounded-[8px] bg-emerald-50 px-1.5 py-1 text-[8px] font-semibold text-emerald-700">
                                                         <TrendingUp size={9} />
-                                                        {Number(info.incoming).toLocaleString()}
+                                                        {text('وارد', 'In')} {Number(entry.incoming).toLocaleString()} {entry.currency}
                                                     </div>
-                                                )}
-                                                {Number(info.outgoing) > 0 && (
+
                                                     <div className="flex items-center gap-1 rounded-[8px] bg-red-50 px-1.5 py-1 text-[8px] font-semibold text-red-700">
                                                         <TrendingDown size={9} />
-                                                        {Number(info.outgoing).toLocaleString()}
+                                                        {text('صادر', 'Out')} {Number(entry.outgoing).toLocaleString()} {entry.currency}
                                                     </div>
-                                                )}
+                                                    <div className="text-[9px]">{text('الصافي', 'Net')} {Number(entry.net).toLocaleString()} {entry.currency}</div>
+                                                </div>)}
 
                                                 {info.items.slice(0, 2).map((item) => (
                                                     <Link

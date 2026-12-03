@@ -69,6 +69,9 @@ type RunResult = {
     }>;
     group_by: string | null;
     limited: boolean;
+    /** How many records match the filters, and the totals over all of them (not only the rows shown). */
+    total_count?: number;
+    totals?: Record<string, string>;
 };
 
 const control =
@@ -830,11 +833,31 @@ export default function ReportBuilder() {
                                     {text('النتيجة', 'Result')}
                                 </h2>
                                 {result?.limited && (
-                                    <span className="text-[9px] text-amber-300">
-                                        {text('أول 1000 سجل فقط', 'First 1000 rows only')}
+                                    <span className="text-xs text-amber-600">
+                                        {text(
+                                            'تُعرض أول 1000 سجل من ' + String(result.total_count ?? '') + '، والإجماليات تشمل كل السجلات المطابقة.',
+                                            'Showing the first 1000 of ' + String(result.total_count ?? '') + ' rows; the totals cover every matching record.',
+                                        )}
                                     </span>
                                 )}
                             </div>
+
+                            {result && result.total_count !== undefined && (
+                                <div className="mt-3 flex flex-wrap gap-2 rounded-[12px] bg-[var(--ac-surface-soft)] p-3 text-xs">
+                                    <span className="rounded-full border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 py-1 font-bold">
+                                        {text('كل السجلات المطابقة: ', 'All matching rows: ')}{result.total_count}
+                                    </span>
+                                    {Object.entries(result.totals ?? {}).map(([key, value]) => {
+                                        const column = result.columns.find(item => item.key === key);
+
+                                        return (
+                                            <span key={key} className="rounded-full border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 py-1">
+                                                {text('إجمالي ', 'Total ')}{builderColumnLabel(key, column?.label ?? key, ar)}: <b>{value}</b>
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            )}
 
                             {! result ? (
                                 <div className="mt-4 rounded-[14px] border border-dashed border-[var(--ac-line)] p-10 text-center text-xs text-[var(--ac-text-muted)]">

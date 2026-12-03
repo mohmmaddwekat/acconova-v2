@@ -85,10 +85,52 @@ class ProductionCostingTest extends TestCase
 
         $result = $service->apply($rows);
 
-        $this->assertEqualsWithDelta(1 / 3, $service->compute()[0]['overhead_unit_cost'], 0.0001);
+        // The default window spreads the bills over the months it covers; with one month of data that is the same as one month.
+        $this->assertEqualsWithDelta(1.0, $service->compute()[0]['overhead_unit_cost'], 0.0001);
         $this->assertSame(['periods' => 1, 'products' => 1, 'lines' => 1], $result);
         $this->assertEquals(2, ProductionCostPeriod::first()->unit_cost);
         $this->assertEquals(2, $bottle->fresh()->cost_price);
         $this->assertEquals(2, $line->fresh()->cost_price_snapshot);
+    }
+
+    public function test_a_slow_month_is_not_charged_the_whole_wages_bill(): void
+    {
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            $this->markTestSkipped('The monthly costing uses MySQL DATE_FORMAT, which SQLite does not have.');
+        }
+
+        $organization = Organization::create(['name' => 'Slow Month Co']);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $warehouse = Warehouse::create(['code' => 'WH-1', 'name' => 'Main', 'is_default' => true]);
+        $user = User::factory()->create();
+        $bottle = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 5, 'cost_price' => 0, 'tax_rate' => 0]);
+
+        foreach (['2026-01-10' => '1000', '2026-02-10' => '100'] as $day => $quantity) {
+            $runId = DB::table('production_runs')->insertGetId([
+                'organization_id' => $organization->id, 'run_number' => 'PR-'.$day, 'occurred_on' => $day,
+                'status' => 'posted', 'revision' => 1, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('production_run_outputs')->insert([
+                'organization_id' => $organization->id, 'production_run_id' => $runId, 'line_number' => 1,
+                'product_id' => $bottle->id, 'warehouse_id' => $warehouse->id, 'quantity' => $quantity, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $staffId = DB::table('staff_members')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Worker', 'basis' => 'month', 'rate' => 100,
+            'currency' => 'ILS', 'started_on' => '2026-01-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        foreach (['2026-01-15', '2026-02-15'] as $index => $day) {
+            DB::table('staff_entries')->insert([
+                'organization_id' => $organization->id, 'staff_member_id' => $staffId, 'created_by' => $user->id,
+                'request_id' => 'req-'.$index, 'kind' => 'work', 'occurred_on' => $day, 'amount' => '100', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $rows = collect(app(ProductionCostingService::class)->compute(ProductionCostingService::BASIS_UNITS, 2))->keyBy('period');
+
+        // Alone, February's 100 wages over 100 bottles would be 1.00 each; over both months it is 200 / 1100.
+        $this->assertEqualsWithDelta(200 / 1100, $rows['2026-02-01']['overhead_unit_cost'], 0.0001);
     }
 }

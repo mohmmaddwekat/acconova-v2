@@ -128,7 +128,7 @@ export function PartyAdjustmentDialog({
     const after = before + (direction === 'owed_to_us' ? value : -value);
 
     const money = (number: number): string =>
-        new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Math.abs(number));
+        '⁦' + new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Math.abs(number)) + '⁩';
 
     const balanceText = (number: number): string => {
         if (Math.abs(number) < 0.005) {

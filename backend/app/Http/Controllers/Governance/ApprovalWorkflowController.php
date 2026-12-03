@@ -65,7 +65,7 @@ class ApprovalWorkflowController extends Controller
                 'approvals.reviewed_at',
                 'approvals.created_at',
             ])
-            ->map(function ($row): array {
+            ->map(function ($row) use ($request): array {
                 $decisions = DB::table(
                     'approval_decisions as decision',
                 )
@@ -96,6 +96,7 @@ class ApprovalWorkflowController extends Controller
                             true,
                         )
                         : null,
+                    'subject' => $this->subject($request, (string) $row->subject_type, (int) $row->subject_id),
                     'decisions' => $decisions,
                     'remaining_approvals' => max(
                         (int) $row->required_approvals
@@ -109,6 +110,65 @@ class ApprovalWorkflowController extends Controller
         return response()->json([
             'data' => $rows,
         ]);
+    }
+
+    /**
+     * What the request is about, so the reviewer can see the invoice or payment (who, how much, when) next to the
+     * decision instead of a bare number.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function subject(Request $request, string $type, int $id): ?array
+    {
+        $organizationId = app(TenantContext::class)->id();
+        $user = $request->user();
+        $isReviewer = FinanceAuthorization::allows($user, 'finance.approvals.review');
+
+        if ($type === 'financial_document') {
+            $document = DB::table('financial_documents as d')
+                ->leftJoin('parties as p', 'p.id', '=', 'd.party_id')
+                ->where('d.organization_id', $organizationId)
+                ->where('d.id', $id)
+                ->first(['d.number', 'd.kind', 'd.status', 'd.issue_date', 'd.total', 'd.currency', 'p.name as party_name', 'p.company_name as party_company']);
+
+            $canSee = $isReviewer
+                || ($document && str_starts_with((string) $document->kind, 'purchase')
+                    ? FinanceAuthorization::allows($user, 'finance.purchases.view')
+                    : FinanceAuthorization::allows($user, 'finance.sales.view'));
+
+            return $document && $canSee ? [
+                'number' => $document->number,
+                'kind' => $document->kind,
+                'status' => $document->status,
+                'date' => substr((string) $document->issue_date, 0, 10),
+                'amount' => $document->total,
+                'currency' => $document->currency,
+                'party' => $document->party_company ?: $document->party_name,
+            ] : null;
+        }
+
+        if ($type === 'cash_movement') {
+            $movement = DB::table('cash_movements as m')
+                ->leftJoin('parties as p', 'p.id', '=', 'm.party_id')
+                ->where('m.organization_id', $organizationId)
+                ->where('m.id', $id)
+                ->first(['m.number', 'm.direction', 'm.status', 'm.movement_date', 'm.amount', 'm.currency', 'm.method', 'm.category', 'p.name as party_name', 'p.company_name as party_company']);
+
+            $canSee = $isReviewer || FinanceAuthorization::allows($user, 'finance.cash.view');
+
+            return $movement && $canSee ? [
+                'number' => $movement->number,
+                'kind' => $movement->direction === 'incoming' ? 'receipt' : 'payment',
+                'status' => $movement->status,
+                'date' => substr((string) $movement->movement_date, 0, 10),
+                'amount' => $movement->amount,
+                'currency' => $movement->currency,
+                'method' => $movement->method,
+                'party' => $movement->party_company ?: $movement->party_name,
+            ] : null;
+        }
+
+        return null;
     }
 
     public function review(

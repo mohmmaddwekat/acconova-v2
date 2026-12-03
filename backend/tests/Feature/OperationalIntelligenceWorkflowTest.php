@@ -122,6 +122,11 @@ class OperationalIntelligenceWorkflowTest extends TestCase
             $requests,
         );
 
+        // Each request says what it is about, so the reviewer sees the invoice and not just a number.
+        $this->assertNotEmpty($requests[0]['subject']['number']);
+        $this->assertSame('sale_invoice', $requests[0]['subject']['kind']);
+        $this->assertArrayHasKey('party', $requests[0]['subject']);
+
         $categories = collect(
             $requests,
         )

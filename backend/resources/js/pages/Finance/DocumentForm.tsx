@@ -2,6 +2,7 @@ import { SearchableSelect } from '@/components/data/SearchableSelect';
 import { KeepOpenToggle, SavedNote, useKeepOpenPreference } from '@/components/data/KeepOpenToggle';
 import { apiRequest } from '@/lib/http';
 import { useLiveSoftRefresh } from '@/lib/live';
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { quickCreateParty } from '@/lib/quickParty';
 import {
     useGlobalSave,
@@ -778,6 +779,9 @@ export function DocumentForm({
     ] = useState(
         false,
     );
+
+    // The price and credit warnings are shown in a window when the invoice is issued, not under the lines.
+    const [warningsDialog, setWarningsDialog] = useState<{ thenPay: boolean } | null>(null);
 
     const [
         serverWarnings,
@@ -2483,6 +2487,7 @@ export function DocumentForm({
     async function save(
         issue: boolean,
         thenPay = false,
+        acknowledged = false,
     ): Promise<void> {
         if (
             busy
@@ -2605,13 +2610,9 @@ export function DocumentForm({
             issue
             && reviewWarnings.length
             && ! acknowledgeWarnings
+            && ! acknowledged
         ) {
-            setError(
-                text(
-                    'يوجد سعر غير معتاد. راجعه ثم فعّل مربع التأكيد قبل إصدار الفاتورة.',
-                    'There is an unusual price. Review it and acknowledge the warning before issuing.',
-                ),
-            );
+            setWarningsDialog({ thenPay });
 
             return;
         }
@@ -2746,7 +2747,7 @@ export function DocumentForm({
                     preflight.data.length > 0
                     && (
                         ! sameServerWarnings
-                        || ! acknowledgeWarnings
+                        || ! (acknowledgeWarnings || acknowledged)
                     )
                 ) {
                     if (! sameServerWarnings) {
@@ -2755,12 +2756,7 @@ export function DocumentForm({
                         );
                     }
 
-                    setError(
-                        text(
-                            'وجد AccoNova تنبيهات إضافية قبل الإصدار. راجعها ثم فعّل مربع التأكيد واضغط إصدار مرة أخرى.',
-                            'AccoNova found additional issue warnings. Review them, acknowledge the warning box, then issue again.',
-                        ),
-                    );
+                    setWarningsDialog({ thenPay });
 
                     return;
                 }
@@ -2780,7 +2776,7 @@ export function DocumentForm({
                             body:
                                 JSON.stringify({
                                     acknowledge_warnings:
-                                        acknowledgeWarnings,
+                                        acknowledgeWarnings || acknowledged,
                                 }),
                         },
                     );
@@ -4537,68 +4533,52 @@ export function DocumentForm({
                         </div>
                     </FPanel>
 
-                    {reviewWarnings.length > 0 && (
-                        <div className="rounded-[18px] border border-amber-400/30 bg-amber-500/10 p-4">
-                            <div className="flex items-start gap-3">
-                                <AlertTriangle
-                                    size={
-                                        20
-                                    }
-                                    className="mt-0.5 shrink-0 text-amber-300"
-                                />
-
-                                <div>
-                                    <h3 className="text-sm font-bold text-[var(--ac-text)]">
-                                        {text(
-                                            'مراجعة إلزامية قبل الإصدار',
-                                            'Required review before issue',
-                                        )}
-                                    </h3>
-
-                                    <ul className="mt-2 space-y-1 text-xs leading-5 text-[var(--ac-text-soft)]">
-                                        {reviewWarnings.map(
-                                            (
-                                                warning,
-                                                index,
-                                            ) => (
-                                                <li
-                                                    key={
-                                                        index
-                                                    }
-                                                >
-                                                    •{' '}
-                                                    {
-                                                        warning
-                                                    }
-                                                </li>
-                                            ),
-                                        )}
+                    {warningsDialog && (
+                        <ModalPortal>
+                            <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true">
+                                <div className="max-h-[88vh] w-full max-w-lg overflow-auto rounded-[22px] border border-amber-300 bg-[var(--ac-surface)] p-5 shadow-2xl">
+                                    <div className="flex items-start gap-3">
+                                        <AlertTriangle size={22} className="mt-0.5 shrink-0 text-amber-500" />
+                                        <div className="min-w-0">
+                                            <h3 className="text-base font-bold text-[var(--ac-text)]">
+                                                {text('راجع هذه الملاحظات قبل الإصدار', 'Review these points before issuing')}
+                                            </h3>
+                                            <p className="mt-1 text-xs text-[var(--ac-text-muted)]">
+                                                {text('قد تكون صحيحة، لكن لفت النظام انتباهك إليها.', 'They may be correct, but the system noticed them.')}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <ul className="mt-3 space-y-2 text-sm leading-6 text-[var(--ac-text)]">
+                                        {reviewWarnings.map((warning, index) => (
+                                            <li key={index} className="rounded-[12px] bg-amber-500/10 px-3 py-2">{warning}</li>
+                                        ))}
                                     </ul>
+                                    <div className="mt-4 flex flex-wrap justify-end gap-2">
+                                        <button
+                                            type="button"
+                                            autoFocus
+                                            className="min-h-10 rounded-[12px] border border-[var(--ac-line)] px-4 text-sm font-bold"
+                                            onClick={() => setWarningsDialog(null)}
+                                        >
+                                            {text('رجوع للتعديل', 'Go back and edit')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="min-h-10 rounded-[12px] bg-[var(--ac-accent)] px-4 text-sm font-bold text-white"
+                                            onClick={() => {
+                                                const pending = warningsDialog;
 
-                                    <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-[var(--ac-text)]">
-                                        <input
-                                            type="checkbox"
-                                            checked={
-                                                acknowledgeWarnings
-                                            }
-                                            onChange={
-                                                event =>
-                                                    setAcknowledgeWarnings(
-                                                        event
-                                                            .target
-                                                            .checked,
-                                                    )
-                                            }
-                                        />
-
-                                        {text(
-                                            'راجعت الأسعار والتنبيهات الائتمانية وأؤكد أنها صحيحة.',
-                                            'I reviewed the pricing and credit warnings and confirm they are correct.',
-                                        )}
-                                    </label>
+                                                setWarningsDialog(null);
+                                                setAcknowledgeWarnings(true);
+                                                void save(true, pending.thenPay, true);
+                                            }}
+                                        >
+                                            {text('الأرقام صحيحة، أصدر', 'The numbers are right, issue')}
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        </ModalPortal>
                     )}
 
                     <div className="grid items-stretch gap-4 lg:grid-cols-[0.8fr_1fr_1fr]">
