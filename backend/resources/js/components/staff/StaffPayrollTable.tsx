@@ -77,15 +77,20 @@ const buttonClass =
 const inputClass =
     'mt-2 w-full rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] px-3 py-2.5 text-sm outline-none focus:border-[var(--ac-accent)]';
 
-/** Display-only rounding. Stored payroll values remain untouched. */
+/**
+ * Whole amounts show without decimals; an amount with a fraction shows it (up to two places), so a difference of a
+ * few cents is never hidden behind a rounded number. Less than half a cent is shown as zero, never as "-0".
+ */
 function money(value: string | number, currency: string): string {
     const amount = Number(value);
 
-    return `${Number.isFinite(amount)
-        ? Math.round(amount).toLocaleString(undefined, {
-              maximumFractionDigits: 0,
-          })
-        : value} ${currency}`;
+    if (! Number.isFinite(amount)) {
+        return `${value} ${currency}`;
+    }
+
+    const rounded = Math.round(amount * 100) / 100;
+
+    return `${(rounded === 0 ? 0 : rounded).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}`;
 }
 
 function periodLabel(period: string, ar: boolean): string {

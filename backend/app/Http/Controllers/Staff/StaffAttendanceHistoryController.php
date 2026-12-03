@@ -188,6 +188,11 @@ class StaffAttendanceHistoryController extends Controller
             $netEntitlement = $grossEarnings - $deductions - $advances;
             $remaining = $netEntitlement - $payments;
 
+            // Less than half a cent is rounding noise (a prorated day), not an amount still owed or overpaid.
+            if (abs($remaining) < 50) {
+                $remaining = 0;
+            }
+
             $present = (int) ($attendanceMonth?->present_count ?? 0);
             $absent = (int) ($attendanceMonth?->absent_count ?? 0);
             $hasActivity = $grossEarnings !== 0

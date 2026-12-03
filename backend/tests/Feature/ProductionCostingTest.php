@@ -133,4 +133,49 @@ class ProductionCostingTest extends TestCase
         // Alone, February's 100 wages over 100 bottles would be 1.00 each; over both months it is 200 / 1100.
         $this->assertEqualsWithDelta(200 / 1100, $rows['2026-02-01']['overhead_unit_cost'], 0.0001);
     }
+
+    public function test_an_optional_component_costs_only_in_the_months_it_was_really_used(): void
+    {
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            $this->markTestSkipped('The monthly costing uses MySQL DATE_FORMAT, which SQLite does not have.');
+        }
+
+        $organization = Organization::create(['name' => 'Optional Co']);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $warehouse = Warehouse::create(['code' => 'WH-1', 'name' => 'Main', 'is_default' => true]);
+
+        $bottle = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 5, 'cost_price' => 0, 'tax_rate' => 0]);
+        $resin = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Resin', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 10, 'tax_rate' => 0]);
+        $filler = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Filler', 'unit' => 'piece', 'unit_price' => 5, 'cost_price' => 5, 'tax_rate' => 0]);
+        $recipe = ProductionRecipe::create(['product_id' => $bottle->id, 'version' => 1, 'is_active' => true]);
+        $required = ProductionRecipeComponent::create(['production_recipe_id' => $recipe->id, 'name' => 'Resin', 'position' => 1]);
+        $optional = ProductionRecipeComponent::create(['production_recipe_id' => $recipe->id, 'name' => 'Filler', 'position' => 2, 'is_optional' => true]);
+        ProductionRecipeOption::create(['production_recipe_component_id' => $required->id, 'raw_material_id' => $resin->id, 'quantity_per_unit' => '0.1', 'is_default' => true, 'position' => 1]);
+        ProductionRecipeOption::create(['production_recipe_component_id' => $optional->id, 'raw_material_id' => $filler->id, 'quantity_per_unit' => '0.2', 'is_default' => true, 'position' => 1]);
+
+        foreach (['2026-01-10' => 10, '2026-02-10' => 0] as $day => $fillerUsed) {
+            $runId = DB::table('production_runs')->insertGetId([
+                'organization_id' => $organization->id, 'run_number' => 'PR-'.$day, 'occurred_on' => $day,
+                'status' => 'posted', 'revision' => 1, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $outputId = DB::table('production_run_outputs')->insertGetId([
+                'organization_id' => $organization->id, 'production_run_id' => $runId, 'line_number' => 1,
+                'product_id' => $bottle->id, 'warehouse_id' => $warehouse->id, 'quantity' => '100', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+
+            if ($fillerUsed > 0) {
+                DB::table('production_run_materials')->insert([
+                    'organization_id' => $organization->id, 'production_run_output_id' => $outputId, 'line_number' => 1,
+                    'raw_material_id' => $filler->id, 'warehouse_id' => $warehouse->id, 'actual_quantity' => (string) $fillerUsed,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+        }
+
+        $rows = collect(app(ProductionCostingService::class)->compute())->keyBy('period');
+
+        // Resin 0.1 x 10 = 1.00 every month; January also used 10 filler (10 x 5) over 100 bottles = 0.50.
+        $this->assertEqualsWithDelta(1.5, $rows['2026-01-01']['material_unit_cost'], 0.0001);
+        $this->assertEqualsWithDelta(1.0, $rows['2026-02-01']['material_unit_cost'], 0.0001);
+    }
 }

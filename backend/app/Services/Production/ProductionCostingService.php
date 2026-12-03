@@ -44,6 +44,7 @@ class ProductionCostingService
     public function compute(string $basis = self::BASIS_UNITS, int $smoothMonths = 6): array
     {
         $materialCosts = $this->recipeCosts->costs();
+        $optionalUsage = $this->recipeCosts->optionalUsage();
         $production = $this->monthlyProduction();
         $wages = $this->monthlyWages();
         $expenses = $this->monthlyExpenses();
@@ -90,7 +91,8 @@ class ProductionCostingService
             $perWeight = $weight > 0 ? $pool / $weight : 0.0;
 
             foreach ($products as $productId => $quantity) {
-                $materialUnit = (float) ($materialCosts[$productId] ?? 0);
+                // Materials every unit needs, plus the optional ones only in the months they were really used.
+                $materialUnit = (float) ($materialCosts[$productId] ?? 0) + (float) ($optionalUsage[$month][$productId] ?? 0);
                 $overheadUnit = $perWeight * $weightUnits[$month][$productId];
 
                 $rows[] = [
