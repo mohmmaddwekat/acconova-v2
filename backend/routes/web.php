@@ -41,6 +41,7 @@ use App\Http\Controllers\Reports\ReportBuilderController;
 use App\Http\Controllers\Reports\ReportStudioController;
 use App\Http\Controllers\Reports\ScheduledReportController;
 use App\Http\Controllers\Staff\DepartmentController;
+use App\Http\Controllers\Staff\StaffArchiveController;
 use App\Http\Controllers\Staff\StaffController;
 use App\Http\Controllers\Staff\StaffCorrectionController;
 use App\Http\Controllers\Staff\StaffImportController;
@@ -913,6 +914,9 @@ Route::prefix(
         );
 
         Route::delete('staff/{staff}', [StaffCorrectionController::class, 'destroy'])->whereNumber('staff');
+        Route::get('staff-archive', [StaffArchiveController::class, 'index']);
+        Route::post('staff/{staff}/restore', [StaffArchiveController::class, 'restore'])->whereNumber('staff');
+        Route::delete('staff/{staff}/permanent', [StaffArchiveController::class, 'destroyPermanently'])->whereNumber('staff');
         Route::match(['PATCH', 'DELETE'], 'staff/{staff}/entries/{entry}', [StaffCorrectionController::class, 'entry'])->whereNumber(['staff', 'entry']);
         Route::match(['PATCH', 'DELETE'], 'staff/{staff}/attendance/{attendance}', [StaffCorrectionController::class, 'attendance'])->whereNumber(['staff', 'attendance']);
         Route::match(['PATCH', 'DELETE'], 'staff/{staff}/adjustments/{adjustment}/correct', [StaffCorrectionController::class, 'adjustment'])->whereNumber(['staff', 'adjustment']);

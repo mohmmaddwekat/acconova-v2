@@ -21,6 +21,7 @@ import {
     Plus,
     Save,
     Search,
+    Trash2,
     TriangleAlert,
     X,
     Zap,
@@ -38,6 +39,9 @@ type Line = { key: number; productId: number | null; qty: string; price: string;
 
 /** An entry the system already holds for the same party and day, shown before the same one is typed twice. */
 type ExistingEntry = {
+    /** Staff entries and attendance days can be removed from the review window; `source` says which. */
+    id?: number;
+    source?: 'staff_entry' | 'attendance';
     number: string | null;
     amount: string;
     method: string | null;
@@ -58,6 +62,9 @@ type Row = {
     /** Petty expenses: the item (فطور، ضيافة…) and whether the user confirmed it as a new one, not a misspelling. */
     item?: string;
     otHours?: string;
+    /** Attendance only: extra pieces made that day and their price per piece, paid on top of the usual pay. */
+    exPcs?: string;
+    exRate?: string;
     otRate?: string;
     dayAmt?: string;
     deduct?: string;
@@ -771,8 +778,18 @@ export default function QuickEntry() {
         if (row.type === 'attendance' && row.partyId && row.staffKind === 'present') {
             const member = attendanceStaff.find((candidate) => candidate.id === row.partyId);
 
-            if (member?.basis === 'hour' && num(row.amt) <= 0) {
-                found.push({ key: 'amount', label: text('عدد الساعات', 'Hours'), why: text('هذا الموظف أجره بالساعة؛ افتح «تفاصيل» واكتب عدد ساعات العمل.', 'This employee is paid by the hour; open “Details” and type the hours worked.') });
+            if ((member?.basis === 'hour' || member?.basis === 'piece') && num(row.amt) <= 0) {
+                found.push({
+                    key: 'amount',
+                    label: member.basis === 'piece' ? text('عدد القطع', 'Pieces') : text('عدد الساعات', 'Hours'),
+                    why: member.basis === 'piece'
+                        ? text('هذا الموظف أجره بالقطعة؛ افتح «تفاصيل» واكتب عدد القطع التي أنجزها.', 'This employee is paid per piece; open “Details” and type the pieces made.')
+                        : text('هذا الموظف أجره بالساعة؛ افتح «تفاصيل» واكتب عدد ساعات العمل.', 'This employee is paid by the hour; open “Details” and type the hours worked.'),
+                });
+            }
+
+            if (num(row.exPcs ?? '') > 0 && num(row.exRate ?? '') <= 0) {
+                found.push({ key: 'amount', label: text('سعر القطعة الإضافية', 'Extra piece price'), why: text('كتبت قطعاً إضافية؛ اكتب سعر القطعة.', 'You typed extra pieces; type the price per piece.') });
             }
 
             if (num(row.otHours ?? '') > 0 && num(row.otRate ?? '') <= 0) {
@@ -1420,6 +1437,38 @@ export default function QuickEntry() {
         setNotice(text('تم التراجع عن آخر تعديل.', 'Last change undone.'));
     };
 
+    /** Removes an employee payment or attendance day that was already saved (recorded by mistake). */
+    const deleteExisting = async (row: Row, entry: ExistingEntry) => {
+        if (! entry.id || ! row.partyId || ! entry.source) {
+            return;
+        }
+
+        if (! window.confirm(text('حذف هذا السجل المحفوظ؟ لا يمكن التراجع.', 'Delete this saved record? This cannot be undone.'))) {
+            return;
+        }
+
+        const path = entry.source === 'attendance' ? 'attendance' : 'entries';
+
+        try {
+            await apiRequest(`/api/staff/${row.partyId}/${path}/${entry.id}`, {
+                method: 'DELETE',
+                body: JSON.stringify({ reason: text('تصحيح من الإدخال السريع', 'Corrected from quick entry') }),
+            });
+
+            const left = (row.exist ?? []).filter((candidate) => candidate.id !== entry.id || candidate.source !== entry.source);
+
+            setRows((current) => current.map((candidate) => (candidate.id === row.id ? { ...candidate, exist: left.length ? left : null } : candidate)));
+
+            if (! left.length) {
+                setDupRowId(null);
+            }
+
+            setNotice(text('حُذف السجل المحفوظ.', 'The saved record was deleted.'));
+        } catch (failure) {
+            setError(apiErrorText(failure));
+        }
+    };
+
     const duplicateRow = (id: number) => {
         const created = nextId++;
 
@@ -1534,8 +1583,10 @@ export default function QuickEntry() {
                 quantity: num(row.amt) || undefined,
                 overtime_hours: present && overtimeHours > 0 ? overtimeHours : undefined,
                 overtime_rate: present && overtimeHours > 0 ? num(row.otRate ?? '') : undefined,
+                extra_pieces: present && num(row.exPcs ?? '') > 0 ? num(row.exPcs ?? '') : undefined,
+                extra_piece_rate: present && num(row.exPcs ?? '') > 0 ? num(row.exRate ?? '') : undefined,
                 day_amount_override: present && num(row.dayAmt ?? '') > 0 ? num(row.dayAmt ?? '') : undefined,
-                deduction_override: ! present && num(row.deduct ?? '') > 0 ? num(row.deduct ?? '') : undefined,
+                deduction_override: num(row.deduct ?? '') > 0 ? num(row.deduct ?? '') : undefined,
                 notes: row.notes || null,
             };
         }
@@ -2410,12 +2461,13 @@ export default function QuickEntry() {
             const basis = member?.basis ?? '';
             const rate = num(member?.rate ?? '');
             const present = row.staffKind === 'present';
-            const basisLabel = basis === 'hour' ? text('بالساعة', 'Hourly') : basis === 'day' ? text('باليوم', 'Daily') : basis === 'month' ? text('راتب شهري', 'Monthly salary') : '';
+            const basisLabel = basis === 'piece' ? text('بالقطعة', 'Per piece') : basis === 'hour' ? text('بالساعة', 'Hourly') : basis === 'day' ? text('باليوم', 'Daily') : basis === 'month' ? text('راتب شهري', 'Monthly salary') : '';
             const autoDay = num(String(member?.auto_day_amount ?? ''));
             const hours = num(row.amt);
-            const base = basis === 'hour' ? hours * rate : basis === 'day' ? rate : autoDay;
+            const lateDeduction = basis === 'month' && present ? num(row.deduct ?? '') : 0;
+            const base = basis === 'hour' || basis === 'piece' ? hours * rate : basis === 'day' ? rate : autoDay - lateDeduction;
             const dayTotal = num(row.dayAmt ?? '') > 0 ? num(row.dayAmt ?? '') : base;
-            const overtime = num(row.otHours ?? '') * num(row.otRate ?? '');
+            const overtime = num(row.otHours ?? '') * num(row.otRate ?? '') + num(row.exPcs ?? '') * num(row.exRate ?? '');
             const cur = member?.currency ?? '';
             const fmt = (value: number): string => value.toLocaleString('en', { maximumFractionDigits: 2 });
 
@@ -2429,7 +2481,7 @@ export default function QuickEntry() {
                                 <div><b>{member.name}</b>{basisLabel ? ' · ' + basisLabel : ''}</div>
                                 <div className="text-[var(--ac-text-muted)]">
                                     {basis === 'month' ? text('الراتب الشهري: ', 'Monthly salary: ') : text('السعر: ', 'Rate: ')}
-                                    <bdi dir="ltr">{fmt(rate)} {cur}{basis === 'hour' ? text(' / ساعة', ' / hour') : basis === 'day' ? text(' / يوم', ' / day') : ''}</bdi>
+                                    <bdi dir="ltr">{fmt(rate)} {cur}{basis === 'hour' ? text(' / ساعة', ' / hour') : basis === 'piece' ? text(' / قطعة', ' / piece') : basis === 'day' ? text(' / يوم', ' / day') : ''}</bdi>
                                 </div>
                                 {present ? (
                                     <div className="mt-1 rounded-lg bg-emerald-500/10 p-2 font-bold text-emerald-700">
@@ -2452,10 +2504,10 @@ export default function QuickEntry() {
                     <div className="rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3">
                         {present ? (
                             <div className="grid grid-cols-2 gap-2">
-                                {basis === 'hour' && (
+                                {(basis === 'hour' || basis === 'piece') && (
                                     <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
-                                        {text('ساعات العمل', 'Hours worked')}
-                                        <input className={field + ' mt-1 text-left' + bad(row, 'amount')} dir="ltr" inputMode="decimal" placeholder="8" value={row.amt} onChange={(event) => patch(row.id, { amt: event.target.value })} />
+                                        {basis === 'piece' ? text('عدد القطع', 'Pieces made') : text('ساعات العمل', 'Hours worked')}
+                                        <input className={field + ' mt-1 text-left' + bad(row, 'amount')} dir="ltr" inputMode="decimal" placeholder={basis === 'piece' ? '50' : '8'} value={row.amt} onChange={(event) => patch(row.id, { amt: event.target.value })} />
                                     </label>
                                 )}
                                 <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
@@ -2465,6 +2517,20 @@ export default function QuickEntry() {
                                 <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
                                     {text('سعر الساعة الإضافية', 'Overtime rate / hour')}
                                     <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder={basis === 'hour' ? String(rate) : '0'} value={row.otRate ?? ''} onChange={(event) => patch(row.id, { otRate: event.target.value })} />
+                                </label>
+                                {basis === 'month' && (
+                                    <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                        {text('خصم تأخير (اختياري)', 'Lateness deduction (optional)')}
+                                        <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder="0" value={row.deduct ?? ''} onChange={(event) => patch(row.id, { deduct: event.target.value })} />
+                                    </label>
+                                )}
+                                <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                    {text('قطع إضافية (لهذا اليوم)', 'Extra pieces (this day)')}
+                                    <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder="0" value={row.exPcs ?? ''} onChange={(event) => patch(row.id, { exPcs: event.target.value })} />
+                                </label>
+                                <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
+                                    {text('سعر القطعة الإضافية', 'Extra piece price')}
+                                    <input className={field + ' mt-1 text-left'} dir="ltr" inputMode="decimal" placeholder={basis === 'piece' ? String(rate) : '0'} value={row.exRate ?? ''} onChange={(event) => patch(row.id, { exRate: event.target.value })} />
                                 </label>
                                 <label className="text-[11px] font-bold text-[var(--ac-text-muted)]">
                                     {text('أجر اليوم (بدل الحساب التلقائي)', 'Day amount (instead of automatic)')}
@@ -3247,6 +3313,11 @@ export default function QuickEntry() {
                                             {entry.method && <span className="text-xs text-[var(--ac-text-muted)]">{entry.method === 'check' ? `${text('شيك', 'Check')} ${entry.check_number ?? ''}` : entry.method === 'cash' ? text('نقدي', 'Cash') : entry.method === 'bank_transfer' ? text('تحويل', 'Transfer') : entry.method}</span>}
                                             <b className="ms-auto tabular-nums">{money(Number(entry.amount))}</b>
                                         </div>
+                                        {entry.id && entry.source && (
+                                            <button type="button" className="mt-2 inline-flex items-center gap-1 rounded-[8px] border border-red-200 px-2.5 py-1 text-xs font-bold text-red-700 hover:bg-red-50" onClick={() => void deleteExisting(dupRow, entry)}>
+                                                <Trash2 size={12} />{entry.source === 'attendance' ? text('احذف هذا التسجيل (أدخل البديل)', 'Delete this record (enter the replacement)') : text('احذف هذا السجل', 'Delete this record')}
+                                            </button>
+                                        )}
                                         {entry.lines.length > 0 && (
                                             <table className="mt-2 w-full text-xs">
                                                 <thead>

@@ -26,11 +26,16 @@ type Employee = {
     currency: string;
 };
 
+type Basis = 'hour' | 'day' | 'month' | 'piece';
+
 type SalaryChange = {
     id: number;
     effective_on: string;
     old_rate: string;
     new_rate: string;
+    old_basis?: Basis | null;
+    new_basis?: Basis | null;
+    editable?: boolean;
 };
 
 type StaffResponse = {
@@ -40,6 +45,16 @@ type StaffResponse = {
 
 type SalaryHistoryResponse = {
     history: SalaryChange[];
+};
+
+const basisName = (basis: Basis | null | undefined, ar: boolean): string => {
+    switch (basis) {
+        case 'piece': return ar ? 'بالقطعة' : 'Per piece';
+        case 'hour': return ar ? 'بالساعة' : 'Hourly';
+        case 'day': return ar ? 'باليوم' : 'Daily';
+        case 'month': return ar ? 'شهري' : 'Monthly';
+        default: return '';
+    }
 };
 
 function failureText(error: unknown, ar: boolean): string {
@@ -66,7 +81,13 @@ export function StaffSalaryAdjuster() {
     const [newRate, setNewRate] = useState('');
     const [effectiveOn, setEffectiveOn] = useState(() => new Date().toISOString().slice(0, 10));
     const [notes, setNotes] = useState('');
+    const [newBasis, setNewBasis] = useState<Basis>('month');
+    const [temporary, setTemporary] = useState(false);
+    const [untilOn, setUntilOn] = useState('');
     const [history, setHistory] = useState<SalaryChange[]>([]);
+    const [editingChange, setEditingChange] = useState<number | null>(null);
+    const [editedRate, setEditedRate] = useState('');
+    const [changeBusy, setChangeBusy] = useState(false);
     const [historyBusy, setHistoryBusy] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -99,6 +120,9 @@ export function StaffSalaryAdjuster() {
         }
 
         setNewRate(selected.rate);
+        setNewBasis(selected.basis);
+        setTemporary(false);
+        setUntilOn('');
         setEffectiveOn(new Date().toISOString().slice(0, 10));
         setError('');
         setHistoryBusy(true);
@@ -122,6 +146,70 @@ export function StaffSalaryAdjuster() {
     const currentRate = Number(selected?.rate ?? 0);
     const requestedRate = Number(newRate || 0);
     const difference = requestedRate - currentRate;
+    const basisChanged = selected !== null && newBasis !== selected.basis;
+    const rateUnit = newBasis === 'month' ? (ar ? 'الراتب الشهري' : 'monthly salary') : newBasis === 'day' ? (ar ? 'أجر اليوم' : 'daily wage') : newBasis === 'hour' ? (ar ? 'سعر الساعة' : 'hourly rate') : (ar ? 'سعر القطعة' : 'price per piece');
+
+    /** Reads the history and the employee's current terms again after a change was corrected or cancelled. */
+    async function refreshAfterCorrection(employeeId: number, data: { rate: string; basis?: string }): Promise<void> {
+        setEmployees(items => items.map(item => item.id === employeeId
+            ? { ...item, rate: data.rate, basis: (data.basis as Basis | undefined) ?? item.basis }
+            : item));
+
+        const response = await apiRequest<SalaryHistoryResponse>('/api/staff/' + String(employeeId) + '/salary-changes');
+
+        setHistory(response.history);
+        setNewRate(data.rate);
+    }
+
+    async function saveChangeRate(change: SalaryChange): Promise<void> {
+        if (! selected || changeBusy || editedRate === '') {
+            return;
+        }
+
+        setChangeBusy(true);
+        setError('');
+
+        try {
+            const response = await apiRequest<{ data: { rate: string; basis?: string } }>('/api/staff/' + String(selected.id) + '/salary-changes/' + String(change.id), {
+                method: 'PATCH',
+                body: JSON.stringify({ rate: editedRate }),
+            });
+
+            setEditingChange(null);
+            await refreshAfterCorrection(selected.id, response.data);
+        } catch (failure) {
+            setError(failureText(failure, ar));
+        } finally {
+            setChangeBusy(false);
+        }
+    }
+
+    async function cancelChange(change: SalaryChange): Promise<void> {
+        if (! selected || changeBusy) {
+            return;
+        }
+
+        if (! window.confirm(ar
+            ? 'إلغاء هذا التغيير (' + change.old_rate + ' ← ' + change.new_rate + ' بتاريخ ' + change.effective_on + ')؟ يعود الأجر السابق.'
+            : 'Cancel this change (' + change.old_rate + ' → ' + change.new_rate + ' on ' + change.effective_on + ')? The earlier rate applies again.')) {
+            return;
+        }
+
+        setChangeBusy(true);
+        setError('');
+
+        try {
+            const response = await apiRequest<{ data: { rate: string; basis?: string } }>('/api/staff/' + String(selected.id) + '/salary-changes/' + String(change.id), {
+                method: 'DELETE',
+            });
+
+            await refreshAfterCorrection(selected.id, response.data);
+        } catch (failure) {
+            setError(failureText(failure, ar));
+        } finally {
+            setChangeBusy(false);
+        }
+    }
 
     async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
         event.preventDefault();
@@ -140,14 +228,16 @@ export function StaffSalaryAdjuster() {
                 method: 'POST',
                 body: JSON.stringify({
                     rate: newRate,
+                    basis: basisChanged ? newBasis : null,
                     effective_on: effectiveOn,
+                    until_on: temporary && untilOn !== '' ? untilOn : null,
                     notes: notes.trim() || null,
                 }),
             });
 
             setEmployees(items => items.map(item =>
                 item.id === selected.id
-                    ? { ...item, rate: response.data.rate }
+                    ? { ...item, rate: response.data.rate, basis: (response.data as { basis?: Basis }).basis ?? item.basis }
                     : item,
             ));
             setNotes('');
@@ -264,8 +354,27 @@ export function StaffSalaryAdjuster() {
                                         </p>
                                     </div>
 
+                                    <label className="text-xs font-semibold text-[var(--ac-text)] sm:col-span-2">
+                                        {ar ? 'طريقة احتساب الأجر' : 'How the pay is worked out'}
+                                        <Select
+                                            value={newBasis}
+                                            onChange={event => setNewBasis(event.target.value as Basis)}
+                                            className="mt-2 min-h-11 w-full rounded-[13px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] px-3 text-sm text-[var(--ac-text)] outline-none focus:border-[var(--ac-accent)]"
+                                        >
+                                            <option value="piece">{ar ? 'بالقطعة: العدد × سعر القطعة' : 'Per piece: count × price'}</option>
+                                            <option value="hour">{ar ? 'بالساعة: الساعات × سعر الساعة' : 'Hourly: hours × rate'}</option>
+                                            <option value="day">{ar ? 'باليوم: أجر ثابت لكل يوم حضور' : 'Daily: a fixed wage per day worked'}</option>
+                                            <option value="month">{ar ? 'شهري: راتب ثابت يُخصم منه الغياب والتأخير' : 'Monthly: a fixed salary, absences and lateness deducted'}</option>
+                                        </Select>
+                                        {basisChanged && (
+                                            <span className="mt-1 block text-[10px] font-normal text-amber-700">
+                                                {ar ? 'سيتغير من «' + basisName(selected.basis, ar) + '» إلى «' + basisName(newBasis, ar) + '» من تاريخ السريان.' : 'Changes from “' + basisName(selected.basis, ar) + '” to “' + basisName(newBasis, ar) + '” from the effective date.'}
+                                            </span>
+                                        )}
+                                    </label>
+
                                     <label className="text-xs font-semibold text-[var(--ac-text)]">
-                                        {ar ? 'الراتب / الأجر الجديد' : 'New salary / rate'}
+                                        {rateUnit}
                                         <input
                                             required
                                             type="number"
@@ -294,6 +403,29 @@ export function StaffSalaryAdjuster() {
                                                 : 'Today = a new raise from now. A past date = recording a change that already happened, without touching the current rate if a later change is already on file.'}
                                         </span>
                                     </label>
+
+                                    <div className="rounded-[13px] border border-[var(--ac-line)] p-3 text-xs sm:col-span-2">
+                                        <label className="flex cursor-pointer items-center gap-2 font-semibold text-[var(--ac-text)]">
+                                            <input type="checkbox" checked={temporary} onChange={event => setTemporary(event.target.checked)} />
+                                            {ar ? 'تغيير مؤقت: يعود بعدها للشروط السابقة' : 'Temporary: go back to the earlier terms afterwards'}
+                                        </label>
+                                        {temporary && (
+                                            <label className="mt-2 block font-semibold text-[var(--ac-text)]">
+                                                {ar ? 'آخر يوم يسري فيه التغيير' : 'Last day the change applies'}
+                                                <input
+                                                    required
+                                                    type="date"
+                                                    min={effectiveOn}
+                                                    value={untilOn}
+                                                    onChange={event => setUntilOn(event.target.value)}
+                                                    className="mt-2 min-h-11 w-full rounded-[13px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] px-3 text-sm text-[var(--ac-text)] outline-none focus:border-[var(--ac-accent)]"
+                                                />
+                                                <span className="mt-1 block text-[10px] font-normal text-[var(--ac-text-muted)]">
+                                                    {ar ? 'يمكن أن يكون في المستقبل؛ في اليوم التالي له تعود الشروط القديمة تلقائياً.' : 'It can be in the future; the next day the earlier terms come back automatically.'}
+                                                </span>
+                                            </label>
+                                        )}
+                                    </div>
 
                                     {Number.isFinite(difference) && difference !== 0 && (
                                         <div className="flex items-center gap-2 rounded-[13px] border border-[var(--ac-line)] px-3 py-2 text-xs sm:col-span-2">
@@ -330,7 +462,7 @@ export function StaffSalaryAdjuster() {
                                             <History size={15} />
                                             {ar ? 'سجل تغييرات الراتب' : 'Salary history'}
                                         </div>
-                                        <div className="mt-2 max-h-40 space-y-2 overflow-y-auto">
+                                        <div className="mt-2 max-h-72 space-y-2 overflow-y-auto">
                                             {historyBusy && (
                                                 <p className="flex items-center gap-2 rounded-[12px] bg-[var(--ac-surface-soft)] p-3 text-xs text-[var(--ac-text-muted)]">
                                                     <LoaderCircle size={14} className="animate-spin" />
@@ -342,8 +474,45 @@ export function StaffSalaryAdjuster() {
                                                     key={change.id}
                                                     className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--ac-surface-soft)] px-3 py-2 text-xs"
                                                 >
-                                                    <span>{change.old_rate} → <strong>{change.new_rate}</strong> {selected.currency}</span>
+                                                    <span>
+                                                        {change.old_basis !== change.new_basis && change.old_basis && change.new_basis ? basisName(change.old_basis, ar) + ' → ' + basisName(change.new_basis, ar) + ' · ' : ''}
+                                                        {change.old_rate} → <strong>{change.new_rate}</strong> {selected.currency}
+                                                    </span>
                                                     <span className="text-[var(--ac-text-muted)]">{change.effective_on}</span>
+                                                    {change.editable && (
+                                                        <span className="flex w-full flex-wrap items-center gap-2">
+                                                            {editingChange === change.id ? (
+                                                                <>
+                                                                    <input
+                                                                        type="number"
+                                                                        min="0"
+                                                                        max="999999"
+                                                                        step="0.0001"
+                                                                        autoFocus
+                                                                        value={editedRate}
+                                                                        onChange={event => setEditedRate(event.target.value)}
+                                                                        aria-label={ar ? 'الأجر الصحيح' : 'Correct rate'}
+                                                                        className="min-h-9 w-32 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 text-xs"
+                                                                    />
+                                                                    <button type="button" disabled={changeBusy || editedRate === ''} onClick={() => void saveChangeRate(change)} className="rounded-[10px] bg-[var(--ac-accent-solid)] px-3 py-1.5 text-[11px] font-semibold text-[var(--ac-accent-solid-text)] disabled:opacity-40">
+                                                                        {ar ? 'حفظ التصحيح' : 'Save fix'}
+                                                                    </button>
+                                                                    <button type="button" onClick={() => setEditingChange(null)} className="rounded-[10px] border border-[var(--ac-line)] px-3 py-1.5 text-[11px] font-semibold">
+                                                                        {ar ? 'إلغاء' : 'Cancel'}
+                                                                    </button>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <button type="button" disabled={changeBusy} onClick={() => { setEditingChange(change.id); setEditedRate(String(Number(change.new_rate))); }} className="rounded-[10px] border border-[var(--ac-line)] px-3 py-1.5 text-[11px] font-semibold hover:bg-[var(--ac-surface)] disabled:opacity-40">
+                                                                        {ar ? 'تصحيح الرقم' : 'Fix the amount'}
+                                                                    </button>
+                                                                    <button type="button" disabled={changeBusy} onClick={() => void cancelChange(change)} className="rounded-[10px] border border-red-200 px-3 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40">
+                                                                        {ar ? 'إلغاء هذا التغيير' : 'Cancel this change'}
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             ))}
                                             {! historyBusy && history.length === 0 && (
@@ -373,7 +542,7 @@ export function StaffSalaryAdjuster() {
                             </button>
                             <button
                                 type="submit"
-                                disabled={busy || ! selected || newRate === '' || difference === 0}
+                                disabled={busy || ! selected || newRate === '' || (difference === 0 && ! basisChanged) || (temporary && untilOn === '')}
                                 className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[12px] bg-[var(--ac-accent-solid)] px-4 text-xs font-semibold text-[var(--ac-accent-solid-text)] hover:bg-[var(--ac-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                             >
                                 {busy && <LoaderCircle size={15} className="animate-spin" />}

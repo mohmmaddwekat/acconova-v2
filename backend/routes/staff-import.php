@@ -56,6 +56,14 @@ Route::prefix('api')
             ->middleware('throttle:30,1')
             ->name('staff.salary-changes.store');
 
+        Route::patch('staff/{staff}/salary-changes/{entry}', [StaffSalaryChangeController::class, 'update'])
+            ->whereNumber(['staff', 'entry'])
+            ->middleware('throttle:30,1');
+
+        Route::delete('staff/{staff}/salary-changes/{entry}', [StaffSalaryChangeController::class, 'destroy'])
+            ->whereNumber(['staff', 'entry'])
+            ->middleware('throttle:30,1');
+
         /*
          * These later import registrations replace the generic Staff routes in
          * web.php. Preview reads only metadata/sample rows, while commit works

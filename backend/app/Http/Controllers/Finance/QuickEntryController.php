@@ -40,6 +40,8 @@ class QuickEntryController extends Controller
             'rows.*.quantity' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
             'rows.*.staff_id' => ['nullable', 'integer'],
             'rows.*.overtime_hours' => ['nullable', 'numeric', 'min:0', 'max:24'],
+            'rows.*.extra_pieces' => ['nullable', 'numeric', 'min:0', 'max:999999'],
+            'rows.*.extra_piece_rate' => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'rows.*.overtime_rate' => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'rows.*.day_amount_override' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'rows.*.deduction_override' => ['nullable', 'numeric', 'min:0', 'max:999999'],
@@ -219,7 +221,7 @@ class QuickEntryController extends Controller
                 ->whereDate('occurred_on', $data['date'])
                 ->orderBy('id')
                 ->get()
-                ->map(fn (StaffEntry $staffEntry): array => $entry(null, (string) $staffEntry->amount, (string) $staffEntry->kind))
+                ->map(fn (StaffEntry $staffEntry): array => [...$entry(null, (string) $staffEntry->amount, (string) $staffEntry->kind), 'id' => (int) $staffEntry->id, 'source' => 'staff_entry'])
                 ->values()
                 ->all();
         }
@@ -230,7 +232,7 @@ class QuickEntryController extends Controller
             ->whereIn('staff_member_id', StaffMember::query()->where('id', $data['staff_id'])->select('id'))
             ->whereDate('occurred_on', $data['date'])
             ->get()
-            ->map(fn ($mark): array => $entry(null, (string) $mark->quantity, (string) $mark->status))
+            ->map(fn ($mark): array => [...$entry(null, (string) $mark->quantity, (string) $mark->status), 'id' => (int) $mark->id, 'source' => 'attendance'])
             ->values()
             ->all();
     }

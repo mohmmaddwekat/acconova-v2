@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Governance\ApprovalWorkflowService;
 use App\Services\Production\QuickProductionEntryService;
+use App\Services\Staff\StaffAttendanceExtraService;
 use App\Services\Staff\StaffBulkAttendanceService;
 use App\Support\InventoryQuantity as Decimal;
 use App\Support\ProductionRunAccess;
@@ -533,6 +534,14 @@ class QuickEntryService
         if ($result['skipped'] !== []) {
             throw ValidationException::withMessages(['staff_id' => ['تعذّر تسجيل الحضور: '.($result['skipped'][0]['reason'] ?? 'غير مسموح')]]);
         }
+
+        app(StaffAttendanceExtraService::class)->sync(
+            $member,
+            $row['date'],
+            (string) ($row['extra_pieces'] ?? 0),
+            (string) ($row['extra_piece_rate'] ?? 0),
+            $user->id,
+        );
 
         return ['document_number' => $member->name];
     }

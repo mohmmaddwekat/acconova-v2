@@ -11,6 +11,7 @@ use App\Services\Finance\InvoiceAutomationService;
 use App\Services\Notifications\NotificationCenter;
 use App\Services\Reports\ScheduledReportService;
 use App\Services\Staff\StaffMonthlyEntitlementService;
+use App\Services\Staff\StaffScheduledTermsService;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -110,6 +111,7 @@ Artisan::command('staff:sync-entitlements', function (): void {
 
             try {
                 $tenant->set($organization, OrganizationRole::Owner);
+                app(StaffScheduledTermsService::class)->apply();
                 app(StaffMonthlyEntitlementService::class)->syncOrganization((int) $ownerId);
             } finally {
                 $tenant->clear();

@@ -148,7 +148,8 @@ class StaffBulkAttendanceService
                 continue;
             }
 
-            $deductionOverride = $status === 'absent' && isset($values['deduction_override'])
+            // An absence costs this amount; for a monthly employee who came late it is the lateness deduction on a present day.
+            $deductionOverride = ($status === 'absent' || ($present && $basis === 'month')) && isset($values['deduction_override'])
                 && (float) $values['deduction_override'] > 0
                 ? (string) $values['deduction_override']
                 : null;

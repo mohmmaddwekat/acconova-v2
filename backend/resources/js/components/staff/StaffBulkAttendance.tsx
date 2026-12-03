@@ -15,6 +15,7 @@ type Basis = 'hour' | 'day' | 'month' | 'piece';
 type Status = 'present' | 'absent';
 
 type Attendance = {
+    id?: number;
     status: Status;
     quantity: string;
     overtime_hours: string;
@@ -69,6 +70,8 @@ type Override = {
     notes: string;
     deduction_override: string;
     day_amount_override: string;
+    extra_pieces: string;
+    extra_piece_rate: string;
 };
 
 const field =
@@ -196,6 +199,8 @@ export function StaffBulkAttendance() {
             notes: custom.notes ?? notes,
             deduction_override: custom.deduction_override ?? '',
             day_amount_override: custom.day_amount_override ?? row.attendance?.day_amount_override ?? '',
+            extra_pieces: custom.extra_pieces ?? '0',
+            extra_piece_rate: custom.extra_piece_rate ?? '0',
         };
     }
 
@@ -208,6 +213,38 @@ export function StaffBulkAttendance() {
         }
 
         return row.auto_day_amount ?? '';
+    }
+
+    /** What this employee earns (or loses) for the day, from what is typed in the row; null when it cannot be told yet. */
+    function dayResult(row: Row, values: Override): { amount: number; note: string } | null {
+        const rate = Number(row.rate) || 0;
+        const auto = Number(row.auto_day_amount ?? '') || 0;
+        const typedDeduction = Number(values.deduction_override) || 0;
+
+        if (values.status === 'absent') {
+            if (row.basis !== 'month') {
+                return { amount: 0, note: ar ? 'لا خصم على الغياب' : 'No deduction for an absence' };
+            }
+
+            const loss = typedDeduction > 0 ? typedDeduction : auto;
+
+            return { amount: -loss, note: typedDeduction > 0 ? (ar ? 'خصم مكتوب' : 'Typed deduction') : (ar ? 'خصم تلقائي' : 'Automatic deduction') };
+        }
+
+        const quantity = Number(values.quantity) || 0;
+        const typedDay = Number(values.day_amount_override) || 0;
+        const base = row.basis === 'hour' || row.basis === 'piece' ? quantity * rate : row.basis === 'day' ? rate : auto;
+        const extras = (Number(values.overtime_hours) || 0) * (Number(values.overtime_rate) || 0) + (Number(values.extra_pieces) || 0) * (Number(values.extra_piece_rate) || 0);
+        const late = row.basis === 'month' ? typedDeduction : 0;
+
+        if ((row.basis === 'hour' || row.basis === 'piece') && quantity <= 0 && typedDay <= 0) {
+            return null;
+        }
+
+        return {
+            amount: (typedDay > 0 ? typedDay : base) + extras - late,
+            note: typedDay > 0 ? (ar ? 'مبلغ مكتوب' : 'Typed amount') : row.basis === 'month' ? (ar ? 'تقريبي من الراتب' : 'Approx. from the salary') : '',
+        };
     }
 
     function fillOvertimeForSelected(): void {
@@ -283,6 +320,11 @@ export function StaffBulkAttendance() {
         });
     }
 
+    /** Every day of the month but Fridays: replaces the selection, so Fridays that were already picked are dropped. */
+    function paintWithoutFridays(): void {
+        setDays(new Map(selectableDays.filter((item) => !item.friday).map((item) => [item.iso, brush] as const)));
+    }
+
     const presentDaysCount = Array.from(days.values()).filter((value) => value === 'present').length;
     const absentDaysCount = days.size - presentDaysCount;
 
@@ -290,6 +332,38 @@ export function StaffBulkAttendance() {
         const count = response.days ?? 1;
         if (count <= 1) return '';
         return ar ? ` · ${count} أيام` : ` · ${count} days`;
+    }
+
+    /** Removes a day that was recorded by mistake (it is then "not recorded", and the salary is recalculated). */
+    async function clearRecorded(row: Row): Promise<void> {
+        const attendanceId = row.attendance?.id;
+
+        if (! attendanceId || saving) {
+            return;
+        }
+
+        if (! window.confirm(ar
+            ? 'حذف تسجيل ' + row.name + ' لهذا اليوم؟ يصبح «غير مسجل» ويُعاد حساب الراتب.'
+            : 'Remove ' + row.name + '\'s record for this day? It becomes "not recorded" and the salary is recalculated.')) {
+            return;
+        }
+
+        setSaving(true);
+        setError('');
+        setSuccess('');
+
+        try {
+            await apiRequest('/api/staff/' + String(row.id) + '/attendance/' + String(attendanceId), {
+                method: 'DELETE',
+                body: JSON.stringify({ reason: ar ? 'حذف تسجيل خاطئ من صفحة الحضور' : 'Removed a wrong record from the attendance page' }),
+            });
+            setSuccess(ar ? 'تم حذف التسجيل.' : 'Record removed.');
+            setRevision((value) => value + 1);
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : (ar ? 'تعذّر الحذف.' : 'Could not remove.'));
+        } finally {
+            setSaving(false);
+        }
     }
 
     async function saveSelected(): Promise<void> {
@@ -491,7 +565,7 @@ export function StaffBulkAttendance() {
                                         {ar ? 'غائب' : 'Absent'}
                                     </button>
                                 </div>
-                                <button type="button" className={button} onClick={() => paintDays(selectableDays.filter((item) => !item.friday))}>
+                                <button type="button" className={button} onClick={paintWithoutFridays}>
                                     {ar ? 'كل أيام الشهر (بدون الجمعة)' : 'All days (no Fridays)'}
                                 </button>
                                 <button type="button" className={button} onClick={() => paintDays(selectableDays)}>
@@ -611,8 +685,16 @@ export function StaffBulkAttendance() {
                                     <span className="mt-0.5 block text-[9px] font-normal">{ar ? 'عدد الساعات × أجر الساعة الإضافية' : 'Hours × overtime hourly rate'}</span>
                                 </th>
                                 <th className="px-4 py-3 text-start">
-                                    {ar ? 'خصم الغياب' : 'Absence deduction'}
-                                    <span className="mt-0.5 block text-[9px] font-normal">{ar ? 'للشهري عند الغياب فقط' : 'Monthly staff, when absent'}</span>
+                                    {ar ? 'قطع إضافية' : 'Extra pieces'}
+                                    <span className="mt-0.5 block text-[9px] font-normal">{ar ? 'العدد × سعر القطعة لهذا اليوم' : 'Pieces × price, this day only'}</span>
+                                </th>
+                                <th className="px-4 py-3 text-start">
+                                    {ar ? 'خصم الغياب / التأخير' : 'Absence / lateness deduction'}
+                                    <span className="mt-0.5 block text-[9px] font-normal">{ar ? 'للشهري: الغياب أو التأخير' : 'Monthly staff: absence or lateness'}</span>
+                                </th>
+                                <th className="px-4 py-3 text-start">
+                                    {ar ? 'المحسوب لليوم' : 'Worked out for the day'}
+                                    <span className="mt-0.5 block text-[9px] font-normal">{ar ? 'أجر اليوم بعد الإضافات والخصم' : 'Day pay after extras and deductions'}</span>
                                 </th>
                             </tr>
                         </thead>
@@ -641,6 +723,17 @@ export function StaffBulkAttendance() {
                                                     {row.attendance.status === 'present' && row.basis === 'hour' ? ` · ${row.attendance.quantity}` : ''}
                                                 </span>
                                             ) : <span className="text-[var(--ac-text-muted)]">{ar ? 'غير مسجل' : 'Not recorded'}</span>}
+                                            {row.attendance?.id && (
+                                                <button
+                                                    type="button"
+                                                    disabled={saving}
+                                                    onClick={() => void clearRecorded(row)}
+                                                    title={ar ? 'حذف التسجيل (يصبح غير مسجل)' : 'Remove this record (becomes not recorded)'}
+                                                    className="ms-2 rounded-[8px] border border-red-200 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                                >
+                                                    {ar ? 'حذف' : 'Remove'}
+                                                </button>
+                                            )}
                                         </td>
                                         <td className="px-4 py-3">
                                             <Select value={values.status} onChange={(event) => setRow(row.id, { status: event.target.value as Status })} className={field}>
@@ -649,7 +742,9 @@ export function StaffBulkAttendance() {
                                             </Select>
                                         </td>
                                         <td className="px-4 py-3">
-                                            {quantityAutomatic ? (
+                                            {values.status === 'absent' && !multiDay ? (
+                                                <span className="text-[10px] text-[var(--ac-text-muted)]">—</span>
+                                            ) : quantityAutomatic ? (
                                                 <span className="text-[10px] text-[var(--ac-text-muted)]">{ar ? 'تلقائي = 1' : 'Automatic = 1'}</span>
                                             ) : (
                                                 <input type="number" min="0.0001" max="9999" step="0.0001" value={values.quantity} disabled={values.status === 'absent'} onChange={(event) => setRow(row.id, { quantity: event.target.value })} className={field} />
@@ -677,23 +772,36 @@ export function StaffBulkAttendance() {
                                                 <span className="text-[9px] text-[var(--ac-text-muted)]">
                                                     {ar ? 'سجّل اليوم منفرداً' : 'Use single-day mode'}
                                                 </span>
+                                            ) : values.status === 'absent' ? (
+                                                <span className="text-[10px] text-[var(--ac-text-muted)]">—</span>
                                             ) : (
                                                 <div className="flex gap-1">
-                                                    <input aria-label={ar ? 'ساعات إضافية' : 'Overtime hours'} type="number" min="0" max="24" step="0.0001" value={values.overtime_hours === '0' ? '' : values.overtime_hours} placeholder={ar ? 'ساعات' : 'Hours'} title={ar ? 'عدد ساعات العمل الإضافي' : 'Overtime hours worked'} disabled={values.status === 'absent'} onChange={(event) => setRow(row.id, { overtime_hours: event.target.value === '' ? '0' : event.target.value })} className={`${field} w-20`} />
-                                                    <input aria-label={ar ? 'أجر الإضافي' : 'Overtime rate'} type="number" min="0" max="999999" step="0.0001" value={values.overtime_rate === '0' ? '' : values.overtime_rate} placeholder={ar ? 'أجر الساعة' : 'Per hour'} title={ar ? 'أجر الساعة الإضافية' : 'Pay per overtime hour'} disabled={values.status === 'absent'} onChange={(event) => setRow(row.id, { overtime_rate: event.target.value === '' ? '0' : event.target.value })} className={`${field} w-24`} />
+                                                    <input aria-label={ar ? 'ساعات إضافية' : 'Overtime hours'} type="number" min="0" max="24" step="0.0001" value={values.overtime_hours === '0' ? '' : values.overtime_hours} placeholder={ar ? 'ساعات' : 'Hours'} title={ar ? 'عدد ساعات العمل الإضافي' : 'Overtime hours worked'} onChange={(event) => setRow(row.id, { overtime_hours: event.target.value === '' ? '0' : event.target.value })} className={`${field} w-20`} />
+                                                    <input aria-label={ar ? 'أجر الإضافي' : 'Overtime rate'} type="number" min="0" max="999999" step="0.0001" value={values.overtime_rate === '0' ? '' : values.overtime_rate} placeholder={ar ? 'أجر الساعة' : 'Per hour'} title={ar ? 'أجر الساعة الإضافية' : 'Pay per overtime hour'} onChange={(event) => setRow(row.id, { overtime_rate: event.target.value === '' ? '0' : event.target.value })} className={`${field} w-24`} />
                                                 </div>
                                             )}
                                         </td>
                                         <td className="px-4 py-3">
-                                            {row.basis === 'month' && (multiDay || values.status === 'absent') ? (
+                                            {multiDay || values.status === 'absent' ? (
+                                                <span className="text-[10px] text-[var(--ac-text-muted)]">—</span>
+                                            ) : (
+                                                <div className="flex gap-1">
+                                                    <input aria-label={ar ? 'قطع إضافية' : 'Extra pieces'} type="number" min="0" max="999999" step="0.0001" value={values.extra_pieces === '0' ? '' : values.extra_pieces} placeholder={ar ? 'القطع' : 'Pieces'} onChange={(event) => setRow(row.id, { extra_pieces: event.target.value === '' ? '0' : event.target.value })} className={`${field} w-20`} />
+                                                    <input aria-label={ar ? 'سعر القطعة' : 'Piece price'} type="number" min="0" max="999999" step="0.0001" value={values.extra_piece_rate === '0' ? '' : values.extra_piece_rate} placeholder={ar ? 'سعر القطعة' : 'Per piece'} onChange={(event) => setRow(row.id, { extra_piece_rate: event.target.value === '' ? '0' : event.target.value })} className={`${field} w-24`} />
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            {row.basis === 'month' && (multiDay ? absentDaysCount > 0 : true) ? (
                                                 <input
-                                                    aria-label={ar ? 'خصم الغياب' : 'Absence deduction'}
+                                                    aria-label={values.status === 'absent' || multiDay ? (ar ? 'خصم الغياب' : 'Absence deduction') : (ar ? 'خصم التأخير' : 'Lateness deduction')}
+                                                    title={values.status === 'absent' || multiDay ? (ar ? 'خصم الغياب' : 'Absence deduction') : (ar ? 'خصم التأخير (يوم حضور)' : 'Lateness deduction (a day worked)')}
                                                     type="number"
                                                     min="0"
                                                     max="999999"
                                                     step="0.01"
                                                     value={values.deduction_override}
-                                                    placeholder={ar ? 'تلقائي' : 'Auto'}
+                                                    placeholder={values.status === 'present' && !multiDay ? (ar ? 'خصم تأخير' : 'Lateness') : (ar ? 'تلقائي' : 'Auto')}
                                                     onChange={(event) => setRow(row.id, { deduction_override: event.target.value })}
                                                     className={`${field} w-28`}
                                                 />
@@ -701,10 +809,26 @@ export function StaffBulkAttendance() {
                                                 <span className="text-[10px] text-[var(--ac-text-muted)]">—</span>
                                             )}
                                         </td>
+                                        <td className="px-4 py-3">
+                                            {(() => {
+                                                const result = multiDay ? null : dayResult(row, values);
+
+                                                if (!result) {
+                                                    return <span className="text-[10px] text-[var(--ac-text-muted)]">—</span>;
+                                                }
+
+                                                return (
+                                                    <div className={`rounded-lg px-2 py-1.5 ${result.amount < 0 ? 'bg-red-500/10 text-red-700' : 'bg-emerald-500/10 text-emerald-700'}`}>
+                                                        <bdi dir="ltr" className="block text-xs font-bold">{result.amount.toLocaleString('en', { maximumFractionDigits: 2 })} {row.currency}</bdi>
+                                                        {result.note && <span className="block text-[9px] font-normal">{result.note}</span>}
+                                                    </div>
+                                                );
+                                            })()}
+                                        </td>
                                     </tr>
                                 );
                             })}
-                            {!roster?.data.length && <tr><td colSpan={9} className="p-10 text-center text-xs text-[var(--ac-text-muted)]">{ar ? 'لا يوجد موظفون مطابقون.' : 'No matching employees.'}</td></tr>}
+                            {!roster?.data.length && <tr><td colSpan={11} className="p-10 text-center text-xs text-[var(--ac-text-muted)]">{ar ? 'لا يوجد موظفون مطابقون.' : 'No matching employees.'}</td></tr>}
                         </tbody>
                     </table>
                 </div>

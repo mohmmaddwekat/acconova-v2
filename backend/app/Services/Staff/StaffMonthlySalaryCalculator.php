@@ -84,6 +84,8 @@ class StaffMonthlySalaryCalculator
 
             if ($status === 'present') {
                 $presentDays++;
+                // A late arrival can cost something even though the day is worked.
+                $deductionUnits += Decimal::toUnits((string) ($row->deduction_override ?? '0'));
             } else {
                 $missingDays++;
             }

@@ -4,6 +4,7 @@ import {
 } from '@/components/data/SortableHeader';
 import { DataPagination } from '@/components/data/DataPagination';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
+import { StaffArchiveButton } from '@/components/staff/StaffArchiveButton';
 import {
     StaffWorkforcePanel,
 } from '@/components/StaffWorkforcePanel';
@@ -55,6 +56,7 @@ import {
     ArrowRight,
     CalendarDays,
     CircleDollarSign,
+    Archive,
     FileSpreadsheet,
     History,
     MessageSquareText,
@@ -400,6 +402,39 @@ function StaffWorkspace() {
             50,
         );
 
+    /** Archiving straight from the directory list, without opening the employee first. */
+    const [listArchive, setListArchive] = useState<{ id: number; name: string } | null>(null);
+    const [listArchiveReason, setListArchiveReason] = useState('');
+    const [listArchiveBusy, setListArchiveBusy] = useState(false);
+    const [listArchiveError, setListArchiveError] = useState('');
+
+    async function archiveFromList(): Promise<void> {
+        if (! listArchive || listArchiveReason.trim().length < 3) {
+            return;
+        }
+
+        setListArchiveBusy(true);
+        setListArchiveError('');
+
+        try {
+            await apiRequest('/api/staff/' + String(listArchive.id), {
+                method: 'DELETE',
+                body: JSON.stringify({ reason: listArchiveReason.trim() }),
+            });
+            setListArchive(null);
+            setListArchiveReason('');
+            setRevision((current) => current + 1);
+        } catch (failure) {
+            setListArchiveError(
+                failure instanceof ApiError
+                    ? (ar ? 'تعذّرت الأرشفة: قد يكون على الموظف رصيد غير مصفّى. ' : 'Could not archive: an unsettled balance may exist. ') + failure.message
+                    : (ar ? 'تعذّرت الأرشفة.' : 'Could not archive.'),
+            );
+        } finally {
+            setListArchiveBusy(false);
+        }
+    }
+
     const [
         revision,
         setRevision,
@@ -631,9 +666,14 @@ function StaffWorkspace() {
         ) {
             setSelected(staffId);
             setLedgerPage(1);
-            setTab('overview');
-            url.searchParams.delete('staff');
-            changed = true;
+
+            const requestedTab = url.searchParams.get('tab');
+
+            setTab(
+                requestedTab === 'attendance' || requestedTab === 'compensation' || requestedTab === 'ledger'
+                    ? requestedTab
+                    : 'overview',
+            );
         }
 
         if (
@@ -651,6 +691,65 @@ function StaffWorkspace() {
     }, [
         result?.can_manage,
     ]);
+
+    /*
+     * Keep the open employee and tab in the address, so a refresh (or a copied link) comes back to the same
+     * employee instead of dropping to the directory.
+     */
+    // Changing the pay type or rate in the edit form is recorded as a dated change, like the salary window does.
+    const [editBasis, setEditBasis] = useState('');
+    const [editRate, setEditRate] = useState('');
+    const [payEffectiveOn, setPayEffectiveOn] = useState('');
+
+    useEffect(() => {
+        if (edit && edit !== 'new') {
+            setEditBasis(String(edit.basis));
+            setEditRate(String(edit.rate));
+            setPayEffectiveOn(new Date().toISOString().slice(0, 10));
+        }
+    }, [edit]);
+
+    const payChanged = edit !== null
+        && edit !== 'new'
+        && (editBasis !== String(edit.basis) || (editRate !== '' && Number(editRate) !== Number(edit.rate)));
+
+    const urlSynced = useRef(false);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const url = new URL(window.location.href);
+
+        if (! urlSynced.current) {
+            urlSynced.current = true;
+
+            // First run: a staff link in the address is still being opened, do not erase it.
+            if (selected === null && url.searchParams.has('staff')) {
+                return;
+            }
+        }
+
+        if (selected === null) {
+            if (! url.searchParams.has('staff') && ! url.searchParams.has('tab')) {
+                return;
+            }
+
+            url.searchParams.delete('staff');
+            url.searchParams.delete('tab');
+        } else {
+            url.searchParams.set('staff', String(selected));
+
+            if (tab === 'overview') {
+                url.searchParams.delete('tab');
+            } else {
+                url.searchParams.set('tab', tab);
+            }
+        }
+
+        window.history.replaceState(window.history.state, '', url);
+    }, [selected, tab]);
 
     const isEditing =
         edit !==
@@ -976,6 +1075,26 @@ function StaffWorkspace() {
                 ),
             );
 
+        const changedPay = edit !== 'new'
+            && member !== null
+            && (String(values.basis) !== String(member.basis) || Number(values.rate) !== Number(member.rate));
+
+        if (changedPay && member) {
+            const names: Record<string, string> = ar
+                ? { hour: 'بالساعة', day: 'باليوم', month: 'شهري', piece: 'بالقطعة' }
+                : { hour: 'hourly', day: 'daily', month: 'monthly', piece: 'per piece' };
+
+            const oldPay = (names[String(member.basis)] ?? String(member.basis)) + ' ' + String(Number(member.rate));
+            const newPay = (names[String(values.basis)] ?? String(values.basis)) + ' ' + String(Number(values.rate));
+            const sure = window.confirm(ar
+                ? 'تغيير أجر «' + member.name + '» فقط (لا يتأثر أي موظف آخر):\nمن ' + oldPay + '\nإلى ' + newPay + '\nيسري من ' + (payEffectiveOn || '—') + '. متابعة؟'
+                : 'Change the pay of "' + member.name + '" only (no other employee is affected):\nfrom ' + oldPay + '\nto ' + newPay + '\nEffective from ' + (payEffectiveOn || '—') + '. Continue?');
+
+            if (! sure) {
+                return;
+            }
+        }
+
         const success =
             await mutate(
                 edit ===
@@ -984,6 +1103,11 @@ function StaffWorkspace() {
                     : `/api/staff/${member?.id}`,
                 {
                     ...values,
+
+                    // A pay change is saved below, with its date; here the old terms stay.
+                    ...(changedPay && member
+                        ? { basis: member.basis, rate: member.rate }
+                        : {}),
 
                     user_id:
                         values.user_id
@@ -1008,6 +1132,26 @@ function StaffWorkspace() {
                     ? 'POST'
                     : 'PATCH',
             );
+
+        if (
+            success
+            && changedPay
+            && member
+        ) {
+            const dated = await mutate(
+                `/api/staff/${member.id}/salary-changes`,
+                {
+                    basis: String(values.basis),
+                    rate: String(values.rate),
+                    effective_on: payEffectiveOn || null,
+                    notes: ar ? 'من نموذج تعديل الموظف' : 'From the edit-employee form',
+                },
+            );
+
+            if (! dated) {
+                return;
+            }
+        }
 
         if (
             success
@@ -1776,7 +1920,7 @@ function StaffWorkspace() {
 
                         </div>
 
-                        <div className="border-b border-[var(--ac-line)] px-4 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ac-line)] px-4 py-3">
                             <SavedViews
                                 storageKey={`acconova:saved-views:staff:${organizationId}`}
                                 ar={ar}
@@ -1796,6 +1940,7 @@ function StaffWorkspace() {
                                     setPage(1);
                                 }}
                             />
+                            {result?.can_manage && <StaffArchiveButton ar={ar} onChanged={() => setRevision((current) => current + 1)} />}
                         </div>
 
                         <div className="flex items-center justify-between gap-3 border-b border-[var(--ac-line)] px-5 py-3 text-xs text-[var(--ac-text-muted)]">
@@ -2040,6 +2185,21 @@ function StaffWorkspace() {
                                                                     />
                                                                 )}
                                                             </button>
+                                                            {result?.can_manage && (
+                                                                <button
+                                                                    type="button"
+                                                                    title={ar ? 'أرشفة الموظف' : 'Archive employee'}
+                                                                    onClick={() => {
+                                                                        setListArchive({ id: employee.id, name: employee.name });
+                                                                        setListArchiveReason('');
+                                                                        setListArchiveError('');
+                                                                    }}
+                                                                    className="ms-2 inline-flex items-center gap-1.5 rounded-[13px] border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                                                >
+                                                                    <Archive size={13} />
+                                                                    {ar ? 'أرشفة' : 'Archive'}
+                                                                </button>
+                                                            )}
                                                         </td>
                                                     </tr>
                                                 );
@@ -2235,8 +2395,8 @@ function StaffWorkspace() {
                                                     />
 
                                                     {ar
-                                                        ? 'حذف'
-                                                        : 'Delete'}
+                                                        ? 'أرشفة'
+                                                        : 'Archive'}
                                                 </button>
                                             )}
                                         </div>
@@ -3561,6 +3721,7 @@ function StaffWorkspace() {
                                         member?.basis
                                         ?? 'month'
                                     }
+                                    onChange={event => setEditBasis(event.target.value)}
                                     className={
                                         field
                                     }
@@ -3631,11 +3792,39 @@ function StaffWorkspace() {
                                         member?.rate
                                         ?? '0'
                                     }
+                                    onChange={event => setEditRate(event.target.value)}
                                     className={
                                         field
                                     }
                                 />
                             </label>
+
+                            {payChanged && member && (
+                                <div className="rounded-[14px] border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 sm:col-span-2">
+                                    <p className="font-semibold">
+                                        {ar
+                                            ? 'غيّرت طريقة الأجر أو السعر. سيُسجَّل كتغيير بتاريخ، ويظهر في «سجل تغييرات الراتب» حيث يمكنك تصحيحه أو إلغاؤه.'
+                                            : 'You changed the pay type or the rate. It is recorded as a dated change, shown in the salary history where it can be corrected or cancelled.'}
+                                    </p>
+                                    <label className="mt-2 block font-semibold">
+                                        {ar ? 'يسري من تاريخ' : 'Effective from'}
+                                        <input
+                                            type="date"
+                                            required
+                                            min={String(member.started_on).slice(0, 10)}
+                                            max={new Date().toISOString().slice(0, 10)}
+                                            value={payEffectiveOn}
+                                            onChange={event => setPayEffectiveOn(event.target.value)}
+                                            className={field + ' mt-1'}
+                                        />
+                                    </label>
+                                    <p className="mt-1 text-[10px]">
+                                        {ar
+                                            ? 'اليوم = من الآن فصاعداً. تاريخ أقدم = كان الأجر هكذا منذ ذلك التاريخ (تُعاد حسابات الشهور).'
+                                            : 'Today = from now on. An earlier date = the pay was like this since then (the months are recalculated).'}
+                                    </p>
+                                </div>
+                            )}
 
                             <label className="text-xs font-semibold">
                                 {
@@ -3820,6 +4009,46 @@ function StaffWorkspace() {
                 </ModalPortal>
             )}
 
+            {listArchive && (
+                <ModalPortal>
+                    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]">
+                        <div className="w-full max-w-md space-y-3 rounded-[22px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-2xl">
+                            <h2 className="text-lg font-semibold">
+                                {ar ? 'أرشفة ' + listArchive.name + '؟' : 'Archive ' + listArchive.name + '?'}
+                            </h2>
+                            <p className="text-xs leading-5 text-[var(--ac-text-muted)]">
+                                {ar
+                                    ? 'يُنقل إلى الأرشيف (زر «الأرشيف» أعلى القائمة) ويمكنك استعادته أو حذفه نهائياً من هناك. تُمنع الأرشفة إن كان له رصيد مالي غير مصفّى.'
+                                    : 'He moves to the archive (the “Archive” button above the list), where you can restore or delete him for good. Archiving is blocked while an unsettled balance exists.'}
+                            </p>
+                            {listArchiveError && <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{listArchiveError}</p>}
+                            <label className="block text-xs font-semibold">
+                                {ar ? 'سبب الأرشفة' : 'Reason'}
+                                <input
+                                    autoFocus
+                                    className="mt-1 h-10 w-full rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 text-sm"
+                                    value={listArchiveReason}
+                                    onChange={(event) => setListArchiveReason(event.target.value)}
+                                />
+                            </label>
+                            <div className="flex justify-end gap-2">
+                                <button type="button" className="min-h-10 rounded-[12px] border border-[var(--ac-line)] px-4 text-sm font-semibold" onClick={() => setListArchive(null)}>
+                                    {ar ? 'إلغاء' : 'Cancel'}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={listArchiveBusy || listArchiveReason.trim().length < 3}
+                                    className="min-h-10 rounded-[12px] bg-red-700 px-4 text-sm font-semibold text-white disabled:opacity-40"
+                                    onClick={() => void archiveFromList()}
+                                >
+                                    {ar ? 'تأكيد الأرشفة' : 'Archive'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </ModalPortal>
+            )}
+
             {deletingStaff
                 && ledger && (
                 <ModalPortal>
@@ -3835,19 +4064,19 @@ function StaffWorkspace() {
 
                         <h2 className="mt-4 text-lg font-semibold">
                             {ar
-                                ? `حذف ${ledger.member.name}؟`
-                                : `Delete ${ledger.member.name}?`}
+                                ? `أرشفة ${ledger.member.name}؟`
+                                : `Archive ${ledger.member.name}?`}
                         </h2>
 
                         <p className="mt-2 text-xs leading-5 text-[var(--ac-text-muted)]">
                             {ar
-                                ? 'الحذف مخصص للأخطاء. إذا كان للموظف رصيد مالي غير مصفّى سيمنع النظام الحذف لحماية السجل المحاسبي.'
-                                : 'Deletion is for mistakes. AccoNova blocks deletion while an unsettled financial balance exists.'}
+                                ? 'يُنقل الموظف إلى الأرشيف (زر «الأرشيف» أعلى القائمة) ويمكنك استعادته أو حذفه نهائياً من هناك مع كل سجلاته. تُمنع الأرشفة إن كان له رصيد مالي غير مصفّى.'
+                                : 'The employee moves to the archive (the “Archive” button above the list), where you can restore them or delete them for good with all their records. Archiving is blocked while an unsettled financial balance exists.'}
                         </p>
 
                         <label className="mt-4 block text-xs font-semibold">
                             {ar
-                                ? 'سبب الحذف'
+                                ? 'سبب الأرشفة'
                                 : 'Deletion reason'}
 
                             <textarea
@@ -3907,8 +4136,8 @@ function StaffWorkspace() {
                                 className="rounded-[13px] bg-red-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
                             >
                                 {ar
-                                    ? 'تأكيد الحذف'
-                                    : 'Delete employee'}
+                                    ? 'تأكيد الأرشفة'
+                                    : 'Archive employee'}
                             </button>
                         </div>
                     </div>

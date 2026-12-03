@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\StaffEntry;
 use App\Models\StaffMember;
+use App\Services\Staff\StaffMonthlyEntitlementService;
 use App\Support\InventoryQuantity as Decimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -334,6 +335,10 @@ class StaffCorrectionController extends Controller
                     )
                     ->delete();
 
+                StaffEntry::where('staff_member_id', $member->id)
+                    ->where('terms->extra_for_attendance', (int) $row->id)
+                    ->delete();
+
                 DB::table(
                     'staff_attendances',
                 )
@@ -342,6 +347,11 @@ class StaffCorrectionController extends Controller
                         $row->id,
                     )
                     ->delete();
+
+                if ($request->isMethod('DELETE')) {
+                    // The monthly salary was worked out with this day; recalculate it without it.
+                    app(StaffMonthlyEntitlementService::class)->syncMember($member, (int) $request->user()->id);
+                }
 
                 return $request->isMethod(
                     'DELETE',

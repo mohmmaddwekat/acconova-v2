@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Staff;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\StaffMember;
+use App\Services\Staff\StaffAttendanceExtraService;
 use App\Services\Staff\StaffBulkAttendanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -88,6 +89,7 @@ class StaffBulkAttendanceController extends Controller
                     'currency' => (string) $member->currency,
                     'attendance' => $row
                         ? [
+                            'id' => (int) $row->id,
                             'status' => (string) $row->status,
                             'quantity' => (string) $row->quantity,
                             'overtime_hours' => (string) $row->overtime_hours,
@@ -149,6 +151,8 @@ class StaffBulkAttendanceController extends Controller
             'overrides.*.overtime_hours' => ['nullable', 'numeric', 'min:0', 'max:24', 'regex:/^\d+(\.\d{1,4})?$/'],
             'overrides.*.overtime_rate' => ['nullable', 'numeric', 'min:0', 'max:999999', 'regex:/^\d+(\.\d{1,4})?$/'],
             'overrides.*.notes' => ['nullable', 'string', 'max:2000'],
+            'overrides.*.extra_pieces' => ['nullable', 'numeric', 'min:0', 'max:999999'],
+            'overrides.*.extra_piece_rate' => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'overrides.*.deduction_override' => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'overrides.*.day_amount_override' => ['nullable', 'numeric', 'gt:0', 'max:999999999', 'regex:/^\d+(\.\d{1,4})?$/'],
             'search' => ['nullable', 'string', 'max:100'],
@@ -243,11 +247,37 @@ class StaffBulkAttendanceController extends Controller
                 $multiDay
                     ? [...$defaults, 'status' => $absentDates->has($day) ? 'absent' : 'present']
                     : $defaults,
-                $multiDay ? $overridesWithoutStatus : $overrides,
+                // The deduction typed for a multi-day save is for the absent days; a day worked takes none.
+                $multiDay
+                    ? ($absentDates->has($day)
+                        ? $overridesWithoutStatus
+                        : array_map(function (array $row): array {
+                            unset($row['deduction_override']);
+
+                            return $row;
+                        }, $overridesWithoutStatus))
+                    : $overrides,
                 (int) $request->user()->id,
             );
 
             $processed += $result['processed'];
+
+            // Extra pieces of one day: saved with the row that was ticked, so saving it again without them removes them.
+            if (! $multiDay) {
+                foreach ($dayMembers as $dayMember) {
+                    $row = $overrides[$dayMember->id] ?? [];
+
+                    if (array_key_exists('extra_pieces', $row)) {
+                        app(StaffAttendanceExtraService::class)->sync(
+                            $dayMember,
+                            $day,
+                            (string) $row['extra_pieces'],
+                            (string) ($row['extra_piece_rate'] ?? 0),
+                            (int) $request->user()->id,
+                        );
+                    }
+                }
+            }
 
             foreach ($result['skipped'] as $skip) {
                 $skipped[$skip['id']] = $skip;
