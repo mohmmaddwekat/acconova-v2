@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { apiRequest } from '@/lib/http';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
@@ -970,7 +971,7 @@ export default function BankReconciliation() {
             </main>
 
             {manualLine && (
-                <div
+                <ModalPortal><div
                     className="fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-3 backdrop-blur-[2px]"
                     onMouseDown={(
                         event,
@@ -1213,7 +1214,7 @@ export default function BankReconciliation() {
                             )}
                         </div>
                     </section>
-                </div>
+                </div></ModalPortal>
             )}
         </AppShell>
     );

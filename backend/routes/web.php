@@ -13,9 +13,11 @@ use App\Http\Controllers\Billing\BillingOverviewController;
 use App\Http\Controllers\Billing\BillingWebhookController;
 use App\Http\Controllers\Collaboration\RecordCollaborationController;
 use App\Http\Controllers\Documents\DocumentFulfillmentController;
+use App\Http\Controllers\Finance\AccountingPeriodController;
 use App\Http\Controllers\Finance\AutoAllocationController;
 use App\Http\Controllers\Finance\BankReconciliationController;
 use App\Http\Controllers\Finance\CashMovementController;
+use App\Http\Controllers\Finance\DispatchCertificateController;
 use App\Http\Controllers\Finance\FinanceArchiveController;
 use App\Http\Controllers\Finance\FinanceDocumentController;
 use App\Http\Controllers\Finance\FinanceImportController;
@@ -26,6 +28,7 @@ use App\Http\Controllers\Finance\PaymentPlanController;
 use App\Http\Controllers\Finance\PettyExpenseController;
 use App\Http\Controllers\Finance\QuickEntryController;
 use App\Http\Controllers\Finance\TaxComplianceController;
+use App\Http\Controllers\Finance\TaxInvoicePrintController;
 use App\Http\Controllers\Governance\ApprovalWorkflowController;
 use App\Http\Controllers\Governance\AuditCenterController;
 use App\Http\Controllers\Governance\BulkActionHistoryController;
@@ -37,6 +40,7 @@ use App\Http\Controllers\Operations\CommercialOperationsController;
 use App\Http\Controllers\Parties\CustomerIntelligenceController;
 use App\Http\Controllers\Parties\PartyPricingController;
 use App\Http\Controllers\Procurement\PurchaseRequisitionController;
+use App\Http\Controllers\Reports\GeneralLedgerController;
 use App\Http\Controllers\Reports\ReportBuilderController;
 use App\Http\Controllers\Reports\ReportInsightsController;
 use App\Http\Controllers\Reports\ReportOverviewController;
@@ -536,6 +540,16 @@ Route::middleware([
     Route::redirect('/app/finance/quick-entry', '/app/quick-entry')->name('app.finance.quick-entry');
 
     Route::get(
+        '/app/finance/dispatch-certificates',
+        fn () => Inertia::render('Finance/DispatchCertificates'),
+    )->name('app.finance.dispatch-certificates');
+
+    Route::get(
+        '/app/finance/tax-invoice-prints',
+        fn () => Inertia::render('Finance/TaxInvoicePrints'),
+    )->name('app.finance.tax-invoice-prints');
+
+    Route::get(
         '/app/finance/offsets',
         fn () => Inertia::render('Finance/PartyOffsets'),
     )->name('app.finance.offsets');
@@ -614,6 +628,31 @@ Route::middleware([
         '/app/reports/scheduled',
         fn () => Inertia::render('Reports/Scheduled'),
     )->name('app.reports.scheduled');
+
+    Route::get(
+        '/app/reports/trial-balance',
+        fn () => Inertia::render('Reports/TrialBalance'),
+    )->name('app.reports.trial-balance');
+
+    Route::get(
+        '/app/reports/ledger-reconciliation',
+        fn () => Inertia::render('Reports/LedgerReconciliation'),
+    )->name('app.reports.ledger-reconciliation');
+
+    Route::get(
+        '/app/reports/ledger-income-statement',
+        fn () => Inertia::render('Reports/LedgerIncomeStatement'),
+    )->name('app.reports.ledger-income-statement');
+
+    Route::get(
+        '/app/reports/balance-sheet',
+        fn () => Inertia::render('Reports/BalanceSheet'),
+    )->name('app.reports.balance-sheet');
+
+    Route::get(
+        '/app/reports/month-close',
+        fn () => Inertia::render('Reports/MonthClose'),
+    )->name('app.reports.month-close');
 
     Route::get(
         '/app/reports/ar-aging',
@@ -1354,6 +1393,17 @@ Route::prefix(
         )->whereNumber(['report', 'version']);
 
         Route::get('reports/overview', [ReportOverviewController::class, 'overview']);
+        Route::get('reports/ledger/trial-balance', [GeneralLedgerController::class, 'trialBalance']);
+        Route::get('reports/ledger/entries', [GeneralLedgerController::class, 'entries']);
+        Route::get('reports/ledger/reconciliation', [GeneralLedgerController::class, 'reconciliation']);
+        Route::get('reports/ledger/income-statement', [GeneralLedgerController::class, 'incomeStatement']);
+        Route::get('reports/ledger/balance-sheet', [GeneralLedgerController::class, 'balanceSheet']);
+        Route::get('reports/ledger/account-opening', [GeneralLedgerController::class, 'accountOpening']);
+        Route::put('reports/ledger/account-opening', [GeneralLedgerController::class, 'setAccountOpening']);
+        Route::get('accounting-periods', [AccountingPeriodController::class, 'index']);
+        Route::get('accounting-periods/{month}', [AccountingPeriodController::class, 'review']);
+        Route::post('accounting-periods/{month}/close', [AccountingPeriodController::class, 'close']);
+        Route::post('accounting-periods/{month}/reopen', [AccountingPeriodController::class, 'reopen']);
         Route::get('reports/income-statement', [ReportOverviewController::class, 'incomeStatement']);
         Route::get('reports/profitability', [ReportOverviewController::class, 'profitability']);
         Route::get('reports/sales', [ReportOverviewController::class, 'sales']);
@@ -1468,6 +1518,13 @@ Route::prefix(
         Route::get('finance/archive', [FinanceArchiveController::class, 'index']);
         Route::post('finance/archive/delete', [FinanceArchiveController::class, 'destroy'])->middleware('throttle:20,1');
         Route::patch('finance/archive/settings', [FinanceArchiveController::class, 'settings']);
+
+        Route::get('finance/dispatch-certificates', [DispatchCertificateController::class, 'index']);
+        Route::post('finance/dispatch-certificates', [DispatchCertificateController::class, 'store']);
+        Route::patch('finance/dispatch-certificates/{certificate}', [DispatchCertificateController::class, 'update'])->whereNumber('certificate');
+        Route::get('finance/tax-invoice-prints', [TaxInvoicePrintController::class, 'index']);
+        Route::post('finance/tax-invoice-prints', [TaxInvoicePrintController::class, 'store']);
+        Route::patch('finance/tax-invoice-prints/{invoice}', [TaxInvoicePrintController::class, 'update'])->whereNumber('invoice');
 
         Route::get('finance/documents', [FinanceDocumentController::class, 'index']);
         Route::post('finance/documents', [FinanceDocumentController::class, 'store']);

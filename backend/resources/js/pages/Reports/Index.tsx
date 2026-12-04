@@ -120,6 +120,11 @@ export default function ReportsIndex() {
                 { title: text('لمن عليّ؟', 'Whom do I owe?'), question: text('ما عليك للموردين مرتباً بعمره، وما الأولى بالدفع', 'What you owe suppliers by age, and what to pay first'), href: '/app/reports/ap-aging', visible: canPurchases },
                 { title: text('من يدفع في موعده؟', 'Who pays on time?'), question: text('كم يوماً يستغرق كل عميل ليدفع؟', 'How many days does each customer take to pay?'), href: '/app/reports/payment-behavior', visible: canSales },
                 { title: text('التحصيل ووعود الدفع', 'Collections and promises'), question: text('من وعد بالدفع ومن تأخّر؟', 'Who promised to pay, and who is late?'), href: '/app/finance/collections', visible: canSales },
+                { title: text('إقفال الشهر', 'Month-end close'), question: text('راجع الشهر ثم أقفله، وإعادة فتحه تحتاج صلاحية وسبباً', 'Review the month and close it; reopening needs permission and a reason'), href: '/app/reports/month-close', visible: canViewReports },
+                { title: text('قائمة الدخل من الأستاذ', 'Income statement from the ledger'), question: text('الأرباح كما يراها دفتر الأستاذ، ومن كل بند إلى فواتيره ودفعاته', 'Profit as the ledger sees it, and from each line down to its invoices and payments'), href: '/app/reports/ledger-income-statement', visible: canViewReports },
+                { title: text('الميزانية', 'Balance sheet'), question: text('ماذا تملك وماذا عليك، مع الأرصدة الافتتاحية للحسابات', 'What you own and owe, with the opening balances of the accounts'), href: '/app/reports/balance-sheet', visible: canViewReports },
+                { title: text('ميزان المراجعة', 'Trial balance'), question: text('الرصيد الافتتاحي والحركة والختامي لكل حساب، ومنه إلى القيود والمستندات', 'Opening, movement and closing for every account, down to the entries and documents'), href: '/app/reports/trial-balance', visible: canViewReports },
+                { title: text('فحص تطابق الذمم مع الأستاذ', 'Receivables against the ledger'), question: text('هل أرصدة العملاء والموردين تساوي حساباتهم في الأستاذ؟', 'Do customer and supplier balances match their ledger accounts?'), href: '/app/reports/ledger-reconciliation', visible: canViewReports },
             ],
         },
         {

@@ -1,6 +1,7 @@
 import {
     RecordCollaborationPanel,
 } from '@/components/data/RecordCollaborationPanel';
+import { amountInWords } from '@/lib/amountInWords';
 import { apiRequest } from '@/lib/http';
 import { RecordQuickActions } from '@/components/data/RecordQuickActions';
 import { Link } from '@inertiajs/react';
@@ -113,6 +114,18 @@ export function DocumentDetail({
     ] = useState(
         0,
     );
+
+    const [
+        taxPrint,
+        setTaxPrint,
+    ] = useState(
+        false,
+    );
+
+    const printInvoice = (asTaxInvoice: boolean): void => {
+        setTaxPrint(asTaxInvoice);
+        window.setTimeout(() => window.print(), 80);
+    };
 
     const [
         availableCredits,
@@ -748,7 +761,7 @@ export function DocumentDetail({
                                 financeButton
                             }
                             onClick={() =>
-                                window.print()
+                                printInvoice(false)
                             }
                         >
                             <Printer
@@ -762,6 +775,51 @@ export function DocumentDetail({
                                 'Print',
                             )}
                         </button>
+
+                        {sales && (
+                            <Link
+                                href={'/app/finance/dispatch-certificates?invoice=' + String(document.id)}
+                                className={financeButton}
+                            >
+                                <FileText size={15} />
+
+                                {text('شهادة إرسال', 'Dispatch certificate')}
+                            </Link>
+                        )}
+
+                        {sales && (
+                            <Link
+                                href={'/app/finance/tax-invoice-prints?invoice=' + String(document.id)}
+                                className={financeButton}
+                            >
+                                <FileText size={15} />
+
+                                {text('فاتورة ضريبة', 'Tax invoice')}
+                            </Link>
+                        )}
+
+                        {sales && (
+                            <button
+                                type="button"
+                                className={
+                                    financeButton
+                                }
+                                onClick={() =>
+                                    printInvoice(true)
+                                }
+                            >
+                                <FileText
+                                    size={
+                                        15
+                                    }
+                                />
+
+                                {text(
+                                    'طباعة كفاتورة ضريبية',
+                                    'Print as tax invoice',
+                                )}
+                            </button>
+                        )}
 
                         {hasEstimatedPrices
                             && canCorrect
@@ -1740,6 +1798,7 @@ export function DocumentDetail({
                 document={document}
                 lookups={lookups}
                 ar={ar}
+                taxInvoice={taxPrint}
             />
         </>
     );
@@ -1749,10 +1808,12 @@ function InvoicePrintView({
     document,
     lookups,
     ar,
+    taxInvoice,
 }: {
     document: DocumentDetailType;
     lookups: FinanceLookups;
     ar: boolean;
+    taxInvoice: boolean;
 }) {
     const text = (arabic: string, english: string): string =>
         ar ? arabic : english;
@@ -1882,11 +1943,11 @@ function InvoicePrintView({
             <style>
                 {[
                     '@media print {',
-                    '@page { size: ' + paperSize + '; margin: ' + margin + '; }',
+                    '@page { size: ' + paperSize + '; margin: 0; }',
                     'html, body { background: white !important; }',
                     'body * { visibility: hidden !important; }',
                     '.ac-invoice-print, .ac-invoice-print * { visibility: visible !important; }',
-                    '.ac-invoice-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; }',
+                    '.ac-invoice-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; padding: ' + margin + ' !important; box-sizing: border-box !important; box-decoration-break: clone !important; -webkit-box-decoration-break: clone !important; }',
                     '}',
                 ].join(' ')}
             </style>
@@ -1935,7 +1996,7 @@ function InvoicePrintView({
                         </div>
                     )}
 
-                    {invoice.show_tax_number && seller.tax_number && (
+                    {(invoice.show_tax_number || taxInvoice) && seller.tax_number && (
                         <div className="text-[10px] font-semibold text-slate-600">
                             {text('الرقم الضريبي', 'Tax / VAT number')}: {seller.tax_number}
                         </div>
@@ -1947,7 +2008,7 @@ function InvoicePrintView({
                         <h1 className="text-xl font-bold">
                             {document.kind === 'sale_invoice'
                                 ? (
-                                    seller.tax_number
+                                    taxInvoice
                                         ? text('فاتورة ضريبية', 'Tax Invoice')
                                         : text('فاتورة بيع', 'Sales invoice')
                                 )
@@ -2054,6 +2115,10 @@ function InvoicePrintView({
                         <SummaryLine label={text('الإجمالي', 'Total')} value={document.total} currency={document.currency} strong />
                     </div>
                 </div>
+
+                <p className="mt-3 text-[11px] font-semibold leading-6">
+                    {text('المجموع بالحروف', 'Total in words')}: {amountInWords(document.total, document.currency, ar)}
+                </p>
 
                 {invoice.show_notes && document.notes && (
                     <div className="mt-6 rounded-lg border border-slate-200 p-3 text-[10px] leading-5">

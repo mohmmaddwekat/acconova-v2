@@ -4297,10 +4297,10 @@ function PrintStatement({
             <style>
                 {[
                     '@media print {',
-                    '@page { size: A4 landscape; margin: 10mm; }',
+                    '@page { size: A4 landscape; margin: 0; }',
                     'body * { visibility: hidden !important; }',
                     '.party-account-print, .party-account-print * { visibility: visible !important; }',
-                    '.party-account-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; color: #172b4d !important; background: #fff !important; }',
+                    '.party-account-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; padding: 10mm !important; box-sizing: border-box !important; box-decoration-break: clone !important; -webkit-box-decoration-break: clone !important; color: #172b4d !important; background: #fff !important; }',
                     '}',
                 ].join(
                     ' ',

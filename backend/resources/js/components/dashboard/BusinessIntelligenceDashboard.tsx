@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import type { AppPageProps } from '@/types/app';
 import { Link, usePage } from '@inertiajs/react';
@@ -1445,7 +1446,7 @@ export function BusinessIntelligenceDashboard({
             </div>
 
             {builderOpen && (
-                <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+                <ModalPortal><div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
                     <div className="w-full max-w-2xl rounded-[22px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-2xl">
                         <div className="flex items-start justify-between gap-3">
                             <div>
@@ -1639,11 +1640,11 @@ export function BusinessIntelligenceDashboard({
                             </button>
                         </div>
                     </div>
-                </div>
+                </div></ModalPortal>
             )}
 
             {targetOpen && (
-                <div className="fixed inset-0 z-[125] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+                <ModalPortal><div className="fixed inset-0 z-[125] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
                     <form
                         onSubmit={
                             event =>
@@ -1792,7 +1793,7 @@ export function BusinessIntelligenceDashboard({
                             )}
                         </button>
                     </form>
-                </div>
+                </div></ModalPortal>
             )}
         </section>
     );

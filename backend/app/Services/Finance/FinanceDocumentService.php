@@ -27,6 +27,7 @@ class FinanceDocumentService
         private readonly FinanceNumberService $numbers,
         private readonly FinanceAuditService $audit,
         private readonly FinanceInventoryService $inventory,
+        private readonly AccountingPeriodService $periods,
     ) {}
 
     public function createDraft(array $data, int $actorId): FinancialDocument
@@ -212,6 +213,8 @@ class FinanceDocumentService
                     'status' => ['Only draft documents can be issued.'],
                 ]);
             }
+
+            $this->periods->assertOpen($locked->issue_date);
 
             if ($locked->lines->isEmpty()) {
                 throw ValidationException::withMessages([
@@ -543,6 +546,10 @@ class FinanceDocumentService
                 throw ValidationException::withMessages([
                     'status' => ['This document cannot be voided.'],
                 ]);
+            }
+
+            if ($locked->status !== 'draft') {
+                $this->periods->assertOpen($locked->issue_date);
             }
 
             $before = $this->snapshot($locked);

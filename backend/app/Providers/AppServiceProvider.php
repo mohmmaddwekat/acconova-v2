@@ -4,14 +4,17 @@ namespace App\Providers;
 
 use App\Events\StockMovementRecorded;
 use App\Models\BillingAccount;
+use App\Models\PartyOpeningBalance;
 use App\Models\PaymentPlan;
 use App\Models\PaymentRecord;
 use App\Models\ServiceOperation;
 use App\Services\Billing\BillingAddonService;
+use App\Services\Finance\LedgerPostingService;
 use App\Services\Notifications\NotificationCenter;
 use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -75,6 +78,26 @@ class AppServiceProvider extends ServiceProvider
                 rescue(fn () => app(BillingAddonService::class)->reconcileAccount($account));
             });
         });
+
+        /*
+         * The ledger follows the business documents after they are saved. It runs after commit and
+         * never throws, so a ledger problem can not block an invoice or a payment; the reconciliation
+         * report and `app:backfill-ledger` catch anything that was missed.
+         */
+        foreach (LedgerPostingService::sources() as $sourceClass) {
+            $sourceClass::saved(function (Model $source): void {
+                $snapshot = $source->withoutRelations();
+
+                DB::afterCommit(fn () => rescue(function () use ($snapshot): void {
+                    $ledger = app(LedgerPostingService::class);
+                    $ledger->sync($snapshot);
+
+                    if ($snapshot instanceof PartyOpeningBalance) {
+                        $ledger->syncParty((int) $snapshot->party_id);
+                    }
+                }));
+            });
+        }
 
         Gate::before([WorkspacePermissions::class, 'decide']);
         Event::listen(StockMovementRecorded::class, function (StockMovementRecorded $event): void {

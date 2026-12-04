@@ -78,6 +78,7 @@ type WorkspaceSettings = {
     phone: string;
     commercial_registration: string;
     vat_number: string;
+    licensed_operator_number: string;
     website: string;
     country: string;
     city: string;
@@ -1053,6 +1054,11 @@ function SettingsWorkspace() {
                                                 <label className="text-[11px] font-semibold text-[var(--acs-text-soft)]">
                                                     {text('الرقم الضريبي (VAT)', 'VAT number')}
                                                     <input className={input} value={settings.vat_number} onChange={event => updateSetting('vat_number', event.target.value)} />
+                                                </label>
+                                                <label className="text-[11px] font-semibold text-[var(--acs-text-soft)]">
+                                                    {text('رقم المشغل المرخص', 'Licensed operator number')}
+                                                    <input className={input} dir="ltr" value={settings.licensed_operator_number} onChange={event => updateSetting('licensed_operator_number', event.target.value)} />
+                                                    <span className="mt-1 block text-[9px] font-normal text-[var(--acs-text-muted)]">{text('يُطبع تلقائياً على شهادة الإرسال والفاتورة الضريبية.', 'Printed automatically on the dispatch certificate and the tax invoice.')}</span>
                                                 </label>
                                                 <label className="text-[11px] font-semibold text-[var(--acs-text-soft)]">
                                                     {text('الموقع الإلكتروني', 'Website')}

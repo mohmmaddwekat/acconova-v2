@@ -2,13 +2,384 @@
 
 namespace App\Services\Finance;
 
+use App\Models\FinancialDocument;
+use App\Models\Party;
+use App\Services\Parties\PartyBalanceSummary;
+use App\Tenancy\TenantContext;
+use Carbon\Carbon;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Reads the general ledger: the trial balance, the lines behind any figure in it,
+ * and the check that the ledger agrees with the customer and supplier balances.
+ */
 class LedgerReportService
 {
+    public function __construct(
+        private readonly LedgerPostingService $posting,
+        private readonly PartyBalanceSummary $balances,
+    ) {}
+
     /**
-     * Create a new class instance.
+     * Opening balance, movement and closing balance for every account that has activity.
+     *
+     * Balances are signed debit minus credit, so assets read positive and
+     * liabilities, equity and income read negative.
+     *
+     * @return array{
+     *     from: string, to: string, currencies: list<string>, balanced: bool,
+     *     accounts: list<array{code: string, name: string, type: string, opening: float, debit: float, credit: float, closing: float}>,
+     *     totals: array{opening: float, debit: float, credit: float, closing: float}
+     * }
      */
-    public function __construct()
+    public function trialBalance(CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null): array
     {
-        //
+        $rows = $this->lines($currency)
+            ->where('e.entry_date', '<=', $to->toDateString())
+            ->groupBy('l.account_code')
+            ->selectRaw('l.account_code as code')
+            ->selectRaw('SUM(CASE WHEN e.entry_date < ? THEN l.debit - l.credit ELSE 0 END) as opening', [$from->toDateString()])
+            ->selectRaw('SUM(CASE WHEN e.entry_date >= ? THEN l.debit ELSE 0 END) as debit', [$from->toDateString()])
+            ->selectRaw('SUM(CASE WHEN e.entry_date >= ? THEN l.credit ELSE 0 END) as credit', [$from->toDateString()])
+            ->get()
+            ->keyBy('code');
+
+        $accounts = [];
+
+        foreach ($rows as $code => $row) {
+            $account = LedgerAccounts::ALL[$code] ?? ['name' => (string) $code, 'type' => 'other'];
+            $opening = round((float) $row->opening, 4);
+            $debit = round((float) $row->debit, 4);
+            $credit = round((float) $row->credit, 4);
+
+            $accounts[] = [
+                'code' => (string) $code,
+                'name' => $account['name'],
+                'type' => $account['type'],
+                'opening' => $opening,
+                'debit' => $debit,
+                'credit' => $credit,
+                'closing' => round($opening + $debit - $credit, 4),
+            ];
+        }
+
+        usort($accounts, fn (array $a, array $b): int => strcmp($a['code'], $b['code']));
+
+        $totals = [
+            'opening' => round(array_sum(array_column($accounts, 'opening')), 4),
+            'debit' => round(array_sum(array_column($accounts, 'debit')), 4),
+            'credit' => round(array_sum(array_column($accounts, 'credit')), 4),
+            'closing' => round(array_sum(array_column($accounts, 'closing')), 4),
+        ];
+
+        return [
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'currencies' => $this->currencies(),
+            'balanced' => abs($totals['opening']) < 0.0001 && abs($totals['debit'] - $totals['credit']) < 0.0001 && abs($totals['closing']) < 0.0001,
+            'accounts' => $accounts,
+            'totals' => $totals,
+        ];
+    }
+
+    /**
+     * The journal lines that make up one account's movement in a period, with the document each came from.
+     *
+     * @return list<array{entry_id: int, date: string, reference: string, event: string, source_type: string, source_id: int, source_url: string|null, party_id: int|null, party_name: string|null, debit: float, credit: float}>
+     */
+    public function accountLines(string $account, CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null, int $limit = 500, ?string $category = null): array
+    {
+        $rows = $this->lines($currency)
+            ->leftJoin('parties as p', 'p.id', '=', 'l.party_id')
+            ->where('l.account_code', $account)
+            ->when($category !== null, fn ($query) => $category === 'other' ? $query->where(fn ($inner) => $inner->whereNull('l.category')->orWhere('l.category', 'other')) : $query->where('l.category', $category))
+            ->whereBetween('e.entry_date', [$from->toDateString(), $to->toDateString()])
+            ->orderBy('e.entry_date')
+            ->orderBy('e.id')
+            ->limit($limit)
+            ->get(['e.id as entry_id', 'e.entry_date', 'e.reference', 'e.event', 'e.source_type', 'e.source_id', 'l.party_id', 'p.name as party_name', 'l.debit', 'l.credit']);
+
+        $documentKinds = FinancialDocument::query()
+            ->whereIn('id', $rows->where('source_type', LedgerPostingService::TYPE_DOCUMENT)->pluck('source_id')->unique())
+            ->pluck('kind', 'id');
+
+        return $rows->map(fn ($row): array => [
+            'entry_id' => (int) $row->entry_id,
+            'date' => substr((string) $row->entry_date, 0, 10),
+            'reference' => (string) $row->reference,
+            'event' => (string) $row->event,
+            'source_type' => (string) $row->source_type,
+            'source_id' => (int) $row->source_id,
+            'source_url' => $this->sourceUrl((string) $row->source_type, (int) $row->source_id, $row->party_id ? (int) $row->party_id : null, $documentKinds->get($row->source_id)),
+            'party_id' => $row->party_id ? (int) $row->party_id : null,
+            'party_name' => $row->party_name,
+            'debit' => round((float) $row->debit, 4),
+            'credit' => round((float) $row->credit, 4),
+        ])->all();
+    }
+
+    /**
+     * Sales, what the goods cost, and what running the business cost, straight from the ledger. Every line carries the
+     * account (and the category for expenses) so the screen can open the entries behind it.
+     *
+     * @return array{
+     *     from: string, to: string, currencies: list<string>,
+     *     revenue: float, sales_discounts: float, cost_of_goods: float, gross_profit: float,
+     *     other_income: list<array{category: string, amount: float}>, other_income_total: float,
+     *     expenses: list<array{category: string, amount: float}>, expenses_total: float,
+     *     net_profit: float
+     * }
+     */
+    public function incomeStatement(CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null): array
+    {
+        $rows = $this->lines($currency)
+            ->whereBetween('e.entry_date', [$from->toDateString(), $to->toDateString()])
+            ->where(fn ($query) => $query->where('l.account_code', 'like', '4%')->orWhere('l.account_code', 'like', '5%'))
+            ->groupBy('l.account_code', 'l.category')
+            ->selectRaw('l.account_code as account, l.category as category, SUM(l.credit - l.debit) as net')
+            ->get();
+
+        $revenue = $discounts = $cogs = 0.0;
+        $income = $expenses = [];
+
+        foreach ($rows as $row) {
+            $net = (float) $row->net;
+            $category = $row->category ?: 'other';
+
+            match ($row->account) {
+                '4000' => $revenue += $net,
+                '4200' => $discounts += -$net,
+                '5000' => $cogs += -$net,
+                '4100' => $income[$category] = ($income[$category] ?? 0.0) + $net,
+                default => $expenses[$category] = ($expenses[$category] ?? 0.0) + -$net,
+            };
+        }
+
+        $listed = function (array $amounts): array {
+            arsort($amounts);
+
+            return array_values(array_map(fn (string $category, float $amount): array => ['category' => $category, 'amount' => round($amount, 4)], array_keys($amounts), $amounts));
+        };
+
+        $gross = $revenue - $discounts - $cogs;
+        $otherIncome = array_sum($income);
+        $expenseTotal = array_sum($expenses);
+
+        return [
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'currencies' => $this->currencies(),
+            'revenue' => round($revenue, 4),
+            'sales_discounts' => round($discounts, 4),
+            'cost_of_goods' => round($cogs, 4),
+            'gross_profit' => round($gross, 4),
+            'other_income' => $listed($income),
+            'other_income_total' => round($otherIncome, 4),
+            'expenses' => $listed($expenses),
+            'expenses_total' => round($expenseTotal, 4),
+            'net_profit' => round($gross + $otherIncome - $expenseTotal, 4),
+        ];
+    }
+
+    /**
+     * What the business owns and owes on a date. Equity includes the profit earned so far, so it always balances.
+     *
+     * @return array{
+     *     as_of: string, currencies: list<string>, balanced: bool,
+     *     assets: list<array{code: string, name: string, amount: float}>, assets_total: float,
+     *     liabilities: list<array{code: string, name: string, amount: float}>, liabilities_total: float,
+     *     equity: list<array{code: string, name: string, amount: float}>, equity_total: float,
+     *     stock_check: array{ledger: float, counted: float, difference: float}
+     * }
+     */
+    public function balanceSheet(CarbonImmutable $asOf, ?string $currency = null): array
+    {
+        $balances = $this->lines($currency)
+            ->where('e.entry_date', '<=', $asOf->toDateString())
+            ->groupBy('l.account_code')
+            ->selectRaw('l.account_code as code, SUM(l.debit - l.credit) as balance')
+            ->pluck('balance', 'code');
+
+        $group = function (string $type, int $sign) use ($balances): array {
+            $rows = [];
+
+            foreach (LedgerAccounts::ALL as $code => $account) {
+                $amount = round((float) ($balances[$code] ?? 0) * $sign, 4);
+
+                if ($account['type'] === $type && abs($amount) >= 0.0001) {
+                    $rows[] = ['code' => (string) $code, 'name' => $account['name'], 'amount' => $amount];
+                }
+            }
+
+            return $rows;
+        };
+
+        $earnings = 0.0;
+
+        foreach ($balances as $code => $balance) {
+            if (str_starts_with((string) $code, '4') || str_starts_with((string) $code, '5')) {
+                $earnings -= (float) $balance;
+            }
+        }
+
+        $assets = $group('asset', 1);
+        $liabilities = $group('liability', -1);
+        $equity = $group('equity', -1);
+
+        if (abs($earnings) >= 0.0001) {
+            $equity[] = ['code' => 'earnings', 'name' => 'أرباح الفترة حتى هذا التاريخ', 'amount' => round($earnings, 4)];
+        }
+
+        $assetsTotal = round(array_sum(array_column($assets, 'amount')), 4);
+        $liabilitiesTotal = round(array_sum(array_column($liabilities, 'amount')), 4);
+        $equityTotal = round(array_sum(array_column($equity, 'amount')), 4);
+
+        $counted = round((float) DB::table('inventory_balances as b')
+            ->join('products as p', 'p.id', '=', 'b.product_id')
+            ->where('b.organization_id', app(TenantContext::class)->id())
+            ->where('b.on_hand', '>', 0)
+            ->whereNull('p.deleted_at')
+            ->whereIn('p.type', ['product', 'raw_material'])
+            ->where('p.track_inventory', true)
+            ->selectRaw('coalesce(sum(b.on_hand * coalesce(p.cost_price, 0)), 0) as value')
+            ->value('value'), 4);
+
+        $ledgerStock = round((float) ($balances['1200'] ?? 0), 4);
+
+        return [
+            'as_of' => $asOf->toDateString(),
+            'currencies' => $this->currencies(),
+            'balanced' => abs($assetsTotal - $liabilitiesTotal - $equityTotal) < 0.0001,
+            'assets' => $assets,
+            'assets_total' => $assetsTotal,
+            'liabilities' => $liabilities,
+            'liabilities_total' => $liabilitiesTotal,
+            'equity' => $equity,
+            'equity_total' => $equityTotal,
+            'stock_check' => ['ledger' => $ledgerStock, 'counted' => $counted, 'difference' => round($ledgerStock - $counted, 4)],
+        ];
+    }
+
+    /**
+     * Compare the ledger's receivables and payables accounts with the sum of the party balances on the same date.
+     *
+     * @return array{
+     *     as_of: string, currencies: list<string>,
+     *     receivables: array<string, mixed>, payables: array<string, mixed>
+     * }
+     */
+    public function reconciliation(CarbonImmutable $asOf): array
+    {
+        $parties = Party::withTrashed()->get(['id', 'name']);
+        $positions = $this->balances->forParties($parties, true, true, true, Carbon::instance($asOf)->endOfDay());
+
+        return [
+            'as_of' => $asOf->toDateString(),
+            'currencies' => $this->currencies(),
+            'receivables' => $this->reconcileAccount('1100', 'customer_position', 1, $parties, $positions, $asOf),
+            'payables' => $this->reconcileAccount('2000', 'supplier_position', -1, $parties, $positions, $asOf),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Party>  $parties
+     * @param  array<int, array<string, float>>  $positions
+     * @return array{account: string, ledger: float, parties: float, difference: float, matches: bool, differences: list<array<string, mixed>>}
+     */
+    private function reconcileAccount(string $account, string $position, int $sign, Collection $parties, array $positions, CarbonImmutable $asOf): array
+    {
+        $ledger = $this->lines()
+            ->where('l.account_code', $account)
+            ->where('e.entry_date', '<=', $asOf->toDateString())
+            ->groupBy('l.party_id')
+            ->selectRaw('l.party_id, SUM(l.debit - l.credit) as balance')
+            ->pluck('balance', 'party_id')
+            ->map(fn ($balance): float => round((float) $balance * $sign, 4));
+
+        $names = $parties->pluck('name', 'id');
+        $ids = $ledger->keys()->filter()->merge(array_keys($positions))->unique();
+        $differences = [];
+
+        foreach ($ids as $id) {
+            $inLedger = (float) ($ledger[$id] ?? 0);
+            $inParty = round((float) ($positions[$id][$position] ?? 0), 4);
+            $difference = round($inLedger - $inParty, 4);
+
+            if (abs($difference) < 0.005) {
+                continue;
+            }
+
+            $differences[] = [
+                'party_id' => (int) $id,
+                'party_name' => $names[$id] ?? '#'.$id,
+                'ledger' => $inLedger,
+                'party_balance' => $inParty,
+                'difference' => $difference,
+                'causes' => $this->posting->pendingForParty((int) $id),
+            ];
+        }
+
+        $unassigned = round((float) ($ledger[''] ?? $ledger[0] ?? 0), 4);
+
+        if (abs($unassigned) >= 0.005) {
+            $differences[] = [
+                'party_id' => null,
+                'party_name' => null,
+                'ledger' => $unassigned,
+                'party_balance' => 0.0,
+                'difference' => $unassigned,
+                'causes' => [],
+            ];
+        }
+
+        usort($differences, fn (array $a, array $b): int => abs($b['difference']) <=> abs($a['difference']));
+
+        $ledgerTotal = round((float) $ledger->sum(), 4);
+        $partyTotal = round(array_sum(array_column($positions, $position)), 4);
+
+        return [
+            'account' => $account,
+            'ledger' => $ledgerTotal,
+            'parties' => $partyTotal,
+            'difference' => round($ledgerTotal - $partyTotal, 4),
+            'matches' => $differences === [],
+            'differences' => $differences,
+        ];
+    }
+
+    /**
+     * Ledger lines joined to their entries, already limited to this workspace.
+     */
+    private function lines(?string $currency = null): Builder
+    {
+        return DB::table('ledger_lines as l')
+            ->join('ledger_entries as e', 'e.id', '=', 'l.entry_id')
+            ->where('e.organization_id', app(TenantContext::class)->id())
+            ->when($currency, fn ($query) => $query->where('e.currency', $currency));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function currencies(): array
+    {
+        return DB::table('ledger_entries')
+            ->where('organization_id', app(TenantContext::class)->id())
+            ->distinct()
+            ->orderBy('currency')
+            ->pluck('currency')
+            ->all();
+    }
+
+    private function sourceUrl(string $type, int $id, ?int $partyId, ?string $documentKind): ?string
+    {
+        if ($type === LedgerPostingService::TYPE_DOCUMENT && $documentKind !== null) {
+            return ($documentKind === 'sale_invoice' ? '/app/invoices/sales/' : '/app/invoices/purchases/').$id;
+        }
+
+        return $partyId ? '/app/parties/'.$partyId : null;
     }
 }

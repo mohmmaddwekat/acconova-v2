@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import {
@@ -245,7 +246,7 @@ export function ManualPaymentRequestLauncher() {
             </button>
 
             {open && (
-                <div
+                <ModalPortal><div
                     className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/55 p-3 backdrop-blur-[2px] sm:items-center"
                     onMouseDown={event => {
                         if (event.target === event.currentTarget) setOpen(false);
@@ -449,7 +450,7 @@ export function ManualPaymentRequestLauncher() {
                             )}
                         </div>
                     </div>
-                </div>
+                </div></ModalPortal>
             )}
         </>
     );

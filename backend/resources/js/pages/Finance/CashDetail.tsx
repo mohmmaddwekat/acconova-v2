@@ -734,11 +734,11 @@ function CashVoucherPrintView({
             <style>
                 {[
                     '@media print {',
-                    '@page { size: ' + paperSize + '; margin: ' + margin + '; }',
+                    '@page { size: ' + paperSize + '; margin: 0; }',
                     'html, body { background: white !important; }',
                     'body * { visibility: hidden !important; }',
                     '.ac-voucher-print, .ac-voucher-print * { visibility: visible !important; }',
-                    '.ac-voucher-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; }',
+                    '.ac-voucher-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; padding: ' + margin + ' !important; box-sizing: border-box !important; box-decoration-break: clone !important; -webkit-box-decoration-break: clone !important; }',
                     '}',
                 ].join(' ')}
             </style>

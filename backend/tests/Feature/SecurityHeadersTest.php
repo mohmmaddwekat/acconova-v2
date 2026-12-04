@@ -1,0 +1,25 @@
+<?php
+
+namespace Tests\Feature;
+
+use Tests\TestCase;
+
+class SecurityHeadersTest extends TestCase
+{
+    public function test_pages_carry_a_content_security_policy_that_blocks_foreign_and_inline_scripts(): void
+    {
+        $policy = (string) $this->get('/login')->headers->get('Content-Security-Policy');
+
+        $this->assertStringContainsString("script-src 'self'", $policy);
+        $this->assertStringNotContainsString("'unsafe-inline' 'unsafe-eval'", $policy);
+        $this->assertStringNotContainsString('script-src \'self\' \'unsafe-inline\'', $policy);
+        $this->assertStringContainsString("object-src 'none'", $policy);
+        $this->assertStringContainsString("frame-ancestors 'self'", $policy);
+        $this->assertStringContainsString("base-uri 'self'", $policy);
+    }
+
+    public function test_the_oauth_consent_screen_is_left_out_of_the_strict_policy(): void
+    {
+        $this->assertNull($this->get('/oauth/authorize')->headers->get('Content-Security-Policy'));
+    }
+}

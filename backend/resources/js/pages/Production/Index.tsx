@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { InventoryDataActions } from '@/components/data/InventoryDataActions';
 import { DuplicateRunsDialog } from '@/features/production/components/DuplicateRunsDialog';
 import { QuickProductionEntry } from '@/features/production/components/QuickProductionEntry';
@@ -2586,7 +2587,7 @@ function ProductionEditor({
     }
 
     return (
-        <div className="fixed inset-0 z-[120] flex justify-end bg-[var(--ac-text)]/25 backdrop-blur-[2px]">
+        <ModalPortal><div className="fixed inset-0 z-[120] flex justify-end bg-[var(--ac-text)]/25 backdrop-blur-[2px]">
             <section className="flex h-dvh w-full max-w-[980px] flex-col bg-[var(--ac-bg)] shadow-[-30px_0_80px_rgba(20,35,30,0.16)]">
                 <header className="flex shrink-0 items-center justify-between border-b border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-4 sm:px-6">
                     <div>
@@ -3448,7 +3449,7 @@ function ProductionEditor({
                     </div>
                 </footer>
             </section>
-        </div>
+        </div></ModalPortal>
     );
 }
 
@@ -3927,7 +3928,7 @@ function ProductionDetail({
     }
 
     return (
-        <div className="fixed inset-0 z-[115] flex justify-end bg-[var(--ac-text)]/25 backdrop-blur-[2px]">
+        <ModalPortal><div className="fixed inset-0 z-[115] flex justify-end bg-[var(--ac-text)]/25 backdrop-blur-[2px]">
             <section className="flex h-dvh w-full max-w-[760px] flex-col bg-[var(--ac-bg)] shadow-[-30px_0_80px_rgba(20,35,30,0.16)]">
                 <header className="flex items-center justify-between border-b border-[var(--ac-line)] bg-[var(--ac-surface)] px-5 py-4">
                     <div>
@@ -4219,6 +4220,6 @@ function ProductionDetail({
                     </button>
                 </footer>
             </section>
-        </div>
+        </div></ModalPortal>
     );
 }

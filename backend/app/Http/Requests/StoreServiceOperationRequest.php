@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\ProductType;
 use App\Models\Product;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Http\FormRequest;
@@ -15,7 +14,7 @@ class StoreServiceOperationRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        $product = Product::query()->where('type', ProductType::Service)->findOrFail($this->route('product'));
+        $product = Product::query()->findOrFail($this->route('product'));
 
         return $this->user()?->can('update', $product) ?? false;
     }

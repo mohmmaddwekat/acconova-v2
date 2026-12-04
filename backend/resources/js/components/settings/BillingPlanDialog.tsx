@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { Check, CircleAlert, LoaderCircle, Sparkles, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -157,7 +158,7 @@ export function BillingPlanDialog({
     }
 
     return (
-        <div
+        <ModalPortal><div
             className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-[3px]"
             dir={ar ? 'rtl' : 'ltr'}
             role="dialog"
@@ -346,6 +347,6 @@ export function BillingPlanDialog({
                     </button>
                 </div>
             </section>
-        </div>
+        </div></ModalPortal>
     );
 }

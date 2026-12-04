@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ConversationDetails, type ConversationSettings } from '@/features/team-space/ConversationDetails';
 import { MemberActions, MessagingDialog } from '@/features/team-space/MemberActions';
 import { deviceEnabled, deviceKey, deviceSupported } from '@/lib/deviceNotifications';
@@ -2895,7 +2896,7 @@ function MessagingWorkspace({
             )}
 
             {editingMessage && (
-                <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[3px]">
+                <ModalPortal><div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[3px]">
                     <form
                         onSubmit={(
                             event,
@@ -2972,7 +2973,7 @@ function MessagingWorkspace({
                             </button>
                         </div>
                     </form>
-                </div>
+                </div></ModalPortal>
             )}
         </AppShell>
     );

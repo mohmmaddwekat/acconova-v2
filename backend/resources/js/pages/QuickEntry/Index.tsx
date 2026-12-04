@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { PettyItemPicker, itemKey, type PettyItem } from '@/components/data/PettyItemPicker';
 import { Select } from '@/components/ui/Select';
 import { AppShell } from '@/layouts/AppShell';
@@ -3275,7 +3276,7 @@ export default function QuickEntry() {
                 </div>
 
                 {dupRow && dupRow.exist && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setDupRowId(null)}>
+                    <ModalPortal><div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setDupRowId(null)}>
                         <div
                             role="dialog"
                             aria-modal="true"
@@ -3365,7 +3366,7 @@ export default function QuickEntry() {
                             </div>
                             <p className="mt-3 text-[11px] text-[var(--ac-text-muted)]">{text('Esc يغلق النافذة، وتبقى علامة «يوجد إدخال سابق» على الصف لتراجعه لاحقاً.', 'Esc closes this window; the row keeps an “already entered” mark so you can review it later.')}</p>
                         </div>
-                    </div>
+                    </div></ModalPortal>
                 )}
             </main>
             {pickedIds.length > 0 && (

@@ -17,6 +17,7 @@ final class LedgerAccounts
         '3000' => ['name' => 'حقوق الملكية والأرصدة الافتتاحية', 'type' => 'equity'],
         '4000' => ['name' => 'إيرادات المبيعات', 'type' => 'income'],
         '4100' => ['name' => 'إيرادات أخرى', 'type' => 'income'],
+        '4200' => ['name' => 'خصومات المبيعات', 'type' => 'income'],
         '5000' => ['name' => 'تكلفة المبيعات', 'type' => 'expense'],
         '5100' => ['name' => 'المصروفات', 'type' => 'expense'],
     ];

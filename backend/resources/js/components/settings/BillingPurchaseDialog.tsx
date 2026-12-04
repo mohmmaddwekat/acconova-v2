@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import {
     Bot,
@@ -345,7 +346,7 @@ export function BillingPurchaseDialog({
     }
 
     return (
-        <div
+        <ModalPortal><div
             className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-[2px]"
             dir={ar ? 'rtl' : 'ltr'}
             role="dialog"
@@ -657,6 +658,6 @@ export function BillingPurchaseDialog({
                     </button>
                 </div>
             </section>
-        </div>
+        </div></ModalPortal>
     );
 }

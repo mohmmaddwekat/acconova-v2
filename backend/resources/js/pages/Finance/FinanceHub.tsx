@@ -346,6 +346,26 @@ export function FinanceHub({
             visible: lookups.permissions.cash_view,
         },
         {
+            title: text('شهادات الإرسال', 'Dispatch certificates'),
+            description: text(
+                'بون تسليم برقم تسلسلي: اسم الزبون والمنتج والكمية والوحدة بلا أسعار.',
+                'A numbered delivery slip: customer, product, quantity and unit, no prices.',
+            ),
+            href: '/app/finance/dispatch-certificates',
+            icon: ClipboardList,
+            visible: lookups.permissions.sales_view,
+        },
+        {
+            title: text('فاتورة ضريبة', 'Tax invoice'),
+            description: text(
+                'نسخة للطباعة بالعدد والمنتج والوحدة والسعر والمجموع بالحرف، تبقى محفوظة وتُعدَّل وتُطبع بأي وقت.',
+                'A print copy with quantity, product, unit, price and total in words, saved to edit and reprint any time.',
+            ),
+            href: '/app/finance/tax-invoice-prints',
+            icon: ClipboardList,
+            visible: lookups.permissions.sales_view,
+        },
+        {
             title: text('الضرائب والمستحقات', 'Taxes & obligations'),
             description: text(
                 'القواعد الضريبية والمستحقات الحكومية ومتابعة السداد.',

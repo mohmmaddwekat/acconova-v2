@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { AppShell } from '@/layouts/AppShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -4692,7 +4693,7 @@ export default function ReportStudio() {
                 )}
 
                 {drill && (
-                    <div
+                    <ModalPortal><div
                         className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
                         onClick={() =>
                             setDrill(null)
@@ -4882,7 +4883,7 @@ export default function ReportStudio() {
                                 )}
                             </button>
                         </div>
-                    </div>
+                    </div></ModalPortal>
                 )}
             </main>
         </AppShell>

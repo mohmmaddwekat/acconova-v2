@@ -1,3 +1,4 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { setLocale } from '@/lib/locale';
@@ -316,7 +317,7 @@ export default function ManualPayments(props: Props) {
         <>
             <Head title={`${text('الدفعات اليدوية', 'Manual payments')} | AccoNova Admin`} />
             {passwordResolver !== null && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
+                <ModalPortal><div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
                     <form
                         dir={ar ? 'rtl' : 'ltr'}
                         onSubmit={event => {
@@ -346,7 +347,7 @@ export default function ManualPayments(props: Props) {
                             </button>
                         </div>
                     </form>
-                </div>
+                </div></ModalPortal>
             )}
             <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
                 <div className="grid min-h-screen lg:grid-cols-[260px_1fr]">

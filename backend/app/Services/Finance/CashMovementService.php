@@ -19,6 +19,7 @@ class CashMovementService
         private readonly FinanceNumberService $numbers,
         private readonly FinanceAuditService $audit,
         private readonly FinanceDocumentService $documents,
+        private readonly AccountingPeriodService $periods,
     ) {}
 
     public function createDraft(array $data, int $actorId): CashMovement
@@ -128,6 +129,8 @@ class CashMovementService
                     'status' => ['Only draft cash movements can be posted.'],
                 ]);
             }
+
+            $this->periods->assertOpen($locked->movement_date);
 
             $this->validateAllocations($locked);
 
@@ -245,6 +248,8 @@ class CashMovementService
                     'status' => ['Only posted cash movements can be reversed.'],
                 ]);
             }
+
+            $this->periods->assertOpen($locked->movement_date);
 
             $before = $this->snapshot($locked);
 
