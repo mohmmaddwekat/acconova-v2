@@ -204,6 +204,7 @@ class PurchaseReportService
             ->where('d.kind', 'purchase_invoice')
             ->whereIn('d.status', IncomeStatementService::LIVE_STATUSES)
             ->whereNotNull('l.product_id')
-            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()]);
+            ->whereDate('d.issue_date', '>=', $from->toDateString())
+            ->whereDate('d.issue_date', '<=', $to->toDateString());
     }
 }

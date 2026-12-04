@@ -4,6 +4,7 @@ namespace App\Services\Finance;
 
 use App\Models\CashMovement;
 use App\Services\Products\InvoiceProductBackfill;
+use App\Support\SqlDates;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -425,7 +426,7 @@ class ExpenseImporter
         $system = CashMovement::query()
             ->where('direction', 'outgoing')
             ->where('status', 'posted')
-            ->selectRaw("category, date_format(movement_date, '%Y-%m') as month, sum(amount) as total")
+            ->selectRaw('category, '.SqlDates::yearMonth('movement_date').' as month, sum(amount) as total')
             ->groupBy('category', 'month')
             ->get()
             ->mapWithKeys(fn ($row): array => [$row->category.'|'.$row->month => (float) $row->total])

@@ -5,6 +5,7 @@ namespace App\Services\Production;
 use App\Models\FinancialDocumentLine;
 use App\Models\Product;
 use App\Models\ProductionRecipe;
+use App\Support\SqlDates;
 use Illuminate\Support\Facades\DB;
 
 class RecipeCostCalculator
@@ -73,7 +74,7 @@ class RecipeCostCalculator
             ->whereNull('o.reversed_at')
             ->whereIn('r.status', ['posted', 'partially_reversed'])
             ->whereIn('o.product_id', array_keys($optionalByProduct))
-            ->selectRaw("date_format(r.occurred_on, '%Y-%m') as month, o.product_id, sum(o.quantity) as quantity")
+            ->selectRaw(SqlDates::yearMonth('r.occurred_on').' as month, o.product_id, sum(o.quantity) as quantity')
             ->groupBy('month', 'o.product_id')
             ->get();
 
@@ -85,7 +86,7 @@ class RecipeCostCalculator
             ->whereNull('o.reversed_at')
             ->whereIn('r.status', ['posted', 'partially_reversed'])
             ->whereIn('o.product_id', array_keys($optionalByProduct))
-            ->selectRaw("date_format(r.occurred_on, '%Y-%m') as month, o.product_id, m.raw_material_id, sum(m.actual_quantity * raw.cost_price) as cost")
+            ->selectRaw(SqlDates::yearMonth('r.occurred_on').' as month, o.product_id, m.raw_material_id, sum(m.actual_quantity * raw.cost_price) as cost')
             ->groupBy('month', 'o.product_id', 'm.raw_material_id')
             ->get();
 

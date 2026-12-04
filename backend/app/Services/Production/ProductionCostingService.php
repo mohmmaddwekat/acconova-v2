@@ -5,6 +5,7 @@ namespace App\Services\Production;
 use App\Models\FinancialDocumentLine;
 use App\Models\Product;
 use App\Models\ProductionCostPeriod;
+use App\Support\SqlDates;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -155,7 +156,7 @@ class ProductionCostingService
                     ->join('financial_documents as d', 'd.id', '=', 'l.financial_document_id')
                     ->where('l.product_id', $productId)
                     ->where('d.kind', 'sale_invoice')
-                    ->selectRaw("date_format(d.issue_date, '%Y-%m-01') as month")
+                    ->selectRaw(SqlDates::firstOfMonth('d.issue_date').' as month')
                     ->distinct()
                     ->pluck('month');
 
@@ -185,7 +186,7 @@ class ProductionCostingService
             ->where('organization_id', $this->tenant->id())
             ->where('kind', 'work')
             ->whereNull('deleted_at')
-            ->selectRaw("date_format(occurred_on, '%Y-%m') as month, sum(amount) as total")
+            ->selectRaw(SqlDates::yearMonth('occurred_on').' as month, sum(amount) as total')
             ->groupBy('month')
             ->pluck('total', 'month')
             ->map(fn ($total): float => (float) $total)
@@ -200,7 +201,7 @@ class ProductionCostingService
             ->where('direction', 'outgoing')
             ->where('status', 'posted')
             ->whereIn('category', self::EXPENSE_CATEGORIES)
-            ->selectRaw("date_format(movement_date, '%Y-%m') as month, sum(amount) as total")
+            ->selectRaw(SqlDates::yearMonth('movement_date').' as month, sum(amount) as total')
             ->groupBy('month')
             ->pluck('total', 'month')
             ->map(fn ($total): float => (float) $total)
@@ -218,7 +219,7 @@ class ProductionCostingService
             ->whereNull('r.deleted_at')
             ->whereNull('o.reversed_at')
             ->whereIn('r.status', ['posted', 'partially_reversed'])
-            ->selectRaw("date_format(r.occurred_on, '%Y-%m') as month, o.product_id, sum(o.quantity) as quantity")
+            ->selectRaw(SqlDates::yearMonth('r.occurred_on').' as month, o.product_id, sum(o.quantity) as quantity')
             ->groupBy('month', 'o.product_id')
             ->orderBy('month')
             ->get();

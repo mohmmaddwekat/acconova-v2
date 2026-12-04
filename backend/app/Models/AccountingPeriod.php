@@ -24,7 +24,7 @@ class AccountingPeriod extends Model
     protected function casts(): array
     {
         return [
-            'month' => 'date',
+            'month' => 'date:Y-m-d',
             'closed' => 'boolean',
         ];
     }

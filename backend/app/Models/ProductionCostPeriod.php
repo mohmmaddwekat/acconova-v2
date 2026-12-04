@@ -15,7 +15,7 @@ class ProductionCostPeriod extends Model
     protected function casts(): array
     {
         return [
-            'period' => 'date',
+            'period' => 'date:Y-m-d',
             'quantity_produced' => 'decimal:4',
             'material_unit_cost' => 'decimal:4',
             'overhead_unit_cost' => 'decimal:4',

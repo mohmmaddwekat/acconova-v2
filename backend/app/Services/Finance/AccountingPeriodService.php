@@ -56,7 +56,7 @@ class AccountingPeriodService
      */
     public function months(int $count = 18): array
     {
-        $current = CarbonImmutable::today()->startOfMonth();
+        $current = today()->toImmutable()->startOfMonth();
         $periods = AccountingPeriod::query()->with(['events' => fn ($query) => $query->latest('id')->limit(1)->with('user:id,name')])->get()->keyBy(fn (AccountingPeriod $period): string => $period->month->format('Y-m'));
         $months = [];
 
@@ -144,7 +144,7 @@ class AccountingPeriodService
     {
         [$from, $to] = $this->bounds($month);
 
-        if ($to->gte(CarbonImmutable::today())) {
+        if ($to->gte(today()->toImmutable())) {
             throw ValidationException::withMessages(['month' => ['لا يمكن إقفال شهر لم ينتهِ بعد. / A month can only be closed after it has ended.']]);
         }
 
