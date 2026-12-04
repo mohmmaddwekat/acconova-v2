@@ -121,6 +121,22 @@ export default function ManualPayments(props: Props) {
     const [logoutBusy, setLogoutBusy] = useState(false);
     const [busy, setBusy] = useState(false);
     const [reviewingId, setReviewingId] = useState<number | null>(null);
+    const [passwordResolver, setPasswordResolver] = useState<((value: string | null) => void) | null>(null);
+    const [confirmPassword, setConfirmPassword] = useState('');
+
+    /* Money-moving admin actions ask for the admin's own password; the server verifies it again. */
+    function askPassword(): Promise<string | null> {
+        return new Promise(resolve => {
+            setConfirmPassword('');
+            setPasswordResolver(() => resolve);
+        });
+    }
+
+    function closePasswordDialog(value: string | null): void {
+        passwordResolver?.(value);
+        setPasswordResolver(null);
+        setConfirmPassword('');
+    }
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [form, setForm] = useState({
@@ -190,6 +206,9 @@ export default function ManualPayments(props: Props) {
         event.preventDefault();
         if (busy) return;
 
+        const currentPassword = await askPassword();
+        if (! currentPassword) return;
+
         setBusy(true);
         setMessage(null);
         setError(null);
@@ -213,6 +232,7 @@ export default function ManualPayments(props: Props) {
                         reference: form.reference.trim() || null,
                         paid_at: form.paid_at || null,
                         notes: form.notes.trim() || null,
+                        current_password: currentPassword,
                     }),
                 },
             );
@@ -237,6 +257,10 @@ export default function ManualPayments(props: Props) {
 
     async function approve(payment: ManualPayment): Promise<void> {
         if (reviewingId !== null) return;
+
+        const currentPassword = await askPassword();
+        if (! currentPassword) return;
+
         setReviewingId(payment.id);
         setMessage(null);
         setError(null);
@@ -244,7 +268,7 @@ export default function ManualPayments(props: Props) {
         try {
             const response = await apiRequest<{ message: string; payment: ManualPayment }>(
                 `/admin/manual-payments/${payment.id}/approve`,
-                { method: 'POST' },
+                { method: 'POST', body: JSON.stringify({ current_password: currentPassword }) },
             );
             replacePayment(response.payment);
             setMessage(text('تم تأكيد استلام الدفعة وتفعيل الاشتراك.', 'Payment confirmed and subscription activated.'));
@@ -262,6 +286,9 @@ export default function ManualPayments(props: Props) {
         const reason = window.prompt(text('سبب الرفض:', 'Rejection reason:'))?.trim();
         if (! reason) return;
 
+        const currentPassword = await askPassword();
+        if (! currentPassword) return;
+
         setReviewingId(payment.id);
         setMessage(null);
         setError(null);
@@ -271,7 +298,7 @@ export default function ManualPayments(props: Props) {
                 `/admin/manual-payments/${payment.id}/reject`,
                 {
                     method: 'POST',
-                    body: JSON.stringify({ reason }),
+                    body: JSON.stringify({ reason, current_password: currentPassword }),
                 },
             );
             replacePayment(response.payment);
@@ -288,6 +315,39 @@ export default function ManualPayments(props: Props) {
     return (
         <>
             <Head title={`${text('الدفعات اليدوية', 'Manual payments')} | AccoNova Admin`} />
+            {passwordResolver !== null && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
+                    <form
+                        dir={ar ? 'rtl' : 'ltr'}
+                        onSubmit={event => {
+                            event.preventDefault();
+                            closePasswordDialog(confirmPassword || null);
+                        }}
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-900"
+                    >
+                        <h2 className="text-base font-bold">{text('تأكيد كلمة المرور', 'Confirm your password')}</h2>
+                        <p className="mt-1 text-sm text-slate-500">
+                            {text('هذا الإجراء يؤثر على اشتراك وأموال عميل. أدخل كلمة مرورك للمتابعة.', 'This action affects a customer subscription and money. Enter your password to continue.')}
+                        </p>
+                        <input
+                            type="password"
+                            autoFocus
+                            autoComplete="current-password"
+                            value={confirmPassword}
+                            onChange={event => setConfirmPassword(event.target.value)}
+                            className="mt-3 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                        />
+                        <div className="mt-4 flex justify-end gap-2">
+                            <button type="button" onClick={() => closePasswordDialog(null)} className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-bold dark:border-slate-700">
+                                {text('إلغاء', 'Cancel')}
+                            </button>
+                            <button type="submit" className="min-h-10 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-500">
+                                {text('تأكيد', 'Confirm')}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
             <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
                 <div className="grid min-h-screen lg:grid-cols-[260px_1fr]">
                     <aside className="border-e border-slate-800 bg-[#162235] text-white">

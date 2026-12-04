@@ -38,6 +38,8 @@ use App\Http\Controllers\Parties\CustomerIntelligenceController;
 use App\Http\Controllers\Parties\PartyPricingController;
 use App\Http\Controllers\Procurement\PurchaseRequisitionController;
 use App\Http\Controllers\Reports\ReportBuilderController;
+use App\Http\Controllers\Reports\ReportInsightsController;
+use App\Http\Controllers\Reports\ReportOverviewController;
 use App\Http\Controllers\Reports\ReportStudioController;
 use App\Http\Controllers\Reports\ScheduledReportController;
 use App\Http\Controllers\Staff\DepartmentController;
@@ -54,6 +56,7 @@ use App\Http\Controllers\Workspace\WorkspaceMessageMemberController;
 use App\Http\Controllers\Workspace\WorkspaceNotificationController;
 use App\Http\Controllers\Workspace\WorkspaceRoleController;
 use App\Http\Controllers\Workspace\WorkspaceSettingsController;
+use App\Http\Middleware\AuthorizePagePermission;
 use App\Http\Middleware\RequireActiveSubscription;
 use App\Http\Middleware\ResolveOrganization;
 use App\Services\Finance\FinanceAuthorization;
@@ -227,6 +230,7 @@ Route::middleware([
     'auth',
     'verified',
     RequireActiveSubscription::class,
+    AuthorizePagePermission::class,
 ])->group(function (): void {
     Route::get(
         '/app/billing',
@@ -552,6 +556,51 @@ Route::middleware([
     )->name('app.reports');
 
     Route::get(
+        '/app/reports/income-statement',
+        fn () => Inertia::render('Reports/IncomeStatement'),
+    )->name('app.reports.income-statement');
+
+    Route::get(
+        '/app/reports/profitability',
+        fn () => Inertia::render('Reports/Profitability'),
+    )->name('app.reports.profitability');
+
+    Route::get(
+        '/app/reports/sales',
+        fn () => Inertia::render('Reports/Sales'),
+    )->name('app.reports.sales');
+
+    Route::get(
+        '/app/reports/comparison',
+        fn () => Inertia::render('Reports/Comparison'),
+    )->name('app.reports.comparison');
+
+    Route::get(
+        '/app/reports/purchase-prices',
+        fn () => Inertia::render('Reports/PurchasePrices'),
+    )->name('app.reports.purchase-prices');
+
+    Route::get(
+        '/app/reports/suppliers',
+        fn () => Inertia::render('Reports/Suppliers'),
+    )->name('app.reports.suppliers');
+
+    Route::get(
+        '/app/reports/payment-behavior',
+        fn () => Inertia::render('Reports/PaymentBehavior'),
+    )->name('app.reports.payment-behavior');
+
+    Route::get(
+        '/app/reports/cash-forecast',
+        fn () => Inertia::render('Reports/CashForecast'),
+    )->name('app.reports.cash-forecast');
+
+    Route::get(
+        '/app/reports/discounts',
+        fn () => Inertia::render('Reports/Discounts'),
+    )->name('app.reports.discounts');
+
+    Route::get(
         '/app/reports/builder',
         fn () => Inertia::render('Reports/Builder'),
     )->name('app.reports.builder');
@@ -568,12 +617,12 @@ Route::middleware([
 
     Route::get(
         '/app/reports/ar-aging',
-        fn () => Inertia::render('Operations/Workspace', ['feature' => 'ar-aging']),
+        fn () => Inertia::render('Reports/Aging', ['side' => 'customer']),
     )->name('app.reports.ar-aging');
 
     Route::get(
         '/app/reports/ap-aging',
-        fn () => Inertia::render('Operations/Workspace', ['feature' => 'ap-aging']),
+        fn () => Inertia::render('Reports/Aging', ['side' => 'supplier']),
     )->name('app.reports.ap-aging');
 
     Route::get(
@@ -1304,6 +1353,17 @@ Route::prefix(
             [ReportBuilderController::class, 'restoreVersion'],
         )->whereNumber(['report', 'version']);
 
+        Route::get('reports/overview', [ReportOverviewController::class, 'overview']);
+        Route::get('reports/income-statement', [ReportOverviewController::class, 'incomeStatement']);
+        Route::get('reports/profitability', [ReportOverviewController::class, 'profitability']);
+        Route::get('reports/sales', [ReportOverviewController::class, 'sales']);
+        Route::get('reports/aging', [ReportOverviewController::class, 'aging']);
+        Route::get('reports/comparison', [ReportInsightsController::class, 'comparison']);
+        Route::get('reports/purchase-prices', [ReportInsightsController::class, 'purchasePrices']);
+        Route::get('reports/suppliers', [ReportInsightsController::class, 'suppliers']);
+        Route::get('reports/payment-behavior', [ReportInsightsController::class, 'paymentBehavior']);
+        Route::get('reports/cash-forecast', [ReportInsightsController::class, 'cashForecast']);
+        Route::get('reports/discounts', [ReportInsightsController::class, 'discounts']);
         Route::get('report-studio', [ReportStudioController::class, 'index']);
         Route::post('report-studio/run', [ReportStudioController::class, 'run']);
         Route::post('report-studio/drill-down', [ReportStudioController::class, 'drillDown']);

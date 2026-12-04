@@ -1,0 +1,203 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\OrganizationRole;
+use App\Enums\ProductType;
+use App\Models\FinancialDocument;
+use App\Models\FinancialDocumentLine;
+use App\Models\Organization;
+use App\Models\Product;
+use App\Models\ProductionCostPeriod;
+use App\Models\User;
+use App\Tenancy\OrganizationAccess;
+use App\Tenancy\TenantContext;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class ReportOverviewTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_the_income_statement_counts_materials_once_and_keeps_wages_and_bills_apart(): void
+    {
+        $organization = $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+
+        ProductionCostPeriod::create([
+            'product_id' => $product->id, 'period' => '2026-05-01', 'quantity_produced' => '100',
+            'material_unit_cost' => '4', 'overhead_unit_cost' => '2', 'unit_cost' => '6', 'wages_pool' => '0', 'expenses_pool' => '0',
+        ]);
+
+        $this->sale($product, 'S-1', 'issued', '2026-05-10', 1000, 100, 6);
+        $this->sale($product, 'S-2', 'superseded', '2026-05-11', 500, 50, 6);
+
+        DB::table('cash_movements')->insert([
+            ['organization_id' => $organization->id, 'number' => 'CP-1', 'direction' => 'outgoing', 'status' => 'posted', 'category' => 'utilities', 'amount' => '100', 'currency' => 'ILS', 'movement_date' => '2026-05-10', 'method' => 'cash', 'created_at' => now(), 'updated_at' => now()],
+            ['organization_id' => $organization->id, 'number' => 'CP-2', 'direction' => 'outgoing', 'status' => 'posted', 'category' => 'supplier_payment', 'amount' => '999', 'currency' => 'ILS', 'movement_date' => '2026-05-11', 'method' => 'cash', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $partyId = DB::table('parties')->insertGetId([
+            'organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Customer', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        foreach ([['customer', 'we_owe', '50', null], ['customer', 'owed_to_us', '70', null], ['customer', 'we_owe', '30', 'pair-1']] as $index => [$side, $direction, $amount, $group]) {
+            DB::table('party_adjustments')->insert([
+                'organization_id' => $organization->id, 'party_id' => $partyId, 'number' => 'ADJ-'.$index, 'side' => $side, 'direction' => $direction,
+                'amount' => $amount, 'currency' => 'ILS', 'adjustment_date' => '2026-05-12', 'reason' => 'test', 'status' => 'posted',
+                'offset_group' => $group, 'created_by' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $staffId = DB::table('staff_members')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Worker', 'basis' => 'month', 'rate' => 300,
+            'currency' => 'ILS', 'started_on' => '2026-01-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        foreach ([['work', '300'], ['payment', '-300']] as $index => [$kind, $amount]) {
+            DB::table('staff_entries')->insert([
+                'organization_id' => $organization->id, 'staff_member_id' => $staffId, 'created_by' => auth()->id(),
+                'request_id' => 'req-'.$index, 'kind' => $kind, 'occurred_on' => '2026-05-01', 'amount' => $amount, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $totals = $this->getJson('/api/reports/income-statement?from=2026-05-01&to=2026-05-31')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.months')
+            ->json('data.totals');
+
+        // Sales 1000 less the materials of the 100 sold (100 x 4); the 2 of overhead is the wages and bills below.
+        $this->assertEquals(1000, $totals['revenue']);
+        $this->assertEquals(400, $totals['cost_of_goods']);
+        // A 50 discount given to the customer after the sale comes off; a 70 extra charge and a netting pair do not count here.
+        $this->assertEquals(50, $totals['sales_discounts']);
+        $this->assertEquals(550, $totals['gross_profit']);
+        $this->assertEquals(100, $totals['expenses_total']);
+        $this->assertEquals(100, $totals['expenses']['utilities']);
+        $this->assertEquals(300, $totals['wages']);
+        $this->assertEquals(150, $totals['net_profit']);
+    }
+
+    public function test_the_overview_compares_the_period_with_the_one_before_it(): void
+    {
+        $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+
+        $this->sale($product, 'S-1', 'issued', '2026-04-10', 400, 10, 6);
+        $this->sale($product, 'S-2', 'paid', '2026-05-10', 1000, 10, 6);
+
+        $period = $this->getJson('/api/reports/overview?from=2026-05-01&to=2026-05-31')
+            ->assertOk()
+            ->assertJsonPath('data.previous_from', '2026-03-31')
+            ->json('data.period');
+
+        $this->assertEquals(1000, $period['revenue']['value']);
+        $this->assertEquals(400, $period['revenue']['previous']);
+    }
+
+    public function test_profitability_ranks_products_and_customers_and_shows_a_loss(): void
+    {
+        $organization = $this->signIn();
+        $bottle = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+        $cap = Product::create(['type' => ProductType::Product, 'name' => 'Cap', 'unit' => 'piece', 'unit_price' => 4, 'cost_price' => 6, 'tax_rate' => 0]);
+
+        ProductionCostPeriod::create([
+            'product_id' => $bottle->id, 'period' => '2026-05-01', 'quantity_produced' => '100',
+            'material_unit_cost' => '4', 'overhead_unit_cost' => '2', 'unit_cost' => '6', 'wages_pool' => '0', 'expenses_pool' => '0',
+        ]);
+
+        $good = DB::table('parties')->insertGetId(['organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Good Customer', 'created_at' => now(), 'updated_at' => now()]);
+        $poor = DB::table('parties')->insertGetId(['organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Poor Customer', 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->sale($bottle, 'S-1', 'issued', '2026-05-10', 1000, 100, 6, $good);
+        $this->sale($cap, 'S-2', 'issued', '2026-05-11', 40, 10, 6, $poor);
+
+        $products = $this->getJson('/api/reports/profitability?dimension=product&from=2026-05-01&to=2026-05-31')->assertOk()->json('data');
+
+        $this->assertSame('Bottle', $products['rows'][0]['name']);
+        $this->assertEquals(600, $products['rows'][0]['profit']);
+        $this->assertSame('Cap', $products['rows'][1]['name']);
+        $this->assertEquals(-20, $products['rows'][1]['profit']);
+        $this->assertEquals(580, $products['totals']['profit']);
+
+        $customers = $this->getJson('/api/reports/profitability?dimension=customer&from=2026-05-01&to=2026-05-31')->assertOk()->json('data');
+
+        $this->assertSame('Good Customer', $customers['rows'][0]['name']);
+        $this->assertEquals(60.0, $customers['rows'][0]['margin']);
+        $this->assertSame('Poor Customer', $customers['rows'][1]['name']);
+    }
+
+    public function test_the_sales_report_gives_months_customers_products_and_discounts(): void
+    {
+        $organization = $this->signIn();
+        $bottle = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+        $customer = DB::table('parties')->insertGetId(['organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Good Customer', 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->sale($bottle, 'S-1', 'issued', '2026-04-10', 400, 40, 6, $customer);
+        $this->sale($bottle, 'S-2', 'paid', '2026-05-10', 1000, 100, 6, $customer);
+        $this->sale($bottle, 'S-3', 'superseded', '2026-05-12', 999, 99, 6, $customer);
+
+        $data = $this->getJson('/api/reports/sales?from=2026-04-01&to=2026-05-31')->assertOk()->json('data');
+
+        $this->assertEquals(1400, $data['totals']['revenue']);
+        $this->assertSame(2, $data['totals']['invoices']);
+        $this->assertEquals(700, $data['totals']['average_invoice']);
+        $this->assertCount(2, $data['months']);
+        $this->assertSame('Good Customer', $data['customers'][0]['name']);
+        $this->assertSame('Bottle', $data['products'][0]['name']);
+    }
+
+    public function test_the_aging_report_lists_who_owes_us_and_whom_we_owe_by_age(): void
+    {
+        $organization = $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+
+        $customer = DB::table('parties')->insertGetId(['organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Late Customer', 'created_at' => now(), 'updated_at' => now()]);
+        $supplier = DB::table('parties')->insertGetId(['organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Supplier Co', 'created_at' => now(), 'updated_at' => now()]);
+
+        foreach ([$customer => 'customer', $supplier => 'supplier'] as $id => $role) {
+            DB::table('party_roles')->insert(['party_id' => $id, 'role' => $role, 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        $this->sale($product, 'S-1', 'issued', now()->subDays(100)->toDateString(), 500, 50, 6, $customer);
+
+        $customers = $this->getJson('/api/reports/aging?side=customer')->assertOk()->json('data');
+
+        $this->assertCount(1, $customers['rows']);
+        $this->assertSame('Late Customer', $customers['rows'][0]['name']);
+        $this->assertEquals(500, $customers['rows'][0]['total']);
+        $this->assertEquals(500, $customers['rows'][0]['over_60']);
+        $this->assertEquals(500, $customers['totals']['over_60']);
+
+        $this->assertCount(0, $this->getJson('/api/reports/aging?side=supplier')->assertOk()->json('data.rows'));
+    }
+
+    private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
+    {
+        $document = FinancialDocument::create([
+            'party_id' => $partyId, 'kind' => 'sale_invoice', 'number' => $number, 'status' => $status, 'issue_date' => $date,
+            'currency' => 'ILS', 'total' => (string) $revenue, 'paid_total' => '0', 'balance_due' => (string) $revenue, 'credit_total' => '0',
+        ]);
+
+        FinancialDocumentLine::create([
+            'financial_document_id' => $document->id, 'product_id' => $product->id, 'description' => 'Bottle',
+            'quantity' => (string) $quantity, 'unit_price' => (string) ($revenue / $quantity),
+            'line_subtotal' => (string) $revenue, 'line_discount' => '0', 'cost_price_snapshot' => (string) $snapshot,
+        ]);
+    }
+
+    private function signIn(): Organization
+    {
+        $user = User::factory()->create();
+        $organization = Organization::create(['name' => 'Reports workspace']);
+        $organization->users()->attach($user->id, ['role' => 'owner']);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+
+        $this->actingAs($user)->withSession([
+            OrganizationAccess::SESSION_KEY => $organization->id,
+        ]);
+
+        return $organization;
+    }
+}

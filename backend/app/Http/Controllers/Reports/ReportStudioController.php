@@ -230,7 +230,7 @@ class ReportStudioController extends Controller
             ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
             ->where('doc.organization_id', $org)
             ->whereBetween('doc.issue_date', [$from, $to])
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->where('doc.kind', $documentKind);
 
         $dimension = $data['dimension'] ?? null;
@@ -781,10 +781,10 @@ class ReportStudioController extends Controller
         $org = app(TenantContext::class)->id();
         $sales = (float) DB::table('financial_documents')
             ->where('organization_id', $org)->where('kind', 'sale_invoice')
-            ->whereBetween('issue_date', [$from, $to])->where('status', '!=', 'void')->sum('total');
+            ->whereBetween('issue_date', [$from, $to])->whereNotIn('status', ['draft', 'voided', 'superseded'])->sum('total');
         $purchases = (float) DB::table('financial_documents')
             ->where('organization_id', $org)->where('kind', 'purchase_invoice')
-            ->whereBetween('issue_date', [$from, $to])->where('status', '!=', 'void')->sum('total');
+            ->whereBetween('issue_date', [$from, $to])->whereNotIn('status', ['draft', 'voided', 'superseded'])->sum('total');
 
         return [
             'columns' => ['metric', 'value'],
@@ -876,7 +876,7 @@ class ReportStudioController extends Controller
         $actualPurchases = (float) DB::table('financial_documents')
             ->where('organization_id', $org)
             ->where('kind', 'purchase_invoice')
-            ->where('status', '!=', 'void')
+            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
             ->whereBetween('issue_date', [$from, $to])
             ->sum('total');
 
@@ -954,7 +954,7 @@ class ReportStudioController extends Controller
             ->leftJoin('warehouses as warehouse', 'warehouse.id', '=', 'line.warehouse_id')
             ->where('doc.organization_id', $org)
             ->where('doc.kind', $kind)
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->whereBetween('doc.issue_date', [$from, $to]);
 
         $returns = $baseQuery('sale_credit_note')
@@ -1059,7 +1059,7 @@ class ReportStudioController extends Controller
         $newDocuments = (float) DB::table('financial_documents')
             ->where('organization_id', $org)
             ->where('kind', $kind)
-            ->where('status', '!=', 'void')
+            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
             ->whereBetween('issue_date', [$from, $to])
             ->sum('total');
 
@@ -1089,7 +1089,7 @@ class ReportStudioController extends Controller
         $credits = (float) DB::table('financial_documents')
             ->where('organization_id', $org)
             ->where('kind', $creditKind)
-            ->where('status', '!=', 'void')
+            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
             ->whereBetween('issue_date', [$from, $to])
             ->sum('total');
 
@@ -1218,7 +1218,7 @@ class ReportStudioController extends Controller
         $documents = DB::table('financial_documents')
             ->where('organization_id', $organizationId)
             ->where('kind', $kind)
-            ->where('status', '!=', 'void')
+            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
             ->whereDate('issue_date', '<=', $asOf)
             ->get([
                 'id',
@@ -1266,7 +1266,7 @@ class ReportStudioController extends Controller
         $credits = DB::table('financial_documents')
             ->where('organization_id', $organizationId)
             ->where('kind', $creditKind)
-            ->where('status', '!=', 'void')
+            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
             ->whereIn('root_document_id', $documentIds)
             ->whereDate('issue_date', '<=', $asOf)
             ->groupBy('root_document_id')
@@ -1324,7 +1324,7 @@ class ReportStudioController extends Controller
             })
             ->where('doc.organization_id', $org)
             ->where('doc.kind', 'sale_invoice')
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->whereBetween('doc.issue_date', [$from, $to])
             ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as customer")
             ->selectRaw('AVG(CASE WHEN doc.paid_total >= doc.total AND doc.due_date IS NOT NULL THEN GREATEST(DATEDIFF(COALESCE(payment.last_payment_date, doc.updated_at), doc.due_date), 0) ELSE NULL END) as avg_delay_days')
@@ -1363,7 +1363,7 @@ class ReportStudioController extends Controller
             $receivables = (float) DB::table('financial_documents')
                 ->where('organization_id', $org)
                 ->where('kind', 'sale_invoice')
-                ->where('status', '!=', 'void')
+                ->whereNotIn('status', ['draft', 'voided', 'superseded'])
                 ->where('balance_due', '>', 0)
                 ->whereBetween('due_date', [$asOf, $end])
                 ->sum('balance_due');
@@ -1371,7 +1371,7 @@ class ReportStudioController extends Controller
             $payables = (float) DB::table('financial_documents')
                 ->where('organization_id', $org)
                 ->where('kind', 'purchase_invoice')
-                ->where('status', '!=', 'void')
+                ->whereNotIn('status', ['draft', 'voided', 'superseded'])
                 ->where('balance_due', '>', 0)
                 ->whereBetween('due_date', [$asOf, $end])
                 ->sum('balance_due');
@@ -1712,7 +1712,7 @@ class ReportStudioController extends Controller
             ->leftJoin('products as product', 'product.id', '=', 'line.product_id')
             ->where('doc.organization_id', $org)
             ->where('doc.kind', 'sale_invoice')
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->whereBetween('doc.issue_date', [$from, $to])
             ->selectRaw("COALESCE(product.name, line.description, 'Unassigned') as product")
             ->selectRaw('SUM(line.quantity) as sold_quantity')
@@ -1818,7 +1818,7 @@ class ReportStudioController extends Controller
             )
             ->where('document.organization_id', $org)
             ->where('document.kind', 'purchase_invoice')
-            ->where('document.status', '!=', 'void')
+            ->whereNotIn('document.status', ['draft', 'voided', 'superseded'])
             ->whereDate('document.issue_date', '<=', $asOf)
             ->whereIn('line.product_id', $productIds)
             ->orderByDesc('document.issue_date')
@@ -1882,7 +1882,7 @@ class ReportStudioController extends Controller
             ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
             ->where('doc.organization_id', $org)
             ->where('doc.kind', 'purchase_invoice')
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->whereBetween('doc.issue_date', [$from, $to])
             ->orderBy('doc.issue_date')
             ->orderBy('line.id')
@@ -1951,7 +1951,7 @@ class ReportStudioController extends Controller
             ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
             ->where('doc.organization_id', $org)
             ->where('doc.kind', 'purchase_invoice')
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->whereBetween('doc.issue_date', [$from, $to])
             ->selectRaw('doc.party_id as party_id')
             ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as supplier")
@@ -1967,7 +1967,7 @@ class ReportStudioController extends Controller
                 $returns = (float) DB::table('financial_documents')
                     ->where('organization_id', $org)
                     ->where('kind', 'purchase_credit_note')
-                    ->where('status', '!=', 'void')
+                    ->whereNotIn('status', ['draft', 'voided', 'superseded'])
                     ->where('party_id', $row->party_id)
                     ->whereBetween('issue_date', [$from, $to])
                     ->sum('total');
@@ -1975,7 +1975,7 @@ class ReportStudioController extends Controller
                 $returnCount = (int) DB::table('financial_documents')
                     ->where('organization_id', $org)
                     ->where('kind', 'purchase_credit_note')
-                    ->where('status', '!=', 'void')
+                    ->whereNotIn('status', ['draft', 'voided', 'superseded'])
                     ->where('party_id', $row->party_id)
                     ->whereBetween('issue_date', [$from, $to])
                     ->count();
@@ -2042,7 +2042,7 @@ class ReportStudioController extends Controller
             ->leftJoin('products as product', 'product.id', '=', 'line.product_id')
             ->where('doc.organization_id', $org)
             ->where('doc.kind', 'sale_invoice')
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->whereBetween('doc.issue_date', [$from, $to])
             ->selectRaw('doc.created_by as employee_id')
             ->selectRaw("COALESCE(user.name, 'Unassigned') as employee")
@@ -2059,7 +2059,7 @@ class ReportStudioController extends Controller
                 $returns = (float) DB::table('financial_documents')
                     ->where('organization_id', $org)
                     ->where('kind', 'sale_credit_note')
-                    ->where('status', '!=', 'void')
+                    ->whereNotIn('status', ['draft', 'voided', 'superseded'])
                     ->where('created_by', $row->employee_id)
                     ->whereBetween('issue_date', [$from, $to])
                     ->sum('total');
@@ -2137,7 +2137,7 @@ class ReportStudioController extends Controller
             ->leftJoin('users as employee', 'employee.id', '=', 'doc.created_by')
             ->where('doc.organization_id', $org)
             ->where('doc.kind', 'sale_invoice')
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->whereBetween('doc.issue_date', [$from, $to])
             ->selectRaw("COALESCE(employee.name, 'Unassigned') as employee")
             ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as customer")
@@ -2214,7 +2214,7 @@ class ReportStudioController extends Controller
             ->where('doc.organization_id', $org)
             ->whereIn('doc.kind', ['sale_credit_note', 'purchase_credit_note'])
             ->whereBetween('doc.issue_date', [$from, $to])
-            ->where('doc.status', '!=', 'void')
+            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->selectRaw('doc.kind')
             ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as party")
             ->selectRaw('COUNT(*) as count')
@@ -2292,7 +2292,7 @@ class ReportStudioController extends Controller
         $rows = DB::table('financial_documents')
             ->where('organization_id', $org)
             ->whereBetween('issue_date', [$from, $to])
-            ->where('status', '!=', 'void')
+            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
             ->whereIn('kind', [
                 'sale_invoice',
                 'purchase_invoice',
@@ -2408,7 +2408,7 @@ class ReportStudioController extends Controller
                 ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
                 ->where('doc.organization_id', app(TenantContext::class)->id())
                 ->where('doc.kind', 'sale_invoice')
-                ->where('doc.status', '!=', 'void')
+                ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
                 ->where('doc.balance_due', '>', 0)
                 ->whereNotNull('doc.due_date')
                 ->whereDate('doc.due_date', '<', today())
@@ -2686,7 +2686,7 @@ class ReportStudioController extends Controller
     private function salesTotal(Carbon $from, Carbon $to): float
     {
         return (float) DB::table('financial_documents')->where('organization_id', app(TenantContext::class)->id())
-            ->where('kind', 'sale_invoice')->where('status', '!=', 'void')->whereBetween('issue_date', [$from, $to])->sum('total');
+            ->where('kind', 'sale_invoice')->whereNotIn('status', ['draft', 'voided', 'superseded'])->whereBetween('issue_date', [$from, $to])->sum('total');
     }
 
     private function canViewReports(Request $request): bool

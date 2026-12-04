@@ -43,6 +43,9 @@ final class WorkspaceSecurityController extends Controller
         if (Schema::hasTable('security_events')) {
             $events = DB::table('security_events')
                 ->where('organization_id', $this->context->id())
+                ->when(! $canManageMembers, fn ($query) => $query->where(function ($own) use ($user): void {
+                    $own->where('actor_user_id', $user->id)->orWhere('target_user_id', $user->id);
+                }))
                 ->latest('id')
                 ->limit(25)
                 ->get()

@@ -1,27 +1,11 @@
-import { useTableView } from '@/components/data/useTableView';
 import { AppShell } from '@/layouts/AppShell';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
+import { formatAmount } from '@/pages/Reports/periods';
 import type { AppPageProps } from '@/types/app';
-import {
-    Head,
-    Link,
-    usePage,
-} from '@inertiajs/react';
-import {
-    AlertTriangle,
-    ArrowLeftRight,
-    Boxes,
-    CalendarClock,
-    PackageSearch,
-    RefreshCw,
-    TrendingDown,
-} from 'lucide-react';
-import {
-    useEffect,
-    useMemo,
-    useState,
-} from 'react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { ArrowLeftRight, CircleAlert, Hourglass, PackageX, RefreshCw, ShoppingCart } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 
 type InventorySignal = {
     product_id: number;
@@ -29,88 +13,49 @@ type InventorySignal = {
     sku: string | null;
     unit: string | null;
     on_hand: string;
-    reserved: string;
     available: string;
     cost_price: string | null;
     frozen_capital: string;
-    sales_30_days: string;
-    sales_90_days: string;
-    production_consumption_30_days: string;
-    production_consumption_90_days: string;
-    demand_30_days: string;
-    demand_90_days: string;
     daily_demand: string;
     reorder_quantity: string;
     stockout_days: number | null;
     last_outbound_at: string | null;
-    last_movement_at: string | null;
-    first_inbound_at: string | null;
     dead_stock_days: number | null;
-    dead_stock_bucket: string;
     inventory_age_days: number | null;
 };
 
 type IntelligenceResponse = {
-    settings: {
-        lead_days: number;
-        safety_days: number;
-    };
-    summary: {
-        dead_stock_products: number;
-        dead_stock_capital: string;
-        reorder_products: number;
-        stockout_30_days: number;
-    };
+    settings: { lead_days: number; safety_days: number };
+    summary: { dead_stock_products: number; dead_stock_capital: string; reorder_products: number; stockout_30_days: number };
     dead_stock: InventorySignal[];
     reorder_suggestions: InventorySignal[];
     stockout_forecast: InventorySignal[];
     aging: InventorySignal[];
 };
 
-type Tab =
-    | 'reorder'
-    | 'stockout'
-    | 'dead'
-    | 'aging';
+type Tab = 'reorder' | 'stockout' | 'dead' | 'aging';
 
 export default function InventoryIntelligence() {
     const ar = useLocale() === 'ar';
-    const { workspace } =
-        usePage<AppPageProps>().props;
-    const currency =
-        workspace.activeOrganization?.currency
-        ?? '';
+    const text = (arabic: string, english: string): string => (ar ? arabic : english);
+    const currency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
 
-    const [data, setData] =
-        useState<IntelligenceResponse | null>(
-            null,
-        );
-    const [loading, setLoading] =
-        useState(true);
-    const [error, setError] =
-        useState('');
-    const [tab, setTab] =
-        useState<Tab>('reorder');
+    const [data, setData] = useState<IntelligenceResponse | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [tab, setTab] = useState<Tab>('reorder');
+    const [search, setSearch] = useState('');
 
     async function load(): Promise<void> {
         setLoading(true);
         setError('');
 
         try {
-            const response =
-                await apiRequest<{
-                    data: IntelligenceResponse;
-                }>(
-                    '/api/inventory/intelligence',
-                );
+            const response = await apiRequest<{ data: IntelligenceResponse }>('/api/inventory/intelligence');
 
             setData(response.data);
         } catch {
-            setError(
-                ar
-                    ? 'تعذر تحميل ذكاء المخزون.'
-                    : 'Inventory intelligence could not be loaded.',
-            );
+            setError(text('تعذّر تحميل حالة المخزون.', 'The stock status could not be loaded.'));
         } finally {
             setLoading(false);
         }
@@ -118,400 +63,194 @@ export default function InventoryIntelligence() {
 
     useEffect(() => {
         void load();
-    }, [ar]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
-    const rows = useMemo(
-        () =>
-            tab === 'reorder'
-                ? data?.reorder_suggestions ?? []
-                : tab === 'stockout'
-                    ? data?.stockout_forecast ?? []
-                    : tab === 'dead'
-                        ? data?.dead_stock ?? []
-                        : data?.aging ?? [],
-        [data, tab],
-    );
-    const view = useTableView(rows, {
-        name: (row) => `${row.name} ${row.sku ?? ''}`,
-        available: (row) => Number(row.available),
-        demand_30_days: (row) => Number(row.demand_30_days),
-        daily_demand: (row) => Number(row.daily_demand),
-        reorder_quantity: (row) => Number(row.reorder_quantity),
-        stockout_days: (row) => row.stockout_days,
-        dead_stock_days: (row) => row.dead_stock_days,
-        frozen_capital: (row) => Number(row.frozen_capital),
-    });
+    const rows = useMemo(() => {
+        const source = tab === 'reorder' ? data?.reorder_suggestions : tab === 'stockout' ? data?.stockout_forecast : tab === 'dead' ? data?.dead_stock : data?.aging;
+        const needle = search.trim().toLowerCase();
 
-    const text = (
-        arabic: string,
-        english: string,
-    ): string =>
-        ar ? arabic : english;
+        return (source ?? []).filter((row) => needle === '' || (row.name + ' ' + (row.sku ?? '')).toLowerCase().includes(needle));
+    }, [data, tab, search]);
 
-    const money = (value: string): string =>
-        Number(value).toLocaleString(
-            undefined,
-            {
-                maximumFractionDigits: 2,
-            },
-        )
-        + (
-            currency
-                ? ' ' + currency
-                : ''
-        );
+    const qty = (value: string | number, unit: string | null): string => formatAmount(Number(value)) + (unit ? ' ' + unit : '');
+    const value = (row: InventorySignal): string => formatAmount(Number(row.frozen_capital)) + (currency ? ' ' + currency : '');
+    const days = (count: number | null): string => (count === null ? '—' : formatAmount(Math.round(count)) + ' ' + text('يوم', 'days'));
+
+    const urgency = (stockoutDays: number | null): { label: string; tone: string } => {
+        if (stockoutDays === null) {
+            return { label: text('لا استهلاك', 'No usage'), tone: 'bg-slate-100 text-slate-600' };
+        }
+
+        if (stockoutDays <= 7) {
+            return { label: text('ينفد خلال ', 'Runs out in ') + days(stockoutDays), tone: 'bg-red-100 text-red-700' };
+        }
+
+        if (stockoutDays <= 14) {
+            return { label: text('ينفد خلال ', 'Runs out in ') + days(stockoutDays), tone: 'bg-amber-100 text-amber-700' };
+        }
+
+        return { label: text('يكفي ', 'Lasts ') + days(stockoutDays), tone: 'bg-emerald-100 text-emerald-700' };
+    };
+
+    const tabs: Array<{ key: Tab; title: string; count: number | null; hint: string; icon: typeof CircleAlert; tone: string }> = [
+        {
+            key: 'reorder',
+            title: text('اطلب هذه', 'Order these'),
+            count: data?.summary.reorder_products ?? null,
+            hint: text('كميتها لا تكفي حتى يصل التوريد (' + String(data?.settings.lead_days ?? 14) + ' يوماً توريد + ' + String(data?.settings.safety_days ?? 7) + ' أيام أمان)', 'Not enough until a delivery arrives (' + String(data?.settings.lead_days ?? 14) + ' days delivery + ' + String(data?.settings.safety_days ?? 7) + ' days safety)'),
+            icon: ShoppingCart,
+            tone: 'text-blue-700 bg-blue-50',
+        },
+        {
+            key: 'stockout',
+            title: text('ستنفد قريباً', 'Running out soon'),
+            count: data?.summary.stockout_30_days ?? null,
+            hint: text('تنفد خلال 30 يوماً بحسب استهلاكها الأخير', 'Run out within 30 days at the recent rate of use'),
+            icon: CircleAlert,
+            tone: 'text-red-700 bg-red-50',
+        },
+        {
+            key: 'dead',
+            title: text('راكدة', 'Not moving'),
+            count: data?.summary.dead_stock_products ?? null,
+            hint: text('لم تتحرك 30 يوماً أو أكثر، ومالها المجمّد ' + formatAmount(Number(data?.summary.dead_stock_capital ?? 0)) + ' ' + currency, 'No movement for 30+ days; money tied up ' + formatAmount(Number(data?.summary.dead_stock_capital ?? 0)) + ' ' + currency),
+            icon: PackageX,
+            tone: 'text-amber-700 bg-amber-50',
+        },
+        {
+            key: 'aging',
+            title: text('أقدم مخزون', 'Oldest stock'),
+            count: null,
+            hint: text('كم مضى على دخول المخزون الذي عندك', 'How long the stock you hold has been there'),
+            icon: Hourglass,
+            tone: 'text-slate-700 bg-slate-100',
+        },
+    ];
+
+    const active = tabs.find((item) => item.key === tab) ?? tabs[0];
 
     return (
         <AppShell>
-            <Head
-                title={
-                    text(
-                        'ذكاء المخزون — AccoNova',
-                        'Inventory Intelligence — AccoNova',
-                    )
-                }
-            />
+            <Head title={text('حالة المخزون', 'Stock status')} />
 
-            <main className="mx-auto w-full max-w-[1680px] px-3 py-5 sm:px-5 sm:py-8 lg:px-8 lg:py-10">
-                <div className="flex flex-wrap items-start justify-between gap-4">
+            <main dir={ar ? 'rtl' : 'ltr'} className="mx-auto w-full max-w-[1500px] px-3 py-5 sm:px-5 lg:px-8">
+                <header className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-                        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--ac-accent)]">
-                            {text(
-                                'Inventory Intelligence',
-                                'Inventory Intelligence',
-                            )}
-                        </p>
-                        <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em] text-[var(--ac-text)]">
-                            {text(
-                                'قرارات مخزون قبل ما تصير المشكلة',
-                                'See inventory problems before they happen',
-                            )}
-                        </h1>
-                        <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--ac-text-soft)]">
-                            {text(
-                                'كشف المخزون الراكد، اقتراحات إعادة الطلب، توقع النفاد وعمر المخزون بالاعتماد على حركة البيع الفعلية.',
-                                'Dead stock, reorder suggestions, stockout forecasting and inventory aging based on real sales movement.',
-                            )}
+                        <h1 className="text-2xl font-bold text-[var(--ac-text)]">{text('حالة المخزون', 'Stock status')}</h1>
+                        <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--ac-text-muted)]">
+                            {text('ماذا أطلب؟ وماذا سينفد؟ وماذا لا يتحرك؟ بحسب مبيعاتك واستهلاك إنتاجك الفعلي.', 'What should I order, what will run out, and what is not moving? Based on your real sales and production use.')}
                         </p>
                     </div>
-
-                    <div className="flex flex-wrap gap-2">
-                        <Link
-                            href="/app/inventory/transfers"
-                            className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--ac-line)] px-3 text-xs font-semibold text-[var(--ac-text-soft)] hover:border-[var(--ac-accent)] hover:text-[var(--ac-accent)]"
-                        >
-                            <ArrowLeftRight size={14} />
-                            {text(
-                                'طلبات النقل',
-                                'Transfer requests',
-                            )}
+                    <div className="flex gap-2">
+                        <Link href="/app/inventory/transfers" className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 text-xs font-semibold">
+                            <ArrowLeftRight size={14} />{text('طلبات النقل', 'Transfers')}
                         </Link>
-
-                        <button
-                            type="button"
-                            onClick={() => void load()}
-                            className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--ac-line)] px-3 text-xs font-semibold text-[var(--ac-text-soft)] hover:border-[var(--ac-accent)] hover:text-[var(--ac-accent)]"
-                        >
-                            <RefreshCw
-                                size={14}
-                                className={
-                                    loading
-                                        ? 'animate-spin'
-                                        : ''
-                                }
-                            />
-                            {text(
-                                'تحديث',
-                                'Refresh',
-                            )}
+                        <button type="button" onClick={() => void load()} className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 text-xs font-semibold">
+                            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />{text('تحديث', 'Refresh')}
                         </button>
                     </div>
-                </div>
+                </header>
 
-                {error && (
-                    <div className="mt-5 rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                        {error}
+                {error && <div role="alert" className="mt-4 rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+
+                <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {tabs.map((item) => {
+                        const Icon = item.icon;
+
+                        return (
+                            <button
+                                key={item.key}
+                                type="button"
+                                onClick={() => setTab(item.key)}
+                                className={'rounded-[18px] border p-4 text-start shadow-[var(--ac-shadow-soft)] transition ' + (tab === item.key ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] hover:border-[var(--ac-line-strong)]')}
+                            >
+                                <div className="flex items-center justify-between">
+                                    <span className="text-sm font-bold text-[var(--ac-text)]">{item.title}</span>
+                                    <span className={'flex size-8 items-center justify-center rounded-[10px] ' + item.tone}><Icon size={16} /></span>
+                                </div>
+                                {item.count !== null && <div className="mt-2 text-3xl font-bold tabular-nums" dir="ltr">{loading && ! data ? '…' : item.count}</div>}
+                                <p className="mt-1 text-[11px] leading-5 text-[var(--ac-text-muted)]">{item.hint}</p>
+                            </button>
+                        );
+                    })}
+                </section>
+
+                <section className="mt-5 overflow-hidden rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] shadow-[var(--ac-shadow-soft)]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ac-line)] p-4">
+                        <h2 className="text-base font-bold text-[var(--ac-text)]">{active.title}</h2>
+                        <input
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            placeholder={text('ابحث باسم المنتج', 'Search by product name')}
+                            className="h-10 min-w-[220px] rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 text-sm"
+                        />
                     </div>
-                )}
 
-                {data && (
-                    <>
-                        <section className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                            {[
-                                {
-                                    label: text(
-                                        'يحتاج إعادة طلب',
-                                        'Need reorder',
-                                    ),
-                                    value:
-                                        data.summary
-                                            .reorder_products,
-                                    icon: PackageSearch,
-                                    hint: text(
-                                        `مهلة ${data.settings.lead_days} يوم + أمان ${data.settings.safety_days} يوم`,
-                                        `${data.settings.lead_days}d lead + ${data.settings.safety_days}d safety`,
-                                    ),
-                                },
-                                {
-                                    label: text(
-                                        'خطر نفاد خلال 30 يوم',
-                                        'Stockout within 30 days',
-                                    ),
-                                    value:
-                                        data.summary
-                                            .stockout_30_days,
-                                    icon: TrendingDown,
-                                    hint: text(
-                                        'مرتبة حسب أقرب نفاد',
-                                        'Sorted by nearest stockout',
-                                    ),
-                                },
-                                {
-                                    label: text(
-                                        'مخزون راكد 30+ يوم',
-                                        'Dead stock 30+ days',
-                                    ),
-                                    value:
-                                        data.summary
-                                            .dead_stock_products,
-                                    icon: AlertTriangle,
-                                    hint: money(
-                                        data.summary
-                                            .dead_stock_capital,
-                                    ),
-                                },
-                                {
-                                    label: text(
-                                        'تحليل عمر المخزون',
-                                        'Inventory aging',
-                                    ),
-                                    value:
-                                        data.aging.length,
-                                    icon: CalendarClock,
-                                    hint: text(
-                                        'أقدم رصيد متوفر أولاً',
-                                        'Oldest available stock first',
-                                    ),
-                                },
-                            ].map((card) => {
-                                const Icon =
-                                    card.icon;
-
-                                return (
-                                    <article
-                                        key={card.label}
-                                        className="rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]"
-                                    >
-                                        <div className="flex items-center justify-between">
-                                            <div className="flex size-9 items-center justify-center rounded-[12px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
-                                                <Icon size={15} />
-                                            </div>
-                                            <span className="text-2xl font-bold text-[var(--ac-text)]">
-                                                {card.value}
-                                            </span>
-                                        </div>
-                                        <p className="mt-4 text-xs font-semibold text-[var(--ac-text)]">
-                                            {card.label}
-                                        </p>
-                                        <p className="mt-1 text-[10px] text-[var(--ac-text-muted)]">
-                                            {card.hint}
-                                        </p>
-                                    </article>
-                                );
-                            })}
-                        </section>
-
-                        <section className="mt-5 overflow-hidden rounded-[22px] border border-[var(--ac-line)] bg-[var(--ac-surface)] shadow-[var(--ac-shadow-soft)]">
-                            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ac-line)] p-3 sm:p-4">
-                                {([
-                                    [
-                                        'reorder',
-                                        text(
-                                            'إعادة الطلب',
-                                            'Reorder',
-                                        ),
-                                        PackageSearch,
-                                    ],
-                                    [
-                                        'stockout',
-                                        text(
-                                            'توقع النفاد',
-                                            'Stockout',
-                                        ),
-                                        TrendingDown,
-                                    ],
-                                    [
-                                        'dead',
-                                        text(
-                                            'المخزون الراكد',
-                                            'Dead stock',
-                                        ),
-                                        AlertTriangle,
-                                    ],
-                                    [
-                                        'aging',
-                                        text(
-                                            'عمر المخزون',
-                                            'Aging',
-                                        ),
-                                        CalendarClock,
-                                    ],
-                                ] as const).map(
-                                    (
-                                        [
-                                            key,
-                                            label,
-                                            Icon,
-                                        ],
-                                    ) => (
-                                        <button
-                                            key={key}
-                                            type="button"
-                                            onClick={() =>
-                                                setTab(
-                                                    key,
-                                                )
-                                            }
-                                            className={[
-                                                'inline-flex h-9 items-center gap-2 rounded-[11px] border px-3 text-[10px] font-semibold transition',
-                                                tab === key
-                                                    ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
-                                                    : 'border-[var(--ac-line)] text-[var(--ac-text-muted)] hover:text-[var(--ac-text)]',
-                                            ].join(
-                                                ' ',
-                                            )}
-                                        >
-                                            <Icon
-                                                size={12}
-                                            />
-                                            {label}
-                                        </button>
-                                    ),
+                    <div className="overflow-x-auto">
+                        <table className="w-full min-w-[640px] text-xs">
+                            <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]">
+                                <tr>
+                                    <th className="px-4 py-3 text-start font-semibold">{text('المنتج', 'Product')}</th>
+                                    <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('المتوفر', 'In stock')}</th>
+                                    {tab === 'reorder' && <>
+                                        <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('استهلاك يومي', 'Daily use')}</th>
+                                        <th className="px-3 py-3 text-start font-semibold">{text('يكفي', 'Lasts')}</th>
+                                        <th dir="ltr" className="px-4 py-3 text-end font-bold text-[var(--ac-text)]">{text('الكمية المقترحة للطلب', 'Suggested order')}</th>
+                                    </>}
+                                    {tab === 'stockout' && <>
+                                        <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('استهلاك يومي', 'Daily use')}</th>
+                                        <th className="px-4 py-3 text-start font-semibold">{text('متى ينفد', 'Runs out')}</th>
+                                    </>}
+                                    {tab === 'dead' && <>
+                                        <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('قيمته', 'Worth')}</th>
+                                        <th className="px-4 py-3 text-start font-semibold">{text('لم يتحرك منذ', 'Not moved for')}</th>
+                                    </>}
+                                    {tab === 'aging' && <>
+                                        <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('قيمته', 'Worth')}</th>
+                                        <th className="px-4 py-3 text-start font-semibold">{text('مخزّن منذ', 'In stock for')}</th>
+                                    </>}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.map((row) => (
+                                    <tr key={row.product_id} className="border-t border-[var(--ac-line)]">
+                                        <td className="px-4 py-2.5 text-start">
+                                            <span className="font-semibold text-[var(--ac-text)]">{row.name}</span>
+                                            {row.sku && <span className="ms-2 text-[10px] text-[var(--ac-text-muted)]">{row.sku}</span>}
+                                        </td>
+                                        <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{qty(row.available, row.unit)}</td>
+                                        {tab === 'reorder' && <>
+                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(Number(row.daily_demand))}</td>
+                                            <td className="px-3 py-2.5"><span className={'rounded-full px-2.5 py-1 text-[11px] font-semibold ' + urgency(row.stockout_days).tone}>{urgency(row.stockout_days).label}</span></td>
+                                            <td dir="ltr" className="px-4 py-2.5 text-end font-bold tabular-nums text-[var(--ac-accent)]">{qty(row.reorder_quantity, row.unit)}</td>
+                                        </>}
+                                        {tab === 'stockout' && <>
+                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(Number(row.daily_demand))}</td>
+                                            <td className="px-4 py-2.5"><span className={'rounded-full px-2.5 py-1 text-[11px] font-semibold ' + urgency(row.stockout_days).tone}>{urgency(row.stockout_days).label}</span></td>
+                                        </>}
+                                        {tab === 'dead' && <>
+                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{value(row)}</td>
+                                            <td className="px-4 py-2.5"><span className={'rounded-full px-2.5 py-1 text-[11px] font-semibold ' + ((row.dead_stock_days ?? 0) >= 90 ? 'bg-red-100 text-red-700' : (row.dead_stock_days ?? 0) >= 60 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600')}>{days(row.dead_stock_days)}</span></td>
+                                        </>}
+                                        {tab === 'aging' && <>
+                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{value(row)}</td>
+                                            <td className="px-4 py-2.5"><span className={'rounded-full px-2.5 py-1 text-[11px] font-semibold ' + ((row.inventory_age_days ?? 0) >= 180 ? 'bg-red-100 text-red-700' : (row.inventory_age_days ?? 0) >= 90 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600')}>{days(row.inventory_age_days)}</span></td>
+                                        </>}
+                                    </tr>
+                                ))}
+                                {rows.length === 0 && (
+                                    <tr><td colSpan={6} className="p-10 text-center text-sm text-[var(--ac-text-muted)]">
+                                        {loading ? text('جارٍ التحميل…', 'Loading…') : tab === 'reorder' ? text('لا شيء يحتاج طلباً الآن.', 'Nothing needs ordering now.') : tab === 'stockout' ? text('لا شيء سينفد خلال 30 يوماً.', 'Nothing runs out within 30 days.') : tab === 'dead' ? text('لا مخزون راكد.', 'No stock is stuck.') : text('لا بيانات.', 'No data.')}
+                                    </td></tr>
                                 )}
-                            </div>
-
-                            <div className="overflow-x-auto">
-                                <table className="w-full min-w-[1050px] text-xs">
-                                    <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]">
-                                        <tr>
-                                            {view.th('name', text('المنتج', 'Product'), { className: 'py-3' })}
-                                            {view.th('available', text('المتاح', 'Available'), { className: 'py-3' })}
-                                            {view.th('demand_30_days', text('طلب 30 يوم', '30d demand'), { className: 'py-3' })}
-                                            {view.th('daily_demand', text('طلب يومي', 'Daily demand'), { className: 'py-3' })}
-                                            {view.th('reorder_quantity', text('إعادة الطلب', 'Reorder qty'), { className: 'py-3' })}
-                                            {view.th('stockout_days', text('أيام للنفاد', 'Days to stockout'), { className: 'py-3' })}
-                                            {view.th('dead_stock_days', text('أيام بلا حركة', 'Idle days'), { className: 'py-3' })}
-                                            {view.th('frozen_capital', text('رأس مال مجمد', 'Frozen capital'), { className: 'py-3' })}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {view.rows.length === 0 ? (
-                                            <tr>
-                                                <td
-                                                    colSpan={
-                                                        8
-                                                    }
-                                                    className="px-4 py-12 text-center text-sm text-[var(--ac-text-muted)]"
-                                                >
-                                                    {text(
-                                                        'لا توجد إشارات ضمن هذه الفئة.',
-                                                        'No signals in this category.',
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        ) : view.rows.map(
-                                            row => (
-                                                <tr
-                                                    key={
-                                                        row.product_id
-                                                    }
-                                                    className="border-t border-[var(--ac-line)] hover:bg-[var(--ac-surface-soft)]"
-                                                >
-                                                    <td className="px-4 py-3">
-                                                        <div className="flex items-center gap-2">
-                                                            <div className="flex size-8 items-center justify-center rounded-[10px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
-                                                                <Boxes
-                                                                    size={
-                                                                        13
-                                                                    }
-                                                                />
-                                                            </div>
-                                                            <div>
-                                                                <p className="font-semibold text-[var(--ac-text)]">
-                                                                    {
-                                                                        row.name
-                                                                    }
-                                                                </p>
-                                                                <p className="text-[9px] text-[var(--ac-text-muted)]">
-                                                                    {
-                                                                        row.sku
-                                                                        ?? '—'
-                                                                    }
-                                                                </p>
-                                                            </div>
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-4 py-3 font-semibold">
-                                                        {Number(
-                                                            row.available,
-                                                        ).toLocaleString()}
-                                                        {' '}
-                                                        {row.unit
-                                                            ?? ''}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        {Number(
-                                                            row.demand_30_days,
-                                                        ).toLocaleString()}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        {Number(
-                                                            row.daily_demand,
-                                                        ).toLocaleString(
-                                                            undefined,
-                                                            {
-                                                                maximumFractionDigits:
-                                                                    2,
-                                                            },
-                                                        )}
-                                                    </td>
-                                                    <td className="px-4 py-3 font-semibold text-[var(--ac-accent)]">
-                                                        {Number(
-                                                            row.reorder_quantity,
-                                                        ).toLocaleString(
-                                                            undefined,
-                                                            {
-                                                                maximumFractionDigits:
-                                                                    2,
-                                                            },
-                                                        )}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        {row.stockout_days ===
-                                                        null
-                                                            ? '—'
-                                                            : row.stockout_days.toFixed(
-                                                                1,
-                                                            )}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        {row.dead_stock_days
-                                                            ?? '—'}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        {money(
-                                                            row.frozen_capital,
-                                                        )}
-                                                    </td>
-                                                </tr>
-                                            ),
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </section>
-                    </>
-                )}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p className="border-t border-[var(--ac-line)] px-4 py-3 text-[11px] leading-5 text-[var(--ac-text-muted)]">
+                        {text('الاستهلاك اليومي = المبيعات واستهلاك الإنتاج في آخر 30 و90 يوماً. تُعرض أول 80 مادة في كل قائمة. المنتجات المؤرشفة لا تظهر هنا.', 'Daily use = sales and production use over the last 30 and 90 days. The first 80 items of each list are shown. Archived products are not shown.')}
+                    </p>
+                </section>
             </main>
         </AppShell>
     );

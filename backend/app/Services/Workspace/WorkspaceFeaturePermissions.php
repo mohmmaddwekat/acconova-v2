@@ -2618,4 +2618,120 @@ final class WorkspaceFeaturePermissions
 
         return null;
     }
+
+    /**
+     * Server-side page gate: the permissions of which at least one must be held to open an /app page.
+     *
+     * The navigation hides pages the user cannot use, but hiding is not protection: anyone can type the URL. The first
+     * matching pattern wins, so specific paths come before their parents. Pages that are not listed stay open to any
+     * workspace member (their data endpoints still enforce their own rules).
+     *
+     * @return array<string, list<string>>
+     */
+    public static function pagePermissionRules(): array
+    {
+        return [
+            'app/products/warranties' => ['operations.warranties.view'],
+            'app/products*' => ['products.view'],
+
+            'app/parties/contracts' => ['controls.contracts.view'],
+            'app/parties/intelligence' => ['parties.insights.view'],
+            'app/parties/payment-promises' => ['operations.promises.view'],
+            'app/parties/*/aging' => ['parties.account.view'],
+            'app/parties/*/statement' => ['parties.account.view'],
+            'app/parties/*/invoices' => ['parties.account.view'],
+            'app/parties/*/payments' => ['parties.account.view'],
+            'app/parties*' => ['parties.view'],
+
+            'app/invoices/purchases/create' => ['finance.documents.create'],
+            'app/invoices/sales/create' => ['finance.documents.create'],
+            'app/invoices/purchases*' => ['finance.purchases.view'],
+            'app/invoices/sales*' => ['finance.sales.view'],
+            'app/invoices*' => ['finance.sales.view', 'finance.purchases.view'],
+            'app/misc-sales*' => ['finance.sales.view'],
+            'app/quick-entry' => ['finance.documents.create'],
+
+            'app/payments/create' => ['finance.cash.create', 'finance.cash.pay', 'finance.cash.receive'],
+            'app/receipts/create' => ['finance.cash.create', 'finance.cash.pay', 'finance.cash.receive'],
+            'app/payments/recurring' => ['payments.view'],
+            'app/payments*' => ['finance.cash.view'],
+            'app/receipts*' => ['finance.cash.view'],
+
+            'app/finance/approvals' => ['finance.approvals.view', 'finance.approvals.review'],
+            'app/finance/taxes' => ['finance.taxes.view'],
+            'app/finance/bank-reconciliation' => ['finance.reconciliation.view'],
+            'app/finance/cashflow' => ['intelligence.cashflow.view'],
+            'app/finance/anomalies' => ['intelligence.anomalies.view'],
+            'app/finance/collections' => ['operations.collections.view'],
+            'app/finance/unallocated' => ['operations.unallocated.view'],
+            'app/finance/budgets' => ['controls.budgets.view'],
+            'app/finance/exchange-rates' => ['controls.exchange_rates.view'],
+            'app/finance/petty-cash' => ['controls.petty_cash.view'],
+            'app/finance/petty-expenses' => ['controls.petty_cash.view'],
+            'app/finance/recurring-expenses' => ['controls.recurring_expenses.view'],
+            'app/finance/import' => ['finance.import.preview'],
+
+            'app/inventory/production' => ['production.view', 'inventory.view'],
+            'app/inventory/transfers' => ['inventory.transfer_requests.view'],
+            'app/inventory/batches' => ['operations.batches.view'],
+            'app/inventory/serials' => ['operations.serials.view'],
+            'app/inventory/expiry' => ['controls.expiry_alerts.view'],
+            'app/inventory/intelligence' => ['inventory.intelligence.view'],
+            'app/inventory*' => ['inventory.view', 'inventory.overview.view'],
+
+            'app/purchases/landed-costs' => ['controls.landed_costs.view'],
+            'app/purchases/requisitions' => ['finance.requisitions.view'],
+            'app/purchases/orders' => ['operations.purchase_orders.view'],
+            'app/sales/backorders' => ['operations.backorders.view'],
+            'app/sales/orders' => ['operations.sales_orders.view'],
+            'app/sales/proforma' => ['operations.proformas.view'],
+            'app/sales/quotations' => ['operations.quotations.view'],
+            'app/returns' => ['operations.returns.view'],
+
+            'app/reports/ap-aging' => ['operations.ap_aging.view'],
+            'app/reports/ar-aging' => ['operations.ar_aging.view'],
+            'app/reports/builder' => ['reports.builder.view'],
+            'app/reports/scheduled' => ['reports.scheduled.view'],
+            'app/reports/studio' => ['reports.studio.view'],
+            'app/reports*' => ['reports.view'],
+
+            'app/staff/import' => ['staff.import'],
+            'app/staff/insights' => ['staff.insights.view'],
+            'app/staff/expense-claims' => ['controls.expense_claims.view'],
+            'app/staff/payroll' => ['staff.pay', 'staff.team_pay'],
+            'app/staff/attendance' => ['staff.attendance', 'staff.team_attendance'],
+            'app/staff*' => ['staff.view', 'staff.team_view'],
+
+            'app/audit/bulk-actions' => ['audit.bulk_actions.view'],
+            'app/audit' => ['audit.center.view'],
+            'app/admin/restore' => ['audit.restore.view'],
+            'app/system-checks' => ['audit.system_checks.view'],
+
+            'app/data-quality' => ['controls.data_quality.view'],
+            'app/documents/expiry' => ['controls.document_expiry.view'],
+            'app/departments/spending-limits' => ['controls.spending_limits.view'],
+            'app/departments' => ['departments.view'],
+            'app/crm/pipeline' => ['operations.pipeline.view'],
+            'app/follow-ups' => ['intelligence.followups.view'],
+            'app/notifications' => ['notifications.view'],
+            'app/team-space' => ['teamspace.view'],
+            'app/settings/customization' => ['workspace.customization.view'],
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function resolvePagePermissions(string $path): array
+    {
+        $path = trim($path, '/');
+
+        foreach (self::pagePermissionRules() as $pattern => $permissions) {
+            if (Str::is($pattern, $path)) {
+                return $permissions;
+            }
+        }
+
+        return [];
+    }
 }

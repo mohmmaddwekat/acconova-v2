@@ -256,8 +256,18 @@ class QuickEntryController extends Controller
      * How often each party and product has been used, so the pickers can list the most used first:
      * typing "محمد" then shows the Mohammad you deal with most before the others.
      */
-    public function usage(): JsonResponse
+    public function usage(Request $request): JsonResponse
     {
+        $user = $request->user();
+
+        abort_unless(
+            $user !== null
+            && (FinanceAuthorization::allows($user, 'finance.sales.view')
+                || FinanceAuthorization::allows($user, 'finance.purchases.view')
+                || FinanceAuthorization::allows($user, 'finance.cash.view')),
+            403,
+        );
+
         $documents = FinancialDocument::query()->whereNotIn('status', ['draft', 'voided', 'superseded']);
 
         $parties = (clone $documents)->whereNotNull('party_id')

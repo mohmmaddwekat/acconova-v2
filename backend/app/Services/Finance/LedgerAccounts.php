@@ -1,0 +1,23 @@
+<?php
+
+namespace App\Services\Finance;
+
+final class LedgerAccounts
+{
+    public const ALL = [
+        '1000' => ['name' => 'النقد والبنوك', 'type' => 'asset'],
+        '1100' => ['name' => 'ذمم العملاء', 'type' => 'asset'],
+        '1200' => ['name' => 'المخزون', 'type' => 'asset'],
+        '1300' => ['name' => 'ضريبة المدخلات', 'type' => 'asset'],
+        '1500' => ['name' => 'الأصول الثابتة', 'type' => 'asset'],
+        '2000' => ['name' => 'ذمم الموردين', 'type' => 'liability'],
+        '2100' => ['name' => 'ضريبة المخرجات', 'type' => 'liability'],
+        '2200' => ['name' => 'القروض', 'type' => 'liability'],
+        '2900' => ['name' => 'حساب التسويات الوسيط', 'type' => 'liability'],
+        '3000' => ['name' => 'حقوق الملكية والأرصدة الافتتاحية', 'type' => 'equity'],
+        '4000' => ['name' => 'إيرادات المبيعات', 'type' => 'income'],
+        '4100' => ['name' => 'إيرادات أخرى', 'type' => 'income'],
+        '5000' => ['name' => 'تكلفة المبيعات', 'type' => 'expense'],
+        '5100' => ['name' => 'المصروفات', 'type' => 'expense'],
+    ];
+}

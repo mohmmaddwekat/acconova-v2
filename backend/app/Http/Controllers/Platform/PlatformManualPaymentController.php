@@ -84,6 +84,7 @@ final class PlatformManualPaymentController extends Controller
             'reference' => ['nullable', 'string', 'max:120'],
             'paid_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'current_password' => ['required', 'current_password'],
         ]);
 
         $organizationId = (int) $data['organization_id'];
@@ -156,6 +157,7 @@ final class PlatformManualPaymentController extends Controller
             'reference' => ['nullable', 'string', 'max:120'],
             'paid_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'current_password' => ['required', 'current_password'],
         ]);
 
         $reference = array_key_exists('reference', $data)
@@ -214,6 +216,7 @@ final class PlatformManualPaymentController extends Controller
 
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
+            'current_password' => ['required', 'current_password'],
         ]);
 
         $payment = DB::transaction(function () use ($request, $payment, $data): BillingManualPayment {

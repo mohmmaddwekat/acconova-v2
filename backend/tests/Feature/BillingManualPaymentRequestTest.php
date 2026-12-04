@@ -174,7 +174,7 @@ class BillingManualPaymentRequestTest extends TestCase
 
         $this
             ->actingAs($admin)
-            ->postJson('/admin/manual-payments/'.$payment->id.'/approve')
+            ->postJson('/admin/manual-payments/'.$payment->id.'/approve', ['current_password' => 'password'])
             ->assertOk()
             ->assertJsonPath('payment.status', 'confirmed')
             ->assertJsonPath('payment.method', 'bank_transfer');
@@ -219,6 +219,7 @@ class BillingManualPaymentRequestTest extends TestCase
             ->actingAs($admin)
             ->postJson('/admin/manual-payments/'.$payment->id.'/reject', [
                 'reason' => 'Payment was not received.',
+                'current_password' => 'password',
             ])
             ->assertOk()
             ->assertJsonPath('payment.status', 'rejected');

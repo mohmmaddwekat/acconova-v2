@@ -33,6 +33,7 @@ class PlatformManualPaymentTest extends TestCase
             ->actingAs($admin)
             ->postJson('/admin/manual-payments', [
                 'organization_id' => $organization->id,
+                'current_password' => 'password',
                 'plan_key' => 'starter',
                 'billing_interval' => 'month',
                 'period_count' => 2,
@@ -94,6 +95,7 @@ class PlatformManualPaymentTest extends TestCase
             ->actingAs($admin)
             ->postJson('/admin/manual-payments', [
                 'organization_id' => $organization->id,
+                'current_password' => 'password',
                 'plan_key' => 'starter',
                 'billing_interval' => 'month',
                 'period_count' => 1,
@@ -125,6 +127,7 @@ class PlatformManualPaymentTest extends TestCase
         $organization = Organization::create(['name' => 'Duplicate Guard Co']);
         $payload = [
             'organization_id' => $organization->id,
+            'current_password' => 'password',
             'plan_key' => 'starter',
             'billing_interval' => 'month',
             'period_count' => 1,
@@ -178,6 +181,7 @@ class PlatformManualPaymentTest extends TestCase
             ->actingAs($admin)
             ->postJson('/admin/manual-payments', [
                 'organization_id' => $organization->id,
+                'current_password' => 'password',
                 'plan_key' => 'starter',
                 'billing_interval' => 'month',
                 'period_count' => 1,
@@ -233,6 +237,7 @@ class PlatformManualPaymentTest extends TestCase
             ->actingAs($user)
             ->postJson('/admin/manual-payments', [
                 'organization_id' => $organization->id,
+                'current_password' => 'password',
                 'plan_key' => 'starter',
                 'billing_interval' => 'month',
                 'period_count' => 1,
@@ -249,5 +254,29 @@ class PlatformManualPaymentTest extends TestCase
         ])->save();
 
         return $admin;
+    }
+
+    public function test_recording_a_manual_payment_requires_the_admins_own_password(): void
+    {
+        $admin = $this->platformAdmin();
+        $organization = Organization::create(['name' => 'Password Guard Co']);
+
+        $payload = [
+            'organization_id' => $organization->id,
+            'plan_key' => 'starter',
+            'billing_interval' => 'month',
+            'period_count' => 1,
+            'method' => 'cash',
+        ];
+
+        $this->actingAs($admin)->postJson('/admin/manual-payments', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['current_password']);
+
+        $this->actingAs($admin)->postJson('/admin/manual-payments', [...$payload, 'current_password' => 'wrong-password'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['current_password']);
+
+        $this->assertDatabaseMissing('billing_manual_payments', ['organization_id' => $organization->id]);
     }
 }

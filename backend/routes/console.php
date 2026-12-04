@@ -9,6 +9,7 @@ use App\Services\Billing\StripeSubscriptionManager;
 use App\Services\Finance\FinanceArchiveService;
 use App\Services\Finance\InvoiceAutomationService;
 use App\Services\Notifications\NotificationCenter;
+use App\Services\Production\ProductCostRefresher;
 use App\Services\Reports\ScheduledReportService;
 use App\Services\Staff\StaffMonthlyEntitlementService;
 use App\Services\Staff\StaffScheduledTermsService;
@@ -68,6 +69,21 @@ Artisan::command('notifications:sync', function (): void {
 })->purpose('Persist upcoming and overdue payment notifications');
 
 Schedule::command('notifications:sync')->hourly()->withoutOverlapping();
+
+Artisan::command('production:refresh-costs', function (TenantContext $tenant): void {
+    Organization::query()->chunkById(100, function ($organizations) use ($tenant): void {
+        foreach ($organizations as $organization) {
+            $tenant->set($organization, OrganizationRole::Owner);
+            $result = app(ProductCostRefresher::class)->refresh();
+
+            if ($result['changed'] || $result['materials'] > 0) {
+                $this->info("Organization {$organization->id}: {$result['materials']} material costs, {$result['products']} product costs updated.");
+            }
+        }
+    });
+})->purpose('Keep raw material and product costs current from purchases, production, wages and expenses');
+
+Schedule::command('production:refresh-costs')->everyFifteenMinutes()->withoutOverlapping();
 
 Artisan::command('reports:sync-scheduled', function (): void {
     Organization::query()->chunkById(100, function ($organizations): void {

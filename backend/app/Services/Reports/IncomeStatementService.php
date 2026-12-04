@@ -1,0 +1,398 @@
+<?php
+
+namespace App\Services\Reports;
+
+use App\Models\ProductionCostPeriod;
+use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The monthly income statement: what was sold, what the goods cost, what running the business cost, what is left.
+ *
+ *   revenue            sales invoices (ex tax), by invoice date
+ * - discounts after    discounts given to customers after the sale (difference entries and discounts on an invoice)
+ * - cost of goods      materials only, so wages and bills are not counted a second time below
+ * = gross profit
+ * - running expenses   paid outgoing cash by category (rent, utilities, shipping…)
+ * - wages              earned by the staff in the month (work, overtime, bonuses, allowances, less deductions)
+ * = net profit
+ */
+class IncomeStatementService
+{
+    /** Invoice states that count as sales (drafts, voided and superseded corrections do not). */
+    public const LIVE_STATUSES = ['issued', 'partially_paid', 'paid', 'overpaid'];
+
+    /**
+     * Outgoing cash categories that are the cost of running the business. Supplier payments, raw materials and goods
+     * for resale are already in the cost of goods; tax, assets, funding and owner withdrawals are not expenses.
+     */
+    public const EXPENSE_CATEGORIES = [
+        'operating_expense',
+        'rent',
+        'utilities',
+        'shipping_customs',
+        'maintenance',
+        'marketing',
+        'government_fee',
+        'other_expense',
+    ];
+
+    private const WAGE_KINDS = ['work', 'overtime', 'bonus', 'allowance', 'monthly_allowance', 'deduction'];
+
+    public function __construct(private readonly TenantContext $tenant) {}
+
+    /**
+     * @return array{
+     *     from: string,
+     *     to: string,
+     *     months: array<string, array<string, mixed>>,
+     *     totals: array<string, mixed>,
+     *     notes: array<string, mixed>
+     * }
+     */
+    public function forRange(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $months = [];
+
+        for ($month = $from->startOfMonth(); $month->lte($to); $month = $month->addMonth()) {
+            $months[$month->format('Y-m')] = $this->emptyMonth();
+        }
+
+        $lines = $this->saleLines($from, $to);
+        $costs = $this->materialCosts($lines);
+
+        foreach ($lines as $line) {
+            $key = $line['month'];
+
+            if (! isset($months[$key])) {
+                continue;
+            }
+
+            $months[$key]['revenue'] += $line['revenue'];
+            $months[$key]['cost_of_goods'] += isset($costs[$line['month']][$line['product_id']])
+                ? $costs[$line['month']][$line['product_id']] * $line['quantity']
+                : $line['snapshot_cost'];
+        }
+
+        foreach ($this->expenses($from, $to) as $row) {
+            if (! isset($months[$row->month])) {
+                continue;
+            }
+
+            $months[$row->month]['expenses'][$row->category] = round((float) $row->total, 2);
+            $months[$row->month]['expenses_total'] += (float) $row->total;
+        }
+
+        $otherAdjustments = ['customer_extra' => 0.0, 'supplier_discount' => 0.0, 'supplier_extra' => 0.0];
+
+        foreach ($this->adjustments($from, $to) as $row) {
+            $amount = (float) $row->total;
+
+            if ($row->side === 'customer' && $row->direction === 'we_owe') {
+                if (isset($months[$row->month])) {
+                    $months[$row->month]['sales_discounts'] += $amount;
+                }
+            } elseif ($row->side === 'customer') {
+                $otherAdjustments['customer_extra'] += $amount;
+            } elseif ($row->direction === 'owed_to_us') {
+                $otherAdjustments['supplier_discount'] += $amount;
+            } else {
+                $otherAdjustments['supplier_extra'] += $amount;
+            }
+        }
+
+        foreach ($this->wages($from, $to) as $row) {
+            if (isset($months[$row->month])) {
+                $months[$row->month]['wages'] += (float) $row->total;
+            }
+        }
+
+        $totals = $this->emptyMonth();
+
+        foreach ($months as $key => $row) {
+            $row['gross_profit'] = $row['revenue'] - $row['sales_discounts'] - $row['cost_of_goods'];
+            $row['net_profit'] = $row['gross_profit'] - $row['expenses_total'] - $row['wages'];
+            $months[$key] = $this->rounded($row);
+
+            $totals['revenue'] += $row['revenue'];
+            $totals['sales_discounts'] += $row['sales_discounts'];
+            $totals['cost_of_goods'] += $row['cost_of_goods'];
+            $totals['expenses_total'] += $row['expenses_total'];
+            $totals['wages'] += $row['wages'];
+
+            foreach ($row['expenses'] as $category => $amount) {
+                $totals['expenses'][$category] = ($totals['expenses'][$category] ?? 0.0) + $amount;
+            }
+        }
+
+        $totals['gross_profit'] = $totals['revenue'] - $totals['sales_discounts'] - $totals['cost_of_goods'];
+        $totals['net_profit'] = $totals['gross_profit'] - $totals['expenses_total'] - $totals['wages'];
+
+        return [
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'months' => $months,
+            'totals' => $this->rounded($totals),
+            'notes' => [
+                'other_adjustments' => array_map(fn (float $amount): float => round($amount, 2), $otherAdjustments),
+                'lines_without_cost' => count(array_filter($lines, fn (array $line): bool => $line['snapshot_cost'] <= 0
+                    && ! isset($costs[$line['month']][$line['product_id']]))),
+            ],
+        ];
+    }
+
+    /**
+     * Profit by product or by customer over a range, best first: what was sold, what its materials cost, and for a
+     * customer the discounts given after the sale.
+     *
+     * @return array{
+     *     rows: list<array<string, mixed>>,
+     *     totals: array<string, float>,
+     *     lines_without_cost: int
+     * }
+     */
+    public function profitBy(string $dimension, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $byCustomer = $dimension === 'customer';
+
+        $query = DB::table('financial_document_lines as l')
+            ->join('financial_documents as d', 'd.id', '=', 'l.financial_document_id')
+            ->where('d.organization_id', $this->tenant->id())
+            ->where('d.kind', 'sale_invoice')
+            ->whereIn('d.status', self::LIVE_STATUSES)
+            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()]);
+
+        $rows = $query
+            ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, coalesce(d.party_id, 0) as party_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost')
+            ->groupBy('month', 'product_id', 'party_id')
+            ->get()
+            ->map(fn ($row): array => [
+                'month' => (string) $row->month,
+                'product_id' => (int) $row->product_id,
+                'party_id' => (int) $row->party_id,
+                'revenue' => (float) $row->revenue,
+                'quantity' => (float) $row->quantity,
+                'snapshot_cost' => (float) $row->snapshot_cost,
+            ])
+            ->all();
+
+        $unitCosts = $this->materialCosts($rows);
+        $grouped = [];
+        $withoutCost = 0;
+
+        foreach ($rows as $row) {
+            $key = $byCustomer ? $row['party_id'] : $row['product_id'];
+            $unit = $unitCosts[$row['month']][$row['product_id']] ?? null;
+            $cost = $unit !== null ? $unit * $row['quantity'] : $row['snapshot_cost'];
+
+            if ($unit === null && $row['snapshot_cost'] <= 0) {
+                $withoutCost++;
+            }
+
+            $grouped[$key] ??= ['id' => $key, 'quantity' => 0.0, 'revenue' => 0.0, 'cost' => 0.0, 'discounts' => 0.0];
+            $grouped[$key]['quantity'] += $row['quantity'];
+            $grouped[$key]['revenue'] += $row['revenue'];
+            $grouped[$key]['cost'] += $cost;
+        }
+
+        if ($byCustomer) {
+            $discounts = DB::table('party_adjustments')
+                ->where('organization_id', $this->tenant->id())
+                ->where('status', 'posted')
+                ->whereNull('offset_group')
+                ->where('side', 'customer')
+                ->where('direction', 'we_owe')
+                ->whereBetween('adjustment_date', [$from->toDateString(), $to->toDateString()])
+                ->selectRaw('party_id, sum(amount) as total')
+                ->groupBy('party_id')
+                ->pluck('total', 'party_id');
+
+            foreach ($discounts as $partyId => $total) {
+                if (isset($grouped[(int) $partyId])) {
+                    $grouped[(int) $partyId]['discounts'] = (float) $total;
+                }
+            }
+        }
+
+        $names = $byCustomer
+            ? DB::table('parties')->whereIn('id', array_keys($grouped))->get(['id', 'name', 'company_name'])
+                ->mapWithKeys(fn ($party): array => [(int) $party->id => $party->company_name ?: $party->name])
+            : DB::table('products')->whereIn('id', array_keys($grouped))->pluck('name', 'id');
+
+        $totals = ['quantity' => 0.0, 'revenue' => 0.0, 'cost' => 0.0, 'discounts' => 0.0, 'profit' => 0.0];
+        $result = [];
+
+        foreach ($grouped as $key => $row) {
+            $profit = $row['revenue'] - $row['discounts'] - $row['cost'];
+
+            foreach (['quantity', 'revenue', 'cost', 'discounts'] as $field) {
+                $totals[$field] += $row[$field];
+            }
+
+            $totals['profit'] += $profit;
+            $result[] = [
+                'id' => $key,
+                'name' => (string) ($names[$key] ?? ''),
+                'quantity' => round($row['quantity'], 2),
+                'revenue' => round($row['revenue'], 2),
+                'discounts' => round($row['discounts'], 2),
+                'cost' => round($row['cost'], 2),
+                'profit' => round($profit, 2),
+                'margin' => $row['revenue'] > 0 ? round($profit / $row['revenue'] * 100, 1) : null,
+            ];
+        }
+
+        usort($result, fn (array $a, array $b): int => $b['profit'] <=> $a['profit']);
+
+        return [
+            'rows' => $result,
+            'totals' => array_map(fn (float $value): float => round($value, 2), $totals),
+            'lines_without_cost' => $withoutCost,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function emptyMonth(): array
+    {
+        return [
+            'revenue' => 0.0,
+            'sales_discounts' => 0.0,
+            'cost_of_goods' => 0.0,
+            'gross_profit' => 0.0,
+            'expenses' => [],
+            'expenses_total' => 0.0,
+            'wages' => 0.0,
+            'net_profit' => 0.0,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function rounded(array $row): array
+    {
+        foreach (['revenue', 'sales_discounts', 'cost_of_goods', 'gross_profit', 'expenses_total', 'wages', 'net_profit'] as $key) {
+            $row[$key] = round((float) $row[$key], 2);
+        }
+
+        $row['expenses'] = array_map(fn ($amount): float => round((float) $amount, 2), $row['expenses']);
+
+        return $row;
+    }
+
+    /**
+     * Sale lines of the range, one row per month and product.
+     *
+     * @return list<array{month: string, product_id: int, revenue: float, quantity: float, snapshot_cost: float}>
+     */
+    private function saleLines(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return DB::table('financial_document_lines as l')
+            ->join('financial_documents as d', 'd.id', '=', 'l.financial_document_id')
+            ->where('d.organization_id', $this->tenant->id())
+            ->where('d.kind', 'sale_invoice')
+            ->whereIn('d.status', self::LIVE_STATUSES)
+            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()])
+            ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost')
+            ->groupBy('month', 'product_id')
+            ->get()
+            ->map(fn ($row): array => [
+                'month' => (string) $row->month,
+                'product_id' => (int) $row->product_id,
+                'revenue' => (float) $row->revenue,
+                'quantity' => (float) $row->quantity,
+                'snapshot_cost' => (float) $row->snapshot_cost,
+            ])
+            ->all();
+    }
+
+    /**
+     * The materials-only unit cost of each product in the month it was sold in (the nearest earlier month with a cost,
+     * else the first). A product with no production costs (goods bought for resale) has none here and is left to its
+     * recorded cost.
+     *
+     * @param  list<array{month: string, product_id: int, revenue: float, quantity: float, snapshot_cost: float}>  $lines
+     * @return array<string, array<int, float>> month => product id => materials-only cost of one unit
+     */
+    private function materialCosts(array $lines): array
+    {
+        $productIds = array_values(array_unique(array_filter(array_column($lines, 'product_id'))));
+
+        if ($productIds === []) {
+            return [];
+        }
+
+        $periods = [];
+
+        foreach (ProductionCostPeriod::query()->whereIn('product_id', $productIds)->orderBy('period')->get() as $period) {
+            if ((float) $period->material_unit_cost > 0) {
+                $periods[(int) $period->product_id][substr($period->period->toDateString(), 0, 7)] = (float) $period->material_unit_cost;
+            }
+        }
+
+        $costs = [];
+
+        foreach ($lines as $line) {
+            $available = $periods[$line['product_id']] ?? null;
+
+            if (! $available) {
+                continue;
+            }
+
+            $earlier = array_filter(array_keys($available), fn (string $month): bool => $month <= $line['month']);
+            $chosen = $earlier === [] ? array_key_first($available) : max($earlier);
+
+            $costs[$line['month']][$line['product_id']] = $available[$chosen];
+        }
+
+        return $costs;
+    }
+
+    /** @return Collection<int, object> */
+    private function expenses(CarbonImmutable $from, CarbonImmutable $to)
+    {
+        return DB::table('cash_movements')
+            ->where('organization_id', $this->tenant->id())
+            ->where('direction', 'outgoing')
+            ->where('status', 'posted')
+            ->whereIn('category', self::EXPENSE_CATEGORIES)
+            ->whereBetween('movement_date', [$from->toDateString(), $to->toDateString()])
+            ->selectRaw('substr(movement_date, 1, 7) as month, category, sum(amount) as total')
+            ->groupBy('month', 'category')
+            ->get();
+    }
+
+    /**
+     * Posted difference entries and invoice discounts of the range, by month, side and direction. Netting between a
+     * customer and a supplier (a paired entry) only moves a balance, so it is not here.
+     *
+     * @return Collection<int, object>
+     */
+    private function adjustments(CarbonImmutable $from, CarbonImmutable $to)
+    {
+        return DB::table('party_adjustments')
+            ->where('organization_id', $this->tenant->id())
+            ->where('status', 'posted')
+            ->whereNull('offset_group')
+            ->whereBetween('adjustment_date', [$from->toDateString(), $to->toDateString()])
+            ->selectRaw('substr(adjustment_date, 1, 7) as month, side, direction, sum(amount) as total')
+            ->groupBy('month', 'side', 'direction')
+            ->get();
+    }
+
+    /** @return Collection<int, object> */
+    private function wages(CarbonImmutable $from, CarbonImmutable $to)
+    {
+        return DB::table('staff_entries')
+            ->where('organization_id', $this->tenant->id())
+            ->whereNull('deleted_at')
+            ->whereIn('kind', self::WAGE_KINDS)
+            ->whereBetween('occurred_on', [$from->toDateString(), $to->toDateString()])
+            ->selectRaw('substr(occurred_on, 1, 7) as month, sum(amount) as total')
+            ->groupBy('month')
+            ->get();
+    }
+}

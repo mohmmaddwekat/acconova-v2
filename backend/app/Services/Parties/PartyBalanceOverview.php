@@ -195,6 +195,51 @@ final class PartyBalanceOverview
     }
 
     /**
+     * Every active Party with what it owes us or what we owe it, split by age (the same numbers the Party index
+     * shows), for the aging reports.
+     *
+     * @return list<array{id: int, name: string, owed_to_us: float, we_owe: float, current: float, days_31_60: float, over_60: float, oldest_days: int}>
+     */
+    public function agedRows(
+        bool $canSales,
+        bool $canPurchases,
+        bool $canCash,
+    ): array {
+        $parties = Party::query()
+            ->with('roles')
+            ->get(['id', 'name', 'company_name'])
+            ->filter(fn (Party $party): bool => self::canSeeBalance($this->roles($party), $canSales, $canPurchases, $canCash))
+            ->values();
+
+        $positions = $this->balances->forParties($parties, $canSales, $canPurchases, $canCash);
+        $aging = $this->aging($positions, $canSales, $canPurchases);
+        $rows = [];
+
+        foreach ($parties as $party) {
+            $position = $positions[$party->id] ?? null;
+
+            if (! $position) {
+                continue;
+            }
+
+            $age = $aging[$party->id] ?? ['current' => 0.0, 'days_31_60' => 0.0, 'over_60' => 0.0, 'oldest_days' => 0];
+
+            $rows[] = [
+                'id' => (int) $party->id,
+                'name' => (string) ($party->company_name ?: $party->name),
+                'owed_to_us' => (float) $position['owed_to_us'],
+                'we_owe' => (float) $position['we_owe'],
+                'current' => (float) $age['current'],
+                'days_31_60' => (float) $age['days_31_60'],
+                'over_60' => (float) $age['over_60'],
+                'oldest_days' => (int) $age['oldest_days'],
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * @return array<int, array{owed_to_us: float, we_owe: float, over_60: float}>
      */
     private function visibleRows(

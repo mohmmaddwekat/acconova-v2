@@ -1,0 +1,160 @@
+<?php
+
+namespace App\Http\Controllers\Reports;
+
+use App\Http\Controllers\Controller;
+use App\Models\Party;
+use App\Services\Parties\PartyBalanceOverview;
+use App\Services\Parties\PartyBalanceSummary;
+use App\Services\Reports\IncomeStatementService;
+use App\Services\Reports\SalesReportService;
+use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class ReportOverviewController extends Controller
+{
+    use ResolvesReportRange;
+
+    /**
+     * The numbers at the top of the reports home: the period against the one before it, and where the business
+     * stands today (what customers owe, what is owed to suppliers, the stock).
+     */
+    public function overview(
+        Request $request,
+        IncomeStatementService $statements,
+        PartyBalanceSummary $balances,
+    ): JsonResponse {
+        $this->authorizeReports($request);
+
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfMonth());
+
+        $days = $from->diffInDays($to) + 1;
+        $previousTo = $from->subDay();
+        $previousFrom = $previousTo->subDays($days - 1);
+
+        $current = $statements->forRange($from, $to)['totals'];
+        $previous = $statements->forRange($previousFrom, $previousTo)['totals'];
+
+        $organizationId = app(TenantContext::class)->id();
+
+        $cash = fn (CarbonImmutable $start, CarbonImmutable $end): float => (float) DB::table('cash_movements')
+            ->where('organization_id', $organizationId)
+            ->where('status', 'posted')
+            ->whereBetween('movement_date', [$start->toDateString(), $end->toDateString()])
+            ->selectRaw("coalesce(sum(case when direction = 'incoming' then amount else -amount end), 0) as net")
+            ->value('net');
+
+        $positions = $balances->forParties(Party::query()->get(['id']), true, true, true);
+        $stock = DB::table('inventory_balances as b')
+            ->join('products as p', 'p.id', '=', 'b.product_id')
+            ->where('b.organization_id', $organizationId)
+            ->where('b.on_hand', '>', 0)
+            ->whereNull('p.deleted_at') // an archived product is not part of the stock
+            ->whereIn('p.type', ['product', 'raw_material'])
+            ->where('p.track_inventory', true)
+            ->selectRaw('coalesce(sum(b.on_hand * coalesce(p.cost_price, 0)), 0) as value')
+            ->value('value');
+
+        return response()->json([
+            'data' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'previous_from' => $previousFrom->toDateString(),
+                'previous_to' => $previousTo->toDateString(),
+                'period' => [
+                    'revenue' => ['value' => $current['revenue'], 'previous' => $previous['revenue']],
+                    'gross_profit' => ['value' => $current['gross_profit'], 'previous' => $previous['gross_profit']],
+                    'expenses' => [
+                        'value' => round($current['expenses_total'] + $current['wages'], 2),
+                        'previous' => round($previous['expenses_total'] + $previous['wages'], 2),
+                    ],
+                    'net_profit' => ['value' => $current['net_profit'], 'previous' => $previous['net_profit']],
+                    'net_cash' => ['value' => round($cash($from, $to), 2), 'previous' => round($cash($previousFrom, $previousTo), 2)],
+                ],
+                'today' => [
+                    'receivables' => round(collect($positions)->sum('owed_to_us'), 2),
+                    'payables' => round(collect($positions)->sum('we_owe'), 2),
+                    'stock_value' => round((float) $stock, 2),
+                ],
+            ],
+        ]);
+    }
+
+    public function incomeStatement(Request $request, IncomeStatementService $statements): JsonResponse
+    {
+        $this->authorizeReports($request);
+
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+
+        abort_if($from->diffInMonths($to) > 36, 422, 'The period is limited to 36 months.');
+
+        return response()->json(['data' => $statements->forRange($from, $to)]);
+    }
+
+    /** Profit by product or by customer, best first. */
+    public function profitability(Request $request, IncomeStatementService $statements): JsonResponse
+    {
+        $this->authorizeReports($request);
+
+        $dimension = $request->validate(['dimension' => ['nullable', 'in:product,customer']])['dimension'] ?? 'product';
+
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+
+        return response()->json(['data' => [
+            'dimension' => $dimension,
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            ...$statements->profitBy($dimension, $from, $to),
+        ]]);
+    }
+
+    public function sales(Request $request, SalesReportService $sales): JsonResponse
+    {
+        $this->authorizeReports($request);
+
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$sales->forRange($from, $to)]]);
+    }
+
+    /**
+     * Who owes us (customers) or whom we owe (suppliers), by how old the debt is. These are the same balances the
+     * Parties page shows, so the two always agree.
+     */
+    public function aging(Request $request, PartyBalanceOverview $overview): JsonResponse
+    {
+        $this->authorizeReports($request);
+
+        $side = $request->validate(['side' => ['nullable', 'in:customer,supplier']])['side'] ?? 'customer';
+        $customers = $side === 'customer';
+
+        $rows = collect($overview->agedRows(true, true, true))
+            ->filter(fn (array $row): bool => ($customers ? $row['owed_to_us'] : $row['we_owe']) > 0.005)
+            ->map(fn (array $row): array => [
+                'id' => $row['id'],
+                'name' => $row['name'],
+                'total' => round($customers ? $row['owed_to_us'] : $row['we_owe'], 2),
+                'current' => round($row['current'], 2),
+                'days_31_60' => round($row['days_31_60'], 2),
+                'over_60' => round($row['over_60'], 2),
+                'oldest_days' => $row['oldest_days'],
+            ])
+            ->sortByDesc('total')
+            ->values();
+
+        return response()->json(['data' => [
+            'side' => $side,
+            'as_of' => CarbonImmutable::today()->toDateString(),
+            'rows' => $rows,
+            'totals' => [
+                'total' => round($rows->sum('total'), 2),
+                'current' => round($rows->sum('current'), 2),
+                'days_31_60' => round($rows->sum('days_31_60'), 2),
+                'over_60' => round($rows->sum('over_60'), 2),
+            ],
+        ]]);
+    }
+}

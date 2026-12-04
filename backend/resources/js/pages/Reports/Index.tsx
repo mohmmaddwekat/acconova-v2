@@ -1,213 +1,310 @@
+import { apiRequest } from '@/lib/http';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
-import {
-    Head,
-    Link,
-    usePage,
-} from '@inertiajs/react';
+import { changePercent, formatAmount, periodLabels, periodRange, type PeriodKey } from '@/pages/Reports/periods';
 import type { AppPageProps } from '@/types/app';
+import { Head, Link, usePage } from '@inertiajs/react';
 import {
+    ArrowDownRight,
     ArrowRight,
+    ArrowUpRight,
+    Banknote,
     BarChart3,
+    Boxes,
     CalendarClock,
-    ReceiptText,
-    ShoppingCart,
+    Factory,
+    HandCoins,
+    Landmark,
+    Minus,
+    Package,
+    PieChart,
+    Receipt,
+    ShoppingBag,
     Sparkles,
+    TrendingUp,
+    Users,
+    Wallet,
+    type LucideIcon,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+type Figure = { value: number; previous: number };
+
+type Overview = {
+    from: string;
+    to: string;
+    previous_from: string;
+    previous_to: string;
+    period: { revenue: Figure; gross_profit: Figure; expenses: Figure; net_profit: Figure; net_cash: Figure };
+    today: { receivables: number; payables: number; stock_value: number };
+};
+
+type ReportLink = { title: string; question: string; href: string; visible?: boolean };
+type ReportGroup = { title: string; icon: LucideIcon; links: ReportLink[] };
+
+const readyPeriods: Exclude<PeriodKey, 'custom'>[] = ['this_month', 'last_month', 'last_3_months', 'this_year', 'last_year'];
 
 export default function ReportsIndex() {
     const ar = useLocale() === 'ar';
-    const activeOrganization =
-        usePage<AppPageProps>().props.workspace
-            .activeOrganization;
-    const customPermissions =
-        activeOrganization?.permissions;
-    const builtInFinanceAccess = [
-        'owner',
-        'admin',
-        'manager',
-        'accountant',
-    ].includes(
-        activeOrganization?.role
-        ?? '',
-    );
+    const text = (arabic: string, english: string): string => (ar ? arabic : english);
+    const organization = usePage<AppPageProps>().props.workspace.activeOrganization;
+    const currency = organization?.currency ?? '';
+    const permissions = organization?.permissions;
+    const builtInAccess = ['owner', 'admin', 'manager', 'accountant'].includes(organization?.role ?? '');
+    const allowed = (permission: string): boolean => (permissions ? permissions.includes(permission) : builtInAccess);
 
-    const canViewSales = customPermissions
-        ? customPermissions.includes(
-            'finance.sales.view',
-        )
-        : builtInFinanceAccess;
+    const canViewReports = allowed('reports.view');
+    const canSales = allowed('finance.sales.view');
+    const canPurchases = allowed('finance.purchases.view');
+    const canCash = allowed('finance.cash.view');
 
-    const canViewPurchases = customPermissions
-        ? customPermissions.includes(
-            'finance.purchases.view',
-        )
-        : builtInFinanceAccess;
+    const [period, setPeriod] = useState<Exclude<PeriodKey, 'custom'>>('this_month');
+    const [overview, setOverview] = useState<Overview | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
 
-    const canViewCash = customPermissions
-        ? customPermissions.includes(
-            'finance.cash.view',
-        )
-        : builtInFinanceAccess;
+    useEffect(() => {
+        if (! canViewReports) {
+            setLoading(false);
 
-    const reports = [
+            return;
+        }
+
+        const controller = new AbortController();
+        const range = periodRange(period);
+
+        setLoading(true);
+        setFailed(false);
+
+        apiRequest<{ data: Overview }>('/api/reports/overview?from=' + range.from + '&to=' + range.to, { signal: controller.signal })
+            .then((response) => setOverview(response.data))
+            .catch(() => {
+                if (! controller.signal.aborted) {
+                    setFailed(true);
+                }
+            })
+            .finally(() => {
+                if (! controller.signal.aborted) {
+                    setLoading(false);
+                }
+            });
+
+        return () => controller.abort();
+    }, [period, canViewReports]);
+
+    const groups: ReportGroup[] = [
         {
-            title:
-                ar
-                    ? 'استوديو التقارير المتقدم'
-                    : 'Advanced Report Studio',
-            description:
-                ar
-                    ? '40 أداة متقدمة: الاستكشاف التفاعلي، التقارير المحورية، المعادلات، الرسوم البيانية، الربحية، السيولة، المخزون، السيناريوهات والتعاون.'
-                    : '40 advanced capabilities: drill-down, pivot, formulas, charts, profitability, cash, inventory, scenarios and collaboration.',
-            href: '/app/reports/studio',
-            icon: Sparkles,
-            visible: true,
+            title: text('الأرباح', 'Profit'),
+            icon: TrendingUp,
+            links: [
+                { title: text('قائمة الدخل الشهرية', 'Monthly income statement'), question: text('كم ربحت شهراً بشهر؟', 'How much did I make, month by month?'), href: '/app/reports/income-statement', visible: canViewReports },
+                { title: text('ربحية المنتجات والعملاء', 'Profit by product and customer'), question: text('أي منتج وأي عميل يربّحني أكثر؟', 'Which product and customer earn me the most?'), href: '/app/reports/profitability', visible: canViewReports },
+                { title: text('ما أبيعه بخسارة', 'What I sell at a loss'), question: text('أي منتج أو عميل يخسّرني؟', 'Which product or customer loses me money?'), href: '/app/reports/profitability', visible: canViewReports },
+                { title: text('مقارنة الفترات', 'Period comparison'), question: text('هل أنا أحسن من الشهر الماضي أو من السنة الماضية؟', 'Am I doing better than last month or last year?'), href: '/app/reports/comparison', visible: canViewReports },
+            ],
         },
         {
-            title:
-                ar
-                    ? 'منشئ التقارير'
-                    : 'Report Builder',
-            description:
-                ar
-                    ? 'اختر الأعمدة والفلاتر والتجميع وابنِ تقارير مخصصة واحفظها بدون برمجة.'
-                    : 'Choose columns, filters and grouping, then build and save custom reports without code.',
-            href: '/app/reports/builder',
-            icon: BarChart3,
-            visible: true,
+            title: text('المبيعات', 'Sales'),
+            icon: ShoppingBag,
+            links: [
+                { title: text('تقرير المبيعات', 'Sales report'), question: text('كم بعت؟ ولمن؟ وكم أعطيت من خصم؟', 'How much did I sell, to whom, and how much discount did I give?'), href: '/app/reports/sales', visible: canViewReports },
+                { title: text('الخصومات', 'Discounts'), question: text('كم أعطيت من خصم؟ ولمن؟', 'How much discount did I give, and to whom?'), href: '/app/reports/discounts', visible: canViewReports },
+                { title: text('فواتير البيع', 'Sales invoices'), question: text('كل فواتير البيع وحالة دفعها', 'Every sales invoice and whether it is paid'), href: '/app/invoices', visible: canSales },
+            ],
         },
         {
-            title:
-                ar
-                    ? 'أعمار الذمم المدينة'
-                    : 'A/R aging report',
-            description:
-                ar
-                    ? 'أرصدة العملاء المستحقة موزعة إلى 0–30، 31–60، 61–90، وأكثر من 90 يوماً.'
-                    : 'Customer receivables grouped into 0–30, 31–60, 61–90 and 90+ day buckets.',
-            href: '/app/reports/ar-aging',
-            icon: ReceiptText,
-            visible: canViewSales,
+            title: text('الذمم والتحصيل', 'Receivables and payables'),
+            icon: HandCoins,
+            links: [
+                { title: text('من عليه لي؟', 'Who owes me?'), question: text('ديون العملاء مرتبة بعمرها، ومن تأخّر أكثر من 60 يوماً', 'Customer debts by age, and who is over 60 days late'), href: '/app/reports/ar-aging', visible: canSales },
+                { title: text('لمن عليّ؟', 'Whom do I owe?'), question: text('ما عليك للموردين مرتباً بعمره، وما الأولى بالدفع', 'What you owe suppliers by age, and what to pay first'), href: '/app/reports/ap-aging', visible: canPurchases },
+                { title: text('من يدفع في موعده؟', 'Who pays on time?'), question: text('كم يوماً يستغرق كل عميل ليدفع؟', 'How many days does each customer take to pay?'), href: '/app/reports/payment-behavior', visible: canSales },
+                { title: text('التحصيل ووعود الدفع', 'Collections and promises'), question: text('من وعد بالدفع ومن تأخّر؟', 'Who promised to pay, and who is late?'), href: '/app/finance/collections', visible: canSales },
+            ],
         },
         {
-            title:
-                ar
-                    ? 'أعمار الذمم الدائنة'
-                    : 'A/P aging report',
-            description:
-                ar
-                    ? 'مستحقات الموردين موزعة حسب عمر الاستحقاق لتحديد ما يجب دفعه أولاً.'
-                    : 'Supplier payables grouped by aging bucket to show what should be paid first.',
-            href: '/app/reports/ap-aging',
-            icon: ShoppingCart,
-            visible: canViewPurchases,
+            title: text('المخزون', 'Stock'),
+            icon: Boxes,
+            links: [
+                { title: text('ذكاء المخزون', 'Stock insights'), question: text('كم قيمة مخزوني؟ وما الراكد وما الناقص؟', 'What is my stock worth? What is stuck or running low?'), href: '/app/inventory/intelligence' },
+                { title: text('أسعار الشراء', 'Purchase prices'), question: text('هل اشتريت المادة بسعر أغلى هذه المرة؟', 'Did I pay more for a material this time?'), href: '/app/reports/purchase-prices', visible: canPurchases },
+                { title: text('الموردون', 'Suppliers'), question: text('من أشتري منه أكثر؟ وهل يرفع أسعاره؟', 'Whom do I buy from most, and are they raising prices?'), href: '/app/reports/suppliers', visible: canPurchases },
+                { title: text('المخزون والمستودعات', 'Stock and warehouses'), question: text('الكميات الحالية في كل مستودع', 'Current quantities in every warehouse'), href: '/app/inventory' },
+            ],
         },
         {
-            title:
-                ar
-                    ? 'التقارير المجدولة'
-                    : 'Scheduled reports',
-            description:
-                ar
-                    ? 'جهّز تقارير المبيعات والذمم والتحصيل والميزانيات تلقائياً واحفظ لقطة تاريخية لكل تشغيل.'
-                    : 'Automatically generate sales, aging, collections and budget reports with a historical snapshot for each run.',
-            href: '/app/reports/scheduled',
-            icon: CalendarClock,
-            visible:
-                canViewSales
-                || canViewPurchases
-                || canViewCash,
+            title: text('النقد والمصاريف', 'Cash and expenses'),
+            icon: Wallet,
+            links: [
+                { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canCash },
+                { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/finance/petty-expenses', visible: canCash },
+                { title: text('الميزانيات', 'Budgets'), question: text('هل التزمت بالميزانية؟', 'Did I stay within the budget?'), href: '/app/finance/budgets', visible: canCash },
+            ],
         },
+        {
+            title: text('الموظفون', 'Staff'),
+            icon: Users,
+            links: [
+                { title: text('كشف الرواتب', 'Payroll'), question: text('كم استحق كل موظف وكم دفعت له؟', 'What did each employee earn and what was paid?'), href: '/app/staff/payroll' },
+                { title: text('الحضور والغياب', 'Attendance'), question: text('من حضر ومن غاب هذا الشهر؟', 'Who was present or absent this month?'), href: '/app/staff/attendance' },
+            ],
+        },
+        {
+            title: text('الإنتاج', 'Production'),
+            icon: Factory,
+            links: [
+                { title: text('الإنتاج والوصفات', 'Production and recipes'), question: text('كم أنتجت وما المواد التي استُهلكت؟', 'How much did I produce and which materials were used?'), href: '/app/inventory/production' },
+            ],
+        },
+    ];
+
+    const cards: Array<{ label: string; figure: Figure | undefined; icon: LucideIcon; goodWhenUp: boolean; href?: string }> = [
+        { label: text('المبيعات', 'Sales'), figure: overview?.period.revenue, icon: Receipt, goodWhenUp: true },
+        { label: text('الربح الإجمالي', 'Gross profit'), figure: overview?.period.gross_profit, icon: PieChart, goodWhenUp: true },
+        { label: text('المصاريف والأجور', 'Expenses and wages'), figure: overview?.period.expenses, icon: Banknote, goodWhenUp: false },
+        { label: text('صافي الربح', 'Net profit'), figure: overview?.period.net_profit, icon: TrendingUp, goodWhenUp: true, href: '/app/reports/income-statement' },
+        { label: text('صافي حركة النقد', 'Net cash movement'), figure: overview?.period.net_cash, icon: Landmark, goodWhenUp: true },
     ];
 
     return (
         <AppShell>
-            <Head title={ar ? 'التقارير' : 'Reports'} />
+            <Head title={text('التقارير', 'Reports')} />
 
-            <main
-                dir={ar ? 'rtl' : 'ltr'}
-                className="mx-auto w-full max-w-[1680px] px-3 py-5 sm:px-5 lg:px-8"
-            >
-                <section className="rounded-[24px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)]">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--ac-accent)]">
-                        {ar ? 'التقارير' : 'Reports'}
-                    </p>
+            <main dir={ar ? 'rtl' : 'ltr'} className="mx-auto w-full max-w-[1500px] px-3 py-5 sm:px-5 lg:px-8">
+                <header className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                        <h1 className="text-2xl font-bold text-[var(--ac-text)]">{text('التقارير', 'Reports')}</h1>
+                        <p className="mt-1 text-sm text-[var(--ac-text-muted)]">{text('اختر الفترة لترى أرقامك، ثم افتح التقرير الذي يجيب عن سؤالك.', 'Pick a period to see your numbers, then open the report that answers your question.')}</p>
+                    </div>
+                    {canViewReports && (
+                        <div className="flex flex-wrap gap-2">
+                            {readyPeriods.map((key) => (
+                                <button
+                                    key={key}
+                                    type="button"
+                                    onClick={() => setPeriod(key)}
+                                    className={'h-9 rounded-full border px-4 text-xs font-semibold ' + (period === key ? 'border-[var(--ac-accent)] bg-[var(--ac-accent)] text-white' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text)]')}
+                                >
+                                    {periodLabels[key][ar ? 0 : 1]}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </header>
 
-                    <h1 className="mt-1 text-2xl font-bold text-[var(--ac-text)]">
-                        {ar ? 'التقارير المالية' : 'Financial reports'}
-                    </h1>
+                {canViewReports && (
+                    <section className="mt-5">
+                        {failed && <div role="alert" className="rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{text('تعذّر تحميل الأرقام. أعد المحاولة بعد قليل.', 'The numbers could not be loaded. Try again shortly.')}</div>}
 
-                    <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--ac-text-muted)]">
-                        {ar
-                            ? 'تقارير تشغيلية مباشرة من الفواتير والأرصدة الفعلية داخل مساحة العمل.'
-                            : 'Operational reports calculated directly from live invoices and balances in the workspace.'}
-                    </p>
-                </section>
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                            {cards.map((card) => {
+                                const Icon = card.icon;
+                                const change = card.figure ? changePercent(card.figure.value, card.figure.previous) : null;
+                                const good = change === null ? null : (card.goodWhenUp ? change >= 0 : change <= 0);
+                                const body = (
+                                    <>
+                                        <div className="flex items-center justify-between text-[var(--ac-text-muted)]">
+                                            <span className="text-[11px] font-semibold">{card.label}</span>
+                                            <Icon size={15} />
+                                        </div>
+                                        {loading || ! card.figure
+                                            ? <div className="mt-3 h-8 w-28 animate-pulse rounded-lg bg-[var(--ac-surface-soft)]" />
+                                            : <div className={'mt-1 text-2xl font-bold tabular-nums ' + (card.label === text('صافي الربح', 'Net profit') ? (card.figure.value >= 0 ? 'text-emerald-700' : 'text-red-700') : 'text-[var(--ac-text)]')} dir="ltr">{formatAmount(card.figure.value)} <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{currency}</span></div>}
+                                        {card.figure && ! loading && (
+                                            <div className={'mt-2 flex items-center gap-1 text-[11px] font-semibold ' + (change === null ? 'text-[var(--ac-text-muted)]' : good ? 'text-emerald-700' : 'text-red-700')}>
+                                                {change === null ? <Minus size={12} /> : change >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
+                                                {change === null
+                                                    ? text('لا فترة سابقة للمقارنة', 'Nothing to compare with')
+                                                    : <span dir="ltr">{formatAmount(Math.abs(change))}%</span>}
+                                                {change !== null && <span className="font-normal text-[var(--ac-text-muted)]">{text('عن الفترة السابقة', 'vs the previous period')}</span>}
+                                            </div>
+                                        )}
+                                    </>
+                                );
 
-                <section className="mt-5 grid gap-4 md:grid-cols-2">
-                    {reports
-                        .filter(report => report.visible)
-                        .map(report => {
-                        const Icon = report.icon;
+                                return card.href ? (
+                                    <Link key={card.label} href={card.href} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)] transition hover:border-[var(--ac-line-strong)]">{body}</Link>
+                                ) : (
+                                    <div key={card.label} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">{body}</div>
+                                );
+                            })}
+                        </div>
 
-                        return report.href === '/app/reports/scheduled' ? (
-                            <a
-                                key={report.href}
-                                href={report.href}
-                                className="group rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)] transition hover:-translate-y-0.5 hover:border-[var(--ac-line-strong)] hover:bg-[var(--ac-surface-soft)]"
-                            >
-                                <div className="flex items-start gap-4">
-                                    <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] border border-[var(--ac-line)] text-[var(--ac-accent)]">
-                                        <Icon size={19} />
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                        <h2 className="font-bold text-[var(--ac-text)]">
-                                            {report.title}
-                                        </h2>
-                                        <p className="mt-2 text-xs leading-6 text-[var(--ac-text-muted)]">
-                                            {report.description}
-                                        </p>
-                                        <span className="mt-4 inline-flex items-center gap-2 text-[10px] font-semibold text-[var(--ac-accent)]">
-                                            {ar ? 'فتح التقرير' : 'Open report'}
-                                            <ArrowRight
-                                                size={12}
-                                                className={ar ? 'rotate-180' : ''}
-                                            />
-                                        </span>
-                                    </div>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                            {[
+                                { label: text('عليهم لي (ذمم العملاء)', 'Owed to me (customers)'), value: overview?.today.receivables, href: '/app/reports/ar-aging', visible: canSales },
+                                { label: text('عليّ لهم (ذمم الموردين)', 'I owe (suppliers)'), value: overview?.today.payables, href: '/app/reports/ap-aging', visible: canPurchases },
+                                { label: text('قيمة المخزون', 'Stock value'), value: overview?.today.stock_value, href: '/app/inventory/intelligence', visible: true },
+                            ].filter((item) => item.visible).map((item) => (
+                                <Link key={item.label} href={item.href} className="flex items-center justify-between rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-3 text-sm hover:border-[var(--ac-line-strong)]">
+                                    <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{item.label}<span className="ms-2 font-normal">{text('الآن', 'now')}</span></span>
+                                    <b className="tabular-nums" dir="ltr">{item.value === undefined || loading ? '…' : formatAmount(item.value)} <span className="text-[10px] font-semibold text-[var(--ac-text-muted)]">{currency}</span></b>
+                                </Link>
+                            ))}
+                        </div>
+                    </section>
+                )}
+
+                <section className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {groups.map((group) => {
+                        const Icon = group.icon;
+                        const links = group.links.filter((link) => link.visible !== false);
+
+                        if (links.length === 0) {
+                            return null;
+                        }
+
+                        return (
+                            <div key={group.title} className="rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">
+                                <div className="mb-2 flex items-center gap-2">
+                                    <span className="flex size-9 items-center justify-center rounded-[12px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]"><Icon size={17} /></span>
+                                    <h2 className="text-base font-bold text-[var(--ac-text)]">{group.title}</h2>
                                 </div>
-                            </a>
-                        ) : (
-                            <Link
-                                key={report.href}
-                                href={report.href}
-                                className="group rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)] transition hover:-translate-y-0.5 hover:border-[var(--ac-line-strong)] hover:bg-[var(--ac-surface-soft)]"
-                            >
-                                <div className="flex items-start gap-4">
-                                    <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] border border-[var(--ac-line)] text-[var(--ac-accent)]">
-                                        <Icon size={19} />
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                        <h2 className="font-bold text-[var(--ac-text)]">
-                                            {report.title}
-                                        </h2>
-                                        <p className="mt-2 text-xs leading-6 text-[var(--ac-text-muted)]">
-                                            {report.description}
-                                        </p>
-                                        <span className="mt-4 inline-flex items-center gap-2 text-[10px] font-semibold text-[var(--ac-accent)]">
-                                            {ar ? 'فتح التقرير' : 'Open report'}
-                                            <ArrowRight
-                                                size={12}
-                                                className={ar ? 'rotate-180' : ''}
-                                            />
-                                        </span>
-                                    </div>
-                                </div>
-                            </Link>
+                                <ul className="divide-y divide-[var(--ac-line)]">
+                                    {links.map((link) => (
+                                        <li key={link.title}>
+                                            <Link href={link.href} className="group flex items-center justify-between gap-3 py-2.5">
+                                                <span className="min-w-0">
+                                                    <span className="block text-sm font-semibold text-[var(--ac-text)] group-hover:text-[var(--ac-accent)]">{link.title}</span>
+                                                    <span className="block text-xs text-[var(--ac-text-muted)]">{link.question}</span>
+                                                </span>
+                                                <ArrowRight size={14} className={'shrink-0 text-[var(--ac-text-muted)] ' + (ar ? 'rotate-180' : '')} />
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
                         );
                     })}
                 </section>
+
+                <details className="mt-6 rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                    <summary className="flex cursor-pointer items-center gap-2 text-sm font-bold text-[var(--ac-text)]">
+                        <Package size={16} />
+                        {text('أدوات متقدمة (للمحاسب)', 'Advanced tools (for the accountant)')}
+                    </summary>
+                    <div className="mt-3 grid gap-3 md:grid-cols-3">
+                        {[
+                            { title: text('استوديو التقارير', 'Report studio'), description: text('40 تحليلاً: مقارنة الفترات، الانحرافات، الباريتو، السيناريوهات، وغيرها.', '40 analyses: period comparison, variances, Pareto, scenarios and more.'), href: '/app/reports/studio', icon: Sparkles },
+                            { title: text('منشئ التقارير', 'Report builder'), description: text('ابنِ تقريراً بأعمدتك وفلاترك واحفظه.', 'Build a report with your own columns and filters, and save it.'), href: '/app/reports/builder', icon: BarChart3 },
+                            { title: text('التقارير المجدولة', 'Scheduled reports'), description: text('تقارير تُجهَّز تلقائياً ولكل تشغيل لقطة محفوظة.', 'Reports prepared automatically, each run saved as a snapshot.'), href: '/app/reports/scheduled', icon: CalendarClock, visible: canSales || canPurchases || canCash },
+                        ].filter((tool) => tool.visible !== false).map((tool) => {
+                            const Icon = tool.icon;
+
+                            return tool.href === '/app/reports/scheduled' ? (
+                                <a key={tool.href} href={tool.href} className="rounded-[14px] border border-[var(--ac-line)] p-3 hover:bg-[var(--ac-surface-soft)]">
+                                    <div className="flex items-center gap-2 text-sm font-bold"><Icon size={15} className="text-[var(--ac-accent)]" />{tool.title}</div>
+                                    <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{tool.description}</p>
+                                </a>
+                            ) : (
+                                <Link key={tool.href} href={tool.href} className="rounded-[14px] border border-[var(--ac-line)] p-3 hover:bg-[var(--ac-surface-soft)]">
+                                    <div className="flex items-center gap-2 text-sm font-bold"><Icon size={15} className="text-[var(--ac-accent)]" />{tool.title}</div>
+                                    <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{tool.description}</p>
+                                </Link>
+                            );
+                        })}
+                    </div>
+                </details>
             </main>
         </AppShell>
     );
