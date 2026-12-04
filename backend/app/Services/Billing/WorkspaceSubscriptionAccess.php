@@ -44,6 +44,12 @@ final class WorkspaceSubscriptionAccess
             ->where('organization_id', $organizationId)
             ->first();
 
+        if ($account?->billing_source === 'trial') {
+            return $account->status === 'trialing'
+                && $account->trial_ends_at !== null
+                && now()->lt($account->trial_ends_at);
+        }
+
         if ($account?->billing_source === 'manual') {
             return in_array($account->status, ['active', 'trialing'], true)
                 && $account->current_period_end !== null

@@ -41,7 +41,7 @@ class BillingCheckoutController extends Controller
             )
             ->first();
 
-        if ($existing && ! in_array(
+        if ($existing && $existing->billing_source !== 'trial' && ! in_array(
             $existing->status,
             [null, 'canceled', 'incomplete_expired'],
             true,

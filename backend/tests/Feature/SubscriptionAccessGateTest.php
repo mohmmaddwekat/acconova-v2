@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Organizations\CreateOrganization;
 use App\Models\BillingAccount;
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\Billing\WorkspaceSubscriptionAccess;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -213,5 +215,34 @@ class SubscriptionAccessGateTest extends TestCase
         );
 
         return [$user, $organization];
+    }
+
+    public function test_new_workspace_gets_trial_then_is_locked_until_paid(): void
+    {
+        config(['billing.trial_days' => 14]);
+        $this->enableGate();
+
+        $owner = User::factory()->create();
+        $organization = app(CreateOrganization::class)->execute($owner, ['name' => 'Trial Co']);
+
+        $account = BillingAccount::query()->where('organization_id', $organization->id)->first();
+        $this->assertSame('trialing', $account->status);
+        $this->assertTrue($account->trial_ends_at->between(now()->addDays(13), now()->addDays(15)));
+
+        $access = app(WorkspaceSubscriptionAccess::class);
+        $this->assertTrue($access->organizationHasAccess($organization->id));
+
+        $this->travel(15)->days();
+        $this->assertFalse($access->organizationHasAccess($organization->id));
+    }
+
+    public function test_no_trial_is_created_when_trial_days_is_zero(): void
+    {
+        config(['billing.trial_days' => 0]);
+        $this->enableGate();
+
+        $organization = app(CreateOrganization::class)->execute(User::factory()->create(), ['name' => 'No Trial']);
+
+        $this->assertDatabaseMissing('billing_accounts', ['organization_id' => $organization->id]);
     }
 }
