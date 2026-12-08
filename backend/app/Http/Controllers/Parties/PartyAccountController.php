@@ -553,6 +553,10 @@ class PartyAccountController extends Controller
                 )
                 ->values();
 
+        if ($scope === 'all') {
+            $periodRows = $this->collapseOffsetRows($periodRows);
+        }
+
         $running =
             (float) $openingBalance;
 
@@ -1322,6 +1326,8 @@ class PartyAccountController extends Controller
             'status' => $adjustment->status,
             'method' => null,
             'editable' => $adjustment->status === PartyAdjustment::STATUS_POSTED && $adjustment->offset_group === null,
+            'offset_group' => $adjustment->offset_group,
+            'document_number' => $adjustment->document?->number,
             'adjustment_reason' => $adjustment->reason,
             'adjustment_notes' => $adjustment->notes,
             'sort_key' => '4-'.str_pad((string) $adjustment->id, 12, '0', STR_PAD_LEFT),
@@ -1449,6 +1455,58 @@ class PartyAccountController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * A balanced invoice offset is one non-cash event in the combined statement.
+     * Keep raw entries for side positions and preserve unmatched entries (for example,
+     * when permissions or different opening-balance cutoffs hide one side).
+     */
+    private function collapseOffsetRows(Collection $entries): Collection
+    {
+        $keyFor = static fn (array $entry): string => $entry['offset_group'].'|'.$entry['date'].'|'.$entry['currency'];
+        $groups = $entries->filter(fn (array $entry): bool => ! empty($entry['offset_group']))->groupBy($keyFor);
+        $merged = [];
+
+        foreach ($groups as $key => $group) {
+            $customer = round((float) $group->sum('effect_customer'), 4);
+            $supplier = round((float) $group->sum('effect_supplier'), 4);
+            if ($customer >= 0 || abs($customer - $supplier) > 0.00005) {
+                continue;
+            }
+
+            $first = $group->first();
+            $merged[$key] = [
+                ...$first,
+                'id' => 'offset-'.$key,
+                'side' => 'both',
+                'type' => 'offset',
+                'reference' => $group->pluck('reference')->implode(' / '),
+                'description' => $group->pluck('document_number')->filter()->unique()->implode(' / '),
+                'offset_sale_numbers' => $group->where('side', 'customer')->pluck('document_number')->filter()->unique()->values()->all(),
+                'offset_purchase_numbers' => $group->where('side', 'supplier')->pluck('document_number')->filter()->unique()->values()->all(),
+                'amount' => number_format(-$customer, 4, '.', ''),
+                'effect_customer' => $customer,
+                'effect_supplier' => $supplier,
+                'editable' => false,
+            ];
+        }
+
+        return $entries->map(function (array $entry) use ($keyFor, &$merged): ?array {
+            if (empty($entry['offset_group'])) {
+                return $entry;
+            }
+
+            $key = $keyFor($entry);
+            if (! array_key_exists($key, $merged)) {
+                return $entry;
+            }
+
+            $row = $merged[$key];
+            $merged[$key] = null;
+
+            return $row;
+        })->filter()->values();
     }
 
     private function scopeEffect(

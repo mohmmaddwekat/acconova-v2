@@ -55,6 +55,8 @@ type TransactionType =
     | 'all'
     | 'invoice'
     | 'cash'
+    | 'offset'
+    | 'adjustment'
     | 'opening_balance';
 
 type OpeningBalance = {
@@ -85,8 +87,8 @@ type AccountTransactionItem = {
 type AccountTransaction = {
     id: string;
     source_id: number;
-    side: 'customer' | 'supplier';
-    type: 'invoice' | 'cash' | 'opening_balance' | 'settlement' | 'adjustment';
+    side: 'customer' | 'supplier' | 'both';
+    type: 'invoice' | 'cash' | 'opening_balance' | 'settlement' | 'adjustment' | 'offset';
     date: string;
     reference: string;
     description: string;
@@ -103,6 +105,9 @@ type AccountTransaction = {
     unallocated?: string;
     editable?: boolean;
     adjustment_reason?: string | null;
+    offset_group?: string | null;
+    offset_sale_numbers?: string[];
+    offset_purchase_numbers?: string[];
     balance_due?: string;
 };
 
@@ -383,6 +388,14 @@ function transactionLabel(
             : 'Opening balance';
     }
 
+    if (transaction.type === 'offset' || transaction.offset_group) {
+        return ar ? 'مقاصة' : 'Invoice offset';
+    }
+
+    if (transaction.type === 'settlement') {
+        return ar ? 'تسوية' : 'Settlement';
+    }
+
     if (transaction.type === 'adjustment') {
         return ar ? 'فروقات' : 'Difference';
     }
@@ -435,6 +448,15 @@ function transactionDescription(
         return ar
             ? 'رصيد مدور من الفترة السابقة'
             : 'Balance brought forward';
+    }
+
+    if (transaction.type === 'offset') {
+        const amount = toNumber(transaction.amount).toLocaleString('en', { maximumFractionDigits: 4 }) + ' ' + transaction.currency;
+        const sales = transaction.offset_sale_numbers?.join(' / ') || '—';
+        const purchases = transaction.offset_purchase_numbers?.join(' / ') || '—';
+        return ar
+            ? 'مقاصة بقيمة ' + amount + ' — بيع: ' + sales + ' — شراء: ' + purchases + ' — بدون حركة نقدية أو تغيير في صافي الرصيد'
+            : 'Offset of ' + amount + ' — Sales: ' + sales + ' — Purchases: ' + purchases + ' — No cash or net balance change';
     }
 
     return transaction.description;
@@ -949,9 +971,9 @@ export default function PartyAccount({
                             const typeMatches =
                                 transactionType ===
                                     'all'
-                                || transaction
-                                    .type ===
-                                    transactionType;
+                                || (transactionType === 'offset' && Boolean(transaction.offset_group))
+                                || (transactionType === 'adjustment' && transaction.type === 'adjustment' && !transaction.offset_group)
+                                || (transactionType !== 'adjustment' && transaction.type === transactionType);
 
                             if (
                                 ! typeMatches
@@ -2388,6 +2410,8 @@ export default function PartyAccount({
                                             <option value="cash">
                                                 {ar ? 'القبض والدفع' : 'Receipts & payments'}
                                             </option>
+                                            <option value="offset">{ar ? 'المقاصات' : 'Invoice offsets'}</option>
+                                            <option value="adjustment">{ar ? 'قيود الفروقات' : 'Difference entries'}</option>
                                             <option value="opening_balance">
                                                 {ar ? 'الرصيد المدور' : 'Opening balance'}
                                             </option>

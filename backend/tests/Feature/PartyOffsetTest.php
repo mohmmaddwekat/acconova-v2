@@ -32,11 +32,35 @@ class PartyOffsetTest extends TestCase
         $this->assertDatabaseHas('financial_documents', ['id' => $purchaseId, 'status' => 'partially_paid', 'balance_due' => '4000.0000']);
         $this->assertDatabaseCount('cash_movements', 0);
 
+        $query = '?date_from=2026-01-01&date_to='.now()->toDateString();
+        $combined = $this->getJson("/api/parties/{$partyId}/account".$query.'&scope=all')->assertOk()->json();
+        $offset = collect($combined['transactions'])->where('type', 'offset')->sole();
+        $this->assertSame('5000.0000', $offset['amount']);
+        $this->assertSame('0.0000', $offset['debit']);
+        $this->assertSame('0.0000', $offset['credit']);
+        $this->assertSame('-4000.0000', $offset['balance']);
+        $this->assertSame('-4000.0000', $combined['summary']['closing_balance']);
+        $this->assertCount(2, collect($combined['transactions'])->where('type', 'invoice'));
+        $this->assertCount(1, $offset['offset_sale_numbers']);
+        $this->assertCount(1, $offset['offset_purchase_numbers']);
+        $this->assertSame('0.0000', $combined['positions']['customer']);
+        $this->assertSame('4000.0000', $combined['positions']['supplier']);
+
+        foreach (['customer', 'supplier'] as $scope) {
+            $side = $this->getJson("/api/parties/{$partyId}/account".$query.'&scope='.$scope)->assertOk()->json();
+            $line = collect($side['transactions'])->where('type', 'adjustment')->sole();
+            $this->assertSame($result['group'], $line['offset_group']);
+            $this->assertSame('5000.0000', $line['credit']);
+        }
+
         $this->postJson("/api/parties/offsets/{$result['group']}/void", ['reason' => 'خطأ'])
             ->assertOk()->assertJsonPath('data.voided', 2);
 
         $this->assertDatabaseHas('financial_documents', ['id' => $saleId, 'status' => 'issued', 'balance_due' => '5000.0000']);
         $this->assertDatabaseHas('financial_documents', ['id' => $purchaseId, 'status' => 'issued', 'balance_due' => '9000.0000']);
+        $afterVoid = $this->getJson("/api/parties/{$partyId}/account".$query.'&scope=all')->assertOk()->json();
+        $this->assertCount(0, collect($afterVoid['transactions'])->where('type', 'offset'));
+        $this->assertSame('-4000.0000', $afterVoid['summary']['closing_balance']);
     }
 
     public function test_partial_amount_is_capped_and_single_role_party_is_rejected(): void
