@@ -332,6 +332,48 @@ class ReportOverviewTest extends TestCase
             ->assertOk()->assertJsonPath('data.closing', -200);
     }
 
+    public function test_partner_cash_box_counts_actual_cash_but_not_approved_profit_and_respects_corrections(): void
+    {
+        $this->signIn();
+        $date = now()->toDateString();
+        $earlier = now()->subDay()->toDateString();
+        $url = '/api/finance/partners';
+        $first = $this->postJson($url, ['name' => 'First', 'ownership_percent' => 60, 'profit_percent' => 60])->assertOk()->json('data.id');
+        $second = $this->postJson($url, ['name' => 'Second', 'ownership_percent' => 40, 'profit_percent' => 40])->assertOk()->json('data.id');
+        $this->postJson($url, ['name' => 'Extra', 'ownership_percent' => 1, 'profit_percent' => 1])->assertUnprocessable();
+
+        $distribution = ['period_from' => $earlier, 'period_to' => $date, 'occurred_on' => $date, 'amount' => 1000, 'confirmed' => true];
+        $distributionId = $this->postJson($url.'/distributions', $distribution)->assertOk()->json('data.id');
+        $this->postJson($url.'/distributions', $distribution)->assertUnprocessable();
+        $report = '/api/reports/cash-box?from='.$date.'&to='.$date;
+        $this->getJson($report)->assertOk()->assertJsonPath('data.closing', 0);
+
+        $movement = ['partner_id' => $first, 'kind' => 'capital_deposit', 'amount' => 2000, 'occurred_on' => $earlier, 'method' => 'cash', 'confirmed' => true];
+        $this->postJson($url.'/entries', $movement)->assertOk();
+        $movement = [...$movement, 'kind' => 'profit_payment', 'occurred_on' => $date, 'amount' => 300];
+        $this->postJson($url.'/entries', [...$movement, 'confirmed' => false])->assertUnprocessable();
+        $id = $this->postJson($url.'/entries', $movement)->assertOk()->json('data.id');
+        $this->postJson($url.'/entries', [...$movement, 'partner_id' => $second, 'kind' => 'draw', 'amount' => 50])->assertOk();
+        $this->getJson($report)->assertOk()->assertJsonPath('data.opening', 2000)->assertJsonPath('data.outgoing', 350)->assertJsonPath('data.closing', 1650);
+        $replacement = $this->patchJson($url.'/entries/'.$id, [...$movement, 'amount' => 250])->assertOk()->json('data.id');
+        $this->getJson($report)->assertOk()->assertJsonPath('data.outgoing', 300)->assertJsonPath('data.closing', 1700);
+        $review = $this->getJson('/api/reports/cash-box/review?from='.$date.'&to='.$date.'&category=partner_profit_payment')->assertOk()->json('data.statement');
+        $this->assertEquals(1, $review['total']);
+        $this->assertEquals(250, $review['data'][0]['outgoing']);
+        $this->assertSame('partner', $review['data'][0]['source']);
+
+        $partners = collect($this->getJson($url.'?from='.$earlier.'&to='.$date)->assertOk()->json('data.partners'))->keyBy('id');
+        $this->assertEquals(600, $partners[$first]['profit']);
+        $this->assertEquals(350, $partners[$first]['remaining']);
+        $this->assertEquals(350, $partners[$second]['remaining']);
+
+        $this->deleteJson($url.'/entries/'.$replacement)->assertOk();
+        $this->getJson($report)->assertOk()->assertJsonPath('data.outgoing', 50)->assertJsonPath('data.closing', 1950);
+        $this->deleteJson($url.'/distributions/'.$distributionId)->assertOk();
+        $this->getJson($report)->assertOk()->assertJsonPath('data.closing', 1950);
+        $this->assertDatabaseCount('cash_movements', 0);
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([
