@@ -103,57 +103,87 @@ class CashBoxReviewController extends Controller
             'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'confirmed' => ['required', 'accepted'],
         ]);
-        $actor = (int) $request->user()->id;
-        $movement = DB::transaction(function () use ($request, $adjustment, $data, $actor, $adjustments, $cash, $periods, $approvals): CashMovement {
-            $entry = PartyAdjustment::query()->lockForUpdate()->findOrFail($adjustment);
-            $party = Party::query()->findOrFail($entry->party_id);
-            abort_unless($request->user()->can('view', $party), 403);
-            $incoming = $entry->side === 'customer' && $entry->direction === 'we_owe';
-            $outgoing = $entry->side === 'supplier' && $entry->direction === 'owed_to_us';
-            if ($entry->status !== PartyAdjustment::STATUS_POSTED || $entry->offset_group || $entry->financial_document_id || (! $incoming && ! $outgoing)) {
-                throw ValidationException::withMessages(['adjustment' => ['Only active, standalone debt-reducing differences can be converted.']]);
-            }
-
-            FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.sales.manage' : 'finance.purchases.manage');
-            FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.cash.receive' : 'finance.cash.pay');
-            $date = $entry->adjustment_date->toDateString();
-            if (abs((float) $entry->amount - (float) $data['amount']) > 0.00005 || $date !== $data['date']) {
-                throw ValidationException::withMessages(['adjustment' => ['The difference has changed; refresh the report.']]);
-            }
-
-            $periods->assertOpen($date);
-            $direction = $incoming ? 'incoming' : 'outgoing';
-            $duplicate = CashMovement::query()->where('party_id', $entry->party_id)
-                ->where('currency', $entry->currency)->where('direction', $direction)
-                ->whereIn('status', ['draft', 'posted'])->whereNull('reversal_of_id')
-                ->whereDate('movement_date', '>=', $entry->adjustment_date->copy()->subDays(3)->toDateString())
-                ->whereDate('movement_date', '<=', $entry->adjustment_date->copy()->addDays(3)->toDateString())
-                ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])->exists();
-            if ($duplicate) {
-                throw ValidationException::withMessages(['adjustment' => ['A similar payment already exists. Review it before converting.']]);
-            }
-
-            $reference = 'Converted '.$entry->number;
-            $adjustments->void($entry, $reference, $actor);
-            $draft = $cash->createDraft([
-                'party_id' => $entry->party_id,
-                'direction' => $direction,
-                'category' => $incoming ? 'customer_receipt' : 'supplier_payment',
-                'amount' => $entry->amount,
-                'currency' => $entry->currency,
-                'movement_date' => $date,
-                'method' => $data['method'],
-                'reference' => $reference,
-                'notes' => trim($reference.' | '.$entry->reason.' | '.$entry->notes),
-                'allocations' => [],
-            ], $actor);
-            if ($outgoing) {
-                $approvals->assertPaymentApproved($draft, $actor);
-            }
-
-            return $cash->post($draft, $actor);
-        }, 3);
+        $movement = DB::transaction(fn () => $this->convertEntry($request, $adjustment, $data, $adjustments, $cash, $periods, $approvals), 3);
 
         return response()->json(['data' => ['id' => $movement->id, 'number' => $movement->number]]);
+    }
+
+    public function convertBatch(Request $request, PartyAdjustmentService $adjustments, CashMovementService $cash, AccountingPeriodService $periods, ApprovalWorkflowService $approvals): JsonResponse
+    {
+        $this->authorizeReports($request);
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
+        $data = $request->validate([
+            'method' => ['required', 'in:cash,bank_transfer'],
+            'confirmed' => ['required', 'accepted'],
+            'entries' => ['required', 'array', 'min:1', 'max:100'],
+            'entries.*.id' => ['required', 'integer', 'distinct'],
+            'entries.*.amount' => ['required', 'numeric', 'gt:0'],
+            'entries.*.date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ]);
+
+        $converted = DB::transaction(function () use ($request, $data, $adjustments, $cash, $periods, $approvals): array {
+            $results = [];
+            $entries = collect($data['entries'])->sortBy('id');
+            foreach ($entries as $entry) {
+                $movement = $this->convertEntry($request, (int) $entry['id'], [...$entry, 'method' => $data['method']], $adjustments, $cash, $periods, $approvals);
+                $results[] = ['adjustment_id' => (int) $entry['id'], 'id' => $movement->id, 'number' => $movement->number];
+            }
+
+            return $results;
+        }, 3);
+
+        return response()->json(['data' => ['count' => count($converted), 'movements' => $converted]]);
+    }
+
+    private function convertEntry(Request $request, int $adjustment, array $data, PartyAdjustmentService $adjustments, CashMovementService $cash, AccountingPeriodService $periods, ApprovalWorkflowService $approvals): CashMovement
+    {
+        $actor = (int) $request->user()->id;
+        $entry = PartyAdjustment::query()->lockForUpdate()->findOrFail($adjustment);
+        $party = Party::query()->findOrFail($entry->party_id);
+        abort_unless($request->user()->can('view', $party), 403);
+        $incoming = $entry->side === 'customer' && $entry->direction === 'we_owe';
+        $outgoing = $entry->side === 'supplier' && $entry->direction === 'owed_to_us';
+        if ($entry->status !== PartyAdjustment::STATUS_POSTED || $entry->offset_group || $entry->financial_document_id || (! $incoming && ! $outgoing)) {
+            throw ValidationException::withMessages(['adjustment' => ['Only active, standalone debt-reducing differences can be converted.']]);
+        }
+
+        FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.sales.manage' : 'finance.purchases.manage');
+        FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.cash.receive' : 'finance.cash.pay');
+        $date = $entry->adjustment_date->toDateString();
+        if (abs((float) $entry->amount - (float) $data['amount']) > 0.00005 || $date !== $data['date']) {
+            throw ValidationException::withMessages(['adjustment' => ['The difference has changed; refresh the report.']]);
+        }
+
+        $periods->assertOpen($date);
+        $direction = $incoming ? 'incoming' : 'outgoing';
+        $duplicate = CashMovement::query()->where('party_id', $entry->party_id)
+            ->where('currency', $entry->currency)->where('direction', $direction)
+            ->whereIn('status', ['draft', 'posted'])->whereNull('reversal_of_id')
+            ->whereDate('movement_date', '>=', $entry->adjustment_date->copy()->subDays(3)->toDateString())
+            ->whereDate('movement_date', '<=', $entry->adjustment_date->copy()->addDays(3)->toDateString())
+            ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])->exists();
+        if ($duplicate) {
+            throw ValidationException::withMessages(['adjustment' => ['A similar payment already exists. Review it before converting.']]);
+        }
+
+        $reference = 'Converted '.$entry->number;
+        $adjustments->void($entry, $reference, $actor);
+        $draft = $cash->createDraft([
+            'party_id' => $entry->party_id,
+            'direction' => $direction,
+            'category' => $incoming ? 'customer_receipt' : 'supplier_payment',
+            'amount' => $entry->amount,
+            'currency' => $entry->currency,
+            'movement_date' => $date,
+            'method' => $data['method'],
+            'reference' => $reference,
+            'notes' => trim($reference.' | '.$entry->reason.' | '.$entry->notes),
+            'allocations' => [],
+        ], $actor);
+        if ($outgoing) {
+            $approvals->assertPaymentApproved($draft, $actor);
+        }
+
+        return $cash->post($draft, $actor);
     }
 }

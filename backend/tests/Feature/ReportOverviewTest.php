@@ -299,6 +299,39 @@ class ReportOverviewTest extends TestCase
             ->assertJsonPath('data.adjustments.total', 0);
     }
 
+    public function test_cash_review_batch_is_atomic_and_converts_full_selected_amounts(): void
+    {
+        $organization = $this->signIn();
+        $date = now()->toDateString();
+        $party = DB::table('parties')->insertGetId([
+            'organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Supplier', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('party_roles')->insert(['party_id' => $party, 'role' => 'supplier', 'created_at' => now(), 'updated_at' => now()]);
+        $entries = [];
+        foreach ([120, 80] as $amount) {
+            $id = DB::table('party_adjustments')->insertGetId([
+                'organization_id' => $organization->id, 'party_id' => $party, 'number' => 'ADJ-BATCH-'.$amount, 'side' => 'supplier',
+                'direction' => 'owed_to_us', 'amount' => $amount, 'currency' => 'ILS', 'adjustment_date' => $date,
+                'reason' => 'Actual payment', 'status' => 'posted', 'created_by' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $entries[] = ['id' => $id, 'amount' => $amount, 'date' => $date];
+        }
+
+        $url = '/api/reports/cash-box/review/convert-batch';
+        $payload = ['method' => 'bank_transfer', 'confirmed' => true, 'entries' => $entries];
+        $this->postJson($url, [...$payload, 'confirmed' => false])->assertUnprocessable();
+        $this->postJson($url, [...$payload, 'entries' => [$entries[0], [...$entries[1], 'amount' => 81]]])->assertUnprocessable();
+        $this->assertEquals(2, DB::table('party_adjustments')->where('party_id', $party)->where('status', 'posted')->count());
+        $this->assertEquals(0, DB::table('cash_movements')->where('party_id', $party)->count());
+
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.count', 2);
+        $this->assertEquals(2, DB::table('party_adjustments')->where('party_id', $party)->where('status', 'voided')->count());
+        $this->assertEquals(200, DB::table('cash_movements')->where('party_id', $party)->where('status', 'posted')->sum('amount'));
+        $this->postJson($url, $payload)->assertUnprocessable();
+        $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)
+            ->assertOk()->assertJsonPath('data.closing', -200);
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([
