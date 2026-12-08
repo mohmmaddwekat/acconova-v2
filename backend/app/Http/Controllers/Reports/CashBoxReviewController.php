@@ -41,9 +41,10 @@ class CashBoxReviewController extends Controller
             ->where('c.currency', $currency)
             ->where('c.status', 'posted')
             ->whereNull('c.reversal_of_id')
-            ->whereBetween('c.movement_date', [$start, $summary['to']])
+            ->whereDate('c.movement_date', '>=', $start)
+            ->whereDate('c.movement_date', '<=', $summary['to'])
             ->where(fn ($query) => $query->where('c.method', '!=', 'check')->orWhere(fn ($check) => $check->where('c.method', 'check')->where('c.check_status', 'cleared')))
-            ->selectRaw("c.id, c.movement_date as movement_day, 'cash' as source, c.number, coalesce(nullif(p.company_name, ''), p.name) as party_name, c.category, c.method, c.notes, case when c.direction = 'incoming' then c.amount else 0 end as incoming, case when c.direction = 'outgoing' then c.amount else 0 end as outgoing");
+            ->selectRaw("c.id, date(c.movement_date) as movement_day, 'cash' as source, c.number, coalesce(nullif(p.company_name, ''), p.name) as party_name, c.category, c.method, c.notes, case when c.direction = 'incoming' then c.amount else 0 end as incoming, case when c.direction = 'outgoing' then c.amount else 0 end as outgoing");
         $staff = DB::table('staff_entries as s')
             ->join('staff_members as m', 'm.id', '=', 's.staff_member_id')
             ->where('s.organization_id', $organization)
@@ -51,8 +52,9 @@ class CashBoxReviewController extends Controller
             ->where('m.currency', $currency)
             ->whereNull('s.deleted_at')
             ->whereIn('s.kind', ['payment', 'advance'])
-            ->whereBetween('s.occurred_on', [$start, $summary['to']])
-            ->selectRaw("s.id, s.occurred_on as movement_day, 'staff' as source, null as number, m.name as party_name, 'staff_disbursement' as category, 'staff_unspecified' as method, null as notes, 0 as incoming, -s.amount as outgoing");
+            ->whereDate('s.occurred_on', '>=', $start)
+            ->whereDate('s.occurred_on', '<=', $summary['to'])
+            ->selectRaw("s.id, date(s.occurred_on) as movement_day, 'staff' as source, null as number, m.name as party_name, 'staff_disbursement' as category, 'staff_unspecified' as method, null as notes, 0 as incoming, -s.amount as outgoing");
 
         $statement = DB::query()->fromSub($movements->unionAll($staff), 'movements')
             ->select('movements.*')
@@ -73,8 +75,9 @@ class CashBoxReviewController extends Controller
             ->where('a.organization_id', $organization)
             ->where('a.currency', $currency)
             ->where('a.status', 'posted')
-            ->whereBetween('a.adjustment_date', [$summary['from'], $summary['to']])
-            ->selectRaw("a.id, a.party_id, a.number, a.side, a.direction, a.amount, a.adjustment_date, a.reason, a.notes, a.offset_group, a.financial_document_id, coalesce(nullif(p.company_name, ''), p.name) as party_name");
+            ->whereDate('a.adjustment_date', '>=', $summary['from'])
+            ->whereDate('a.adjustment_date', '<=', $summary['to'])
+            ->selectRaw("a.id, a.party_id, a.number, a.side, a.direction, a.amount, date(a.adjustment_date) as adjustment_date, a.reason, a.notes, a.offset_group, a.financial_document_id, coalesce(nullif(p.company_name, ''), p.name) as party_name");
         $candidates = (clone $adjustments)->whereNull('a.offset_group')->whereNull('a.financial_document_id');
         $possibleIncoming = (float) (clone $candidates)->where('a.side', 'customer')->where('a.direction', 'we_owe')->sum('a.amount');
         $possibleOutgoing = (float) (clone $candidates)->where('a.side', 'supplier')->where('a.direction', 'owed_to_us')->sum('a.amount');
@@ -123,7 +126,8 @@ class CashBoxReviewController extends Controller
             $duplicate = CashMovement::query()->where('party_id', $entry->party_id)
                 ->where('currency', $entry->currency)->where('direction', $direction)
                 ->whereIn('status', ['draft', 'posted'])->whereNull('reversal_of_id')
-                ->whereBetween('movement_date', [$entry->adjustment_date->copy()->subDays(3)->toDateString(), $entry->adjustment_date->copy()->addDays(3)->toDateString()])
+                ->whereDate('movement_date', '>=', $entry->adjustment_date->copy()->subDays(3)->toDateString())
+                ->whereDate('movement_date', '<=', $entry->adjustment_date->copy()->addDays(3)->toDateString())
                 ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])->exists();
             if ($duplicate) {
                 throw ValidationException::withMessages(['adjustment' => ['A similar payment already exists. Review it before converting.']]);

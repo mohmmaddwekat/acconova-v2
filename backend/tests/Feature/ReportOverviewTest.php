@@ -293,6 +293,10 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(1, DB::table('cash_movements')->where('party_id', $party)->where('status', 'posted')->count());
         $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)
             ->assertOk()->assertJsonPath('data.closing', -500);
+        $this->getJson('/api/reports/cash-box/review?from='.$date.'&to='.$date)
+            ->assertOk()->assertJsonPath('data.statement.total', 1)
+            ->assertJsonPath('data.statement.data.0.movement_day', $date)
+            ->assertJsonPath('data.adjustments.total', 0);
     }
 
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void

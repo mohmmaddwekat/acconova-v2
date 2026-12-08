@@ -25,13 +25,13 @@ class CashBoxReportService
             ->where('currency', $currency)
             ->where('status', 'posted')
             ->whereNull('reversal_of_id')
-            ->when($openingDate, fn ($q) => $q->where('movement_date', '>=', $openingDate))
-            ->where('movement_date', '<=', $end);
+            ->when($openingDate, fn ($q) => $q->whereDate('movement_date', '>=', $openingDate))
+            ->whereDate('movement_date', '<=', $end);
 
         // Unsettled cheques are instruments, not money in the cash box.
         $settled = (clone $movements)->where(fn ($q) => $q->where('method', '!=', 'check')
             ->orWhere(fn ($check) => $check->where('method', 'check')->where('check_status', 'cleared')));
-        $before = (float) (clone $settled)->where('movement_date', '<', $start)
+        $before = (float) (clone $settled)->whereDate('movement_date', '<', $start)
             ->selectRaw("coalesce(sum(case when direction = 'incoming' then amount else -amount end), 0) as net")->value('net');
 
         $staff = DB::table('staff_entries as s')
@@ -41,13 +41,13 @@ class CashBoxReportService
             ->where('m.currency', $currency)
             ->whereNull('s.deleted_at')
             ->whereIn('kind', ['payment', 'advance'])
-            ->when($openingDate, fn ($q) => $q->where('occurred_on', '>=', $openingDate))
-            ->where('occurred_on', '<=', $end);
+            ->when($openingDate, fn ($q) => $q->whereDate('occurred_on', '>=', $openingDate))
+            ->whereDate('occurred_on', '<=', $end);
 
-        $staffBefore = -(float) (clone $staff)->where('occurred_on', '<', $start)->sum('amount');
-        $staffPaid = -(float) (clone $staff)->where('occurred_on', '>=', $start)->sum('amount');
+        $staffBefore = -(float) (clone $staff)->whereDate('occurred_on', '<', $start)->sum('amount');
+        $staffPaid = -(float) (clone $staff)->whereDate('occurred_on', '>=', $start)->sum('amount');
 
-        $rows = (clone $settled)->where('movement_date', '>=', $start)
+        $rows = (clone $settled)->whereDate('movement_date', '>=', $start)
             ->selectRaw('direction, method, category, sum(amount) as amount')
             ->groupBy('direction', 'method', 'category')->get();
         $categories = [];
