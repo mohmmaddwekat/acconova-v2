@@ -3,6 +3,7 @@
 namespace App\Services\Finance;
 
 use App\Models\CashMovement;
+use App\Models\FinancePartnerEntry;
 use App\Models\FinancialDocument;
 use App\Models\LedgerEntry;
 use App\Models\PartyAdjustment;
@@ -41,6 +42,8 @@ class LedgerPostingService
 
     public const TYPE_OPENING = 'opening';
 
+    public const TYPE_PARTNER = 'partner';
+
     /** The cost of goods sold by an invoice, posted apart from the invoice itself. */
     public const TYPE_COGS = 'cogs';
 
@@ -66,6 +69,7 @@ class LedgerPostingService
             self::TYPE_ADJUSTMENT => PartyAdjustment::class,
             self::TYPE_SETTLEMENT => PartySettlement::class,
             self::TYPE_OPENING => PartyOpeningBalance::class,
+            self::TYPE_PARTNER => FinancePartnerEntry::class,
         ];
     }
 
@@ -331,6 +335,7 @@ class LedgerPostingService
             $source instanceof PartyAdjustment => $this->forAdjustment($source),
             $source instanceof PartySettlement => $this->forSettlement($source),
             $source instanceof PartyOpeningBalance => $this->forOpening($source),
+            $source instanceof FinancePartnerEntry => $this->forPartner($source),
             default => throw new InvalidArgumentException('The ledger does not post '.$source::class.'.'),
         };
     }
@@ -546,6 +551,26 @@ class LedgerPostingService
             $this->line('2000', $amount, 0, $party),
             $this->line('1100', 0, $amount, $party),
         ]);
+    }
+
+    private function forPartner(FinancePartnerEntry $source): ?array
+    {
+        $amount = $this->units($source->amount);
+        if ($source->voided_at !== null || $amount <= 0) {
+            return null;
+        }
+
+        $partner = 'partner:'.$source->partner_id;
+        $lines = match ($source->kind) {
+            'capital_deposit' => [$this->line('1000', $amount, 0), $this->line('3010', 0, $amount, null, $partner)],
+            'capital_return' => [$this->line('3010', $amount, 0, null, $partner), $this->line('1000', 0, $amount)],
+            'profit_allocation' => [$this->line('3100', $amount, 0, null, $partner), $this->line('2300', 0, $amount, null, $partner)],
+            'profit_payment', 'draw' => [$this->line('2300', $amount, 0, null, $partner), $this->line('1000', 0, $amount)],
+            'draw_return' => [$this->line('1000', $amount, 0), $this->line('2300', 0, $amount, null, $partner)],
+            default => throw new InvalidArgumentException('Unknown partner movement '.$source->kind.'.'),
+        };
+
+        return $this->entry($source->occurred_on->toDateString(), $source->currency, 'Partner #'.$source->partner_id.' / '.$source->kind.' #'.$source->id, $lines);
     }
 
     private function forOpening(PartyOpeningBalance $opening): ?array

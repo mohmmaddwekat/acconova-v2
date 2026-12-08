@@ -233,6 +233,24 @@ class LedgerReportService
             $equity[] = ['code' => 'earnings', 'name' => 'أرباح الفترة حتى هذا التاريخ', 'amount' => round($earnings, 4)];
         }
 
+        // Partner current accounts can be debit (advances) or credit (profits payable).
+        // Do not offset different partners or currencies against each other.
+        $partnerBalances = $this->lines($currency)
+            ->where('e.entry_date', '<=', $asOf->toDateString())
+            ->where('l.account_code', '2300')
+            ->groupBy('l.category', 'e.currency')
+            ->selectRaw('SUM(l.debit - l.credit) as balance')
+            ->get();
+        $partnerReceivables = round((float) $partnerBalances->sum(fn ($row): float => max(0, (float) $row->balance)), 4);
+        $partnerPayables = round((float) $partnerBalances->sum(fn ($row): float => max(0, -(float) $row->balance)), 4);
+        $liabilities = array_values(array_filter($liabilities, fn (array $row): bool => $row['code'] !== '2300'));
+        if ($partnerReceivables > 0) {
+            $assets[] = ['code' => '2300', 'name' => 'سلف ومسحوبات الشركاء الزائدة', 'amount' => $partnerReceivables];
+        }
+        if ($partnerPayables > 0) {
+            $liabilities[] = ['code' => '2300', 'name' => 'أرباح وأرصدة مستحقة للشركاء', 'amount' => $partnerPayables];
+        }
+
         $assetsTotal = round(array_sum(array_column($assets, 'amount')), 4);
         $liabilitiesTotal = round(array_sum(array_column($liabilities, 'amount')), 4);
         $equityTotal = round(array_sum(array_column($equity, 'amount')), 4);
@@ -378,6 +396,10 @@ class LedgerReportService
     {
         if ($type === LedgerPostingService::TYPE_DOCUMENT && $documentKind !== null) {
             return ($documentKind === 'sale_invoice' ? '/app/invoices/sales/' : '/app/invoices/purchases/').$id;
+        }
+
+        if ($type === LedgerPostingService::TYPE_PARTNER) {
+            return '/app/finance/partners';
         }
 
         return $partyId ? '/app/parties/'.$partyId : null;

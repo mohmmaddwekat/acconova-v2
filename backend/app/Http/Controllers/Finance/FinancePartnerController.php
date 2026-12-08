@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Http\Controllers\Controller;
+use App\Models\FinancePartnerEntry;
 use App\Services\Finance\AccountingPeriodService;
 use App\Services\Finance\FinanceAuthorization;
+use App\Services\Finance\LedgerPostingService;
 use App\Services\Finance\PartnerCashEntries;
 use App\Services\Reports\IncomeStatementService;
 use App\Tenancy\TenantContext;
@@ -129,6 +131,11 @@ class FinancePartnerController extends Controller
         return response()->json(['data' => ['id' => $id]]);
     }
 
+    private function syncEntry(int $id): void
+    {
+        app(LedgerPostingService::class)->sync(FinancePartnerEntry::query()->findOrFail($id));
+    }
+
     public function saveEntry(Request $request, AccountingPeriodService $periods, ?int $entry = null): JsonResponse
     {
         $this->authorizeAccess($request, true);
@@ -152,13 +159,17 @@ class FinancePartnerController extends Controller
                 $periods->assertOpen($old->occurred_on);
                 abort_unless($old->currency === $this->currency(), 422);
                 $this->entries()->where('id', $entry)->update(['voided_at' => now(), 'voided_by' => $actor, 'updated_at' => now()]);
+                $this->syncEntry($entry);
             }
             unset($data['confirmed']);
 
-            return DB::table('finance_partner_entries')->insertGetId([
+            $id = DB::table('finance_partner_entries')->insertGetId([
                 ...$data, 'organization_id' => $this->organization(), 'currency' => $this->currency(),
                 'replaces_id' => $entry, 'created_by' => $actor, 'created_at' => now(), 'updated_at' => now(),
             ]);
+            $this->syncEntry($id);
+
+            return $id;
         }, 3);
 
         return response()->json(['data' => ['id' => $id]]);
@@ -173,6 +184,7 @@ class FinancePartnerController extends Controller
             abort_unless($old, 404);
             $periods->assertOpen($old->occurred_on);
             $this->entries()->where('id', $entry)->update(['voided_at' => now(), 'voided_by' => $request->user()->id, 'updated_at' => now()]);
+            $this->syncEntry($entry);
         }, 3);
 
         return response()->json(['data' => ['voided' => true]]);
@@ -234,12 +246,13 @@ class FinancePartnerController extends Controller
                 if ($share <= 0) {
                     continue;
                 }
-                DB::table('finance_partner_entries')->insert([
+                $entryId = DB::table('finance_partner_entries')->insertGetId([
                     'organization_id' => $this->organization(), 'partner_id' => $partner->id, 'distribution_id' => $id,
                     'kind' => 'profit_allocation', 'amount' => $share / 100, 'occurred_on' => $data['occurred_on'],
                     'currency' => $this->currency(), 'notes' => $data['notes'] ?? null,
                     'created_by' => $actor, 'created_at' => now(), 'updated_at' => now(),
                 ]);
+                $this->syncEntry($entryId);
             }
 
             return $id;
@@ -258,7 +271,11 @@ class FinancePartnerController extends Controller
             $periods->assertOpen($old->occurred_on);
             $void = ['voided_at' => now(), 'voided_by' => $request->user()->id, 'updated_at' => now()];
             $this->distributions()->where('id', $distribution)->update($void);
+            $entries = $this->entries()->where('distribution_id', $distribution)->whereNull('voided_at')->pluck('id');
             $this->entries()->where('distribution_id', $distribution)->update($void);
+            foreach ($entries as $id) {
+                $this->syncEntry((int) $id);
+            }
         }, 3);
 
         return response()->json(['data' => ['voided' => true]]);

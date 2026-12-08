@@ -23,6 +23,7 @@ const sourceName: Record<string, [string, string]> = {
     adjustment: ['قيد فروقات', 'Difference entry'],
     settlement: ['مقاصة', 'Settlement'],
     opening: ['رصيد افتتاحي', 'Opening balance'],
+    partner: ['حركة شريك', 'Partner movement'],
     account_opening: ['رصيد افتتاحي للحساب', 'Account opening balance'],
 };
 
