@@ -173,6 +173,51 @@ class ReportOverviewTest extends TestCase
         $this->assertCount(0, $this->getJson('/api/reports/aging?side=supplier')->assertOk()->json('data.rows'));
     }
 
+    public function test_cash_box_distinguishes_opening_movements_and_uncleared_cheques(): void
+    {
+        $organization = $this->signIn();
+        $from = now()->subDays(10)->toDateString();
+        $to = now()->toDateString();
+        $before = now()->subDays(11)->toDateString();
+
+        foreach ([
+            ['C1', 'incoming', 'posted', 'cash', null, 1000, $before],
+            ['C2', 'incoming', 'posted', 'cash', null, 500, $from],
+            ['C3', 'outgoing', 'posted', 'bank_transfer', null, 200, $from],
+            ['C4', 'incoming', 'posted', 'check', 'pending', 700, $from],
+            ['C5', 'incoming', 'posted', 'check', 'cleared', 100, $from],
+            ['C6', 'incoming', 'posted', 'check', 'bounced', 900, $from],
+            ['C7', 'outgoing', 'reversed', 'cash', null, 800, $from],
+            ['C8', 'incoming', 'draft', 'cash', null, 900, $from],
+        ] as [$number, $direction, $status, $method, $checkStatus, $amount, $date]) {
+            DB::table('cash_movements')->insert([
+                'organization_id' => $organization->id, 'number' => $number, 'direction' => $direction,
+                'status' => $status, 'category' => 'other', 'amount' => $amount, 'currency' => 'ILS',
+                'movement_date' => $date, 'method' => $method, 'check_status' => $checkStatus,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $staffId = DB::table('staff_members')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Worker', 'basis' => 'month', 'rate' => 300,
+            'currency' => 'ILS', 'started_on' => $before, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('staff_entries')->insert([
+            'organization_id' => $organization->id, 'staff_member_id' => $staffId, 'created_by' => auth()->id(),
+            'request_id' => 'cash-box-staff-payment', 'kind' => 'payment', 'occurred_on' => $from,
+            'amount' => -100, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $data = $this->getJson('/api/reports/cash-box?from='.$from.'&to='.$to)->assertOk()->json('data');
+        $this->assertEquals(1000, $data['opening']);
+        $this->assertEquals(600, $data['incoming']);
+        $this->assertEquals(300, $data['outgoing']);
+        $this->assertEquals(1300, $data['closing']);
+        $this->assertEquals(1300, $data['today']);
+        $this->assertEquals(700, $data['pending_in']);
+        $this->assertEquals(100, $data['staff_paid']);
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([

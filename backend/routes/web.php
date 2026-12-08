@@ -605,6 +605,11 @@ Route::middleware([
     )->name('app.reports.payment-behavior');
 
     Route::get(
+        '/app/reports/cash-box',
+        fn () => Inertia::render('Reports/CashBox'),
+    )->name('app.reports.cash-box');
+
+    Route::get(
         '/app/reports/cash-forecast',
         fn () => Inertia::render('Reports/CashForecast'),
     )->name('app.reports.cash-forecast');
@@ -1393,6 +1398,7 @@ Route::prefix(
         )->whereNumber(['report', 'version']);
 
         Route::get('reports/overview', [ReportOverviewController::class, 'overview']);
+        Route::get('reports/cash-box', [ReportOverviewController::class, 'cashBox']);
         Route::get('reports/ledger/trial-balance', [GeneralLedgerController::class, 'trialBalance']);
         Route::get('reports/ledger/entries', [GeneralLedgerController::class, 'entries']);
         Route::get('reports/ledger/reconciliation', [GeneralLedgerController::class, 'reconciliation']);

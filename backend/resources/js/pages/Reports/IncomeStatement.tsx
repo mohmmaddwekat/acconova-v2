@@ -4,7 +4,7 @@ import { formatAmount } from '@/pages/Reports/periods';
 import { ReportShell } from '@/pages/Reports/ReportShell';
 import { useReport } from '@/pages/Reports/useReport';
 import type { AppPageProps } from '@/types/app';
-import { usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { useMemo } from 'react';
 
 type Month = {
@@ -23,6 +23,9 @@ type Statement = {
     to: string;
     months: Record<string, Month>;
     totals: Month;
+    business_position?: { as_of: string; receivables: number; payables: number; stock_value: number };
+    sales_position: { as_of: string; invoice_total: number; outstanding: number };
+    cash_position?: { closing: number; pending_in: number; pending_out: number; staff_paid: number; currency: string };
     notes: {
         lines_without_cost: number;
         other_adjustments: { customer_extra: number; supplier_discount: number; supplier_extra: number };
@@ -132,6 +135,45 @@ export default function IncomeStatement() {
                                     + (monthKeys.length > 1 && best && worst ? ' Best month ' + monthName(best) + ', weakest ' + monthName(worst) + '.' : ''),
                                 )}
                         </p>
+
+                        <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                            <h2 className="text-base font-bold">{text('تفصيل الربح: ماذا يمثل الرقم؟', 'Profit explained: what does the number represent?')}</h2>
+                            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {[
+                                    [text('المبيعات قبل الضريبة', 'Sales before tax'), totals.revenue],
+                                    [text('خصومات بعد البيع', 'Post-sale discounts'), -totals.sales_discounts],
+                                    [text('تكلفة البضاعة المباعة', 'Cost of goods sold'), -totals.cost_of_goods],
+                                    [text('مصاريف التشغيل المدفوعة', 'Paid operating expenses'), -totals.expenses_total],
+                                    [text('الأجور المستحقة', 'Earned wages'), -totals.wages],
+                                    [text('صافي الربح المحسوب', 'Calculated net profit'), totals.net_profit],
+                                ].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--ac-line)] p-3"><div className="text-xs text-[var(--ac-text-muted)]">{label}</div><b dir="ltr" className="text-lg tabular-nums">{formatAmount(Number(value))} {currency}</b></div>)}
+                            </div>
+                            <h3 className="mt-5 text-sm font-bold">{text('السيولة والذمم والمخزون — ليست أجزاء من الربح', 'Liquidity, debts and stock — not components of profit')}</h3>
+                            <p className="mt-1 text-xs leading-6 text-[var(--ac-text-muted)]">{text('الربح ليس رصيد الصندوق. الذمم تشمل قيمة الفاتورة والضريبة، والشيكات المعلقة ليست نقداً متاحاً. لا تجمع هذه الأرقام مع الربح.', 'Profit is not the cash balance. Receivables include invoice value and tax; pending cheques are not available cash. Do not add these figures to profit.')}</p>
+                            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {data.sales_position && <div className="rounded-xl border border-[var(--ac-line)] p-3"><div className="text-xs text-[var(--ac-text-muted)]">{text('متبقي فواتير بيع الفترة حتى اليوم', 'Outstanding selected-period sales as of today')} · {data.sales_position.as_of}</div><b dir="ltr" className="text-lg tabular-nums">{formatAmount(data.sales_position.outstanding)} {currency}</b></div>}
+                                {data.business_position && [
+                                    { label: text('إجمالي ديون العملاء لنا اليوم', 'Total customer debts today'), value: data.business_position.receivables, href: '/app/reports/ar-aging' },
+                                    { label: text('إجمالي ديوننا للموردين اليوم', 'Total supplier debts today'), value: data.business_position.payables, href: '/app/reports/ap-aging' },
+                                    { label: text('قيمة المخزون اليوم بالتكلفة', 'Inventory value today at cost'), value: data.business_position.stock_value, href: '/app/inventory/intelligence' },
+                                ].map(item => <Link key={item.href} href={item.href} className="rounded-xl border border-[var(--ac-line)] p-3 hover:border-[var(--ac-accent)]"><div className="text-xs text-[var(--ac-text-muted)]">{item.label} · {data.business_position?.as_of}</div><b dir="ltr" className="text-lg tabular-nums">{formatAmount(item.value)} {currency}</b></Link>)}
+                                {data.cash_position && <>
+                                    {[
+                                        [text('رصيد السيولة بنهاية الفترة', 'Liquidity at period end'), data.cash_position.closing],
+                                        [text('شيكات واردة معلقة', 'Pending incoming cheques'), data.cash_position.pending_in],
+                                        [text('شيكات صادرة معلقة', 'Pending outgoing cheques'), data.cash_position.pending_out],
+                                        [text('دفعات وسلف الموظفين', 'Staff payments and advances'), data.cash_position.staff_paid],
+                                    ].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--ac-line)] p-3"><div className="text-xs text-[var(--ac-text-muted)]">{label}</div><b dir="ltr" className="text-lg tabular-nums">{formatAmount(Number(value))} {data.cash_position?.currency}</b></div>)}
+                                    <Link className="rounded-xl border border-[var(--ac-line)] p-3 text-sm font-bold text-[var(--ac-accent)]" href={'/app/reports/cash-box?from=' + data.from + '&to=' + data.to}>{text('افتح كشف صندوق النقدية', 'Open cash box report')}</Link>
+                                </>}
+                            </div>
+                            <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold text-[var(--ac-accent)]">
+                                <Link href={'/app/reports/profitability?from=' + data.from + '&to=' + data.to}>{text('تفصيل الربح حسب المنتج والعميل', 'Profit by product and customer')}</Link>
+                                <Link href="/app/reports/ar-aging">{text('ذمم العملاء اليوم', 'Customer debts today')}</Link>
+                                <Link href="/app/reports/ap-aging">{text('ذمم الموردين اليوم', 'Supplier debts today')}</Link>
+                                <Link href="/app/inventory/intelligence">{text('قيمة البضاعة الموجودة اليوم', 'Current inventory value')}</Link>
+                            </div>
+                        </section>
 
                         <section className="mt-5 overflow-x-auto rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] shadow-[var(--ac-shadow-soft)]">
                             <table className="w-full min-w-[640px] text-xs">

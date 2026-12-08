@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Models\Party;
+use App\Services\Finance\FinanceAuthorization;
 use App\Services\Parties\PartyBalanceOverview;
 use App\Services\Parties\PartyBalanceSummary;
+use App\Services\Reports\CashBoxReportService;
 use App\Services\Reports\IncomeStatementService;
 use App\Services\Reports\SalesReportService;
 use App\Tenancy\TenantContext;
@@ -83,6 +85,17 @@ class ReportOverviewController extends Controller
         ]);
     }
 
+    public function cashBox(Request $request, CashBoxReportService $cash): JsonResponse
+    {
+        $this->authorizeReports($request);
+        abort_unless(FinanceAuthorization::allows($request->user(), 'finance.cash.view'), 403);
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfMonth());
+        $today = CarbonImmutable::today();
+        abort_if($to->gt($today), 422, 'The cash report cannot include future dates.');
+
+        return response()->json(['data' => [...$cash->forRange($from, $to), 'today' => $cash->forRange($today, $today)['closing'], 'as_of' => $today->toDateString()]]);
+    }
+
     public function incomeStatement(Request $request, IncomeStatementService $statements): JsonResponse
     {
         $this->authorizeReports($request);
@@ -91,7 +104,40 @@ class ReportOverviewController extends Controller
 
         abort_if($from->diffInMonths($to) > 36, 422, 'The period is limited to 36 months.');
 
-        return response()->json(['data' => $statements->forRange($from, $to)]);
+        $data = $statements->forRange($from, $to);
+        $organizationId = app(TenantContext::class)->id();
+        $invoices = DB::table('financial_documents')
+            ->where('organization_id', $organizationId)
+            ->where('kind', 'sale_invoice')
+            ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
+            ->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()]);
+        $data['sales_position'] = [
+            'as_of' => CarbonImmutable::today()->toDateString(),
+            'invoice_total' => round((float) (clone $invoices)->sum('total'), 2),
+            'outstanding' => round((float) (clone $invoices)->where('balance_due', '>', 0)->sum('balance_due'), 2),
+        ];
+        $positions = app(PartyBalanceSummary::class)->forParties(Party::query()->get(['id']), true, true, true);
+        $stock = DB::table('inventory_balances as b')
+            ->join('products as p', 'p.id', '=', 'b.product_id')
+            ->where('b.organization_id', $organizationId)
+            ->where('b.on_hand', '>', 0)
+            ->whereNull('p.deleted_at')
+            ->whereIn('p.type', ['product', 'raw_material'])
+            ->where('p.track_inventory', true)
+            ->selectRaw('coalesce(sum(b.on_hand * coalesce(p.cost_price, 0)), 0) as value')
+            ->value('value');
+        $data['business_position'] = [
+            'as_of' => CarbonImmutable::today()->toDateString(),
+            'receivables' => round(collect($positions)->sum('owed_to_us'), 2),
+            'payables' => round(collect($positions)->sum('we_owe'), 2),
+            'stock_value' => round((float) $stock, 2),
+        ];
+
+        if (FinanceAuthorization::allows($request->user(), 'finance.cash.view') && $to->lte(CarbonImmutable::today())) {
+            $data['cash_position'] = app(CashBoxReportService::class)->forRange($from, $to);
+        }
+
+        return response()->json(['data' => $data]);
     }
 
     /** Profit by product or by customer, best first. */

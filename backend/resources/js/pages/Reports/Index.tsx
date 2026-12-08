@@ -1,7 +1,7 @@
 import { apiRequest } from '@/lib/http';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
-import { changePercent, formatAmount, periodLabels, periodRange, type PeriodKey } from '@/pages/Reports/periods';
+import { changePercent, formatAmount, periodLabels, periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
 import type { AppPageProps } from '@/types/app';
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
@@ -58,7 +58,10 @@ export default function ReportsIndex() {
     const canPurchases = allowed('finance.purchases.view');
     const canCash = allowed('finance.cash.view');
 
-    const [period, setPeriod] = useState<Exclude<PeriodKey, 'custom'>>('this_month');
+    const [period, setPeriod] = useState<PeriodKey>('this_month');
+    const [range, setRange] = useState<PeriodRange>(() => periodRange('this_month'));
+    const [cash, setCash] = useState<{ today: number; closing: number; currency: string } | null>(null);
+    const rangeQuery = '?from=' + range.from + '&to=' + range.to;
     const [overview, setOverview] = useState<Overview | null>(null);
     const [loading, setLoading] = useState(true);
     const [failed, setFailed] = useState(false);
@@ -71,13 +74,20 @@ export default function ReportsIndex() {
         }
 
         const controller = new AbortController();
-        const range = periodRange(period);
+        if (!range.from || !range.to || range.from > range.to) return;
+        setCash(null);
+        if (canCash) {
+            apiRequest<{ data: { today: number; closing: number; currency: string } }>('/api/reports/cash-box' + rangeQuery, { signal: controller.signal })
+                .then((response) => { if (!controller.signal.aborted) setCash(response.data); })
+                .catch(() => {});
+        }
 
         setLoading(true);
         setFailed(false);
+        setOverview(null);
 
         apiRequest<{ data: Overview }>('/api/reports/overview?from=' + range.from + '&to=' + range.to, { signal: controller.signal })
-            .then((response) => setOverview(response.data))
+            .then((response) => { if (!controller.signal.aborted) setOverview(response.data); })
             .catch(() => {
                 if (! controller.signal.aborted) {
                     setFailed(true);
@@ -90,7 +100,7 @@ export default function ReportsIndex() {
             });
 
         return () => controller.abort();
-    }, [period, canViewReports]);
+    }, [rangeQuery, canViewReports, canCash]);
 
     const groups: ReportGroup[] = [
         {
@@ -141,6 +151,7 @@ export default function ReportsIndex() {
             title: text('النقد والمصاريف', 'Cash and expenses'),
             icon: Wallet,
             links: [
+                { title: text('صندوق النقدية', 'Cash box'), question: text('كم بقي معي فعلياً؟ المقبوضات والمدفوعات والشيكات', 'How much remains? Receipts, payments and cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
                 { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canCash },
                 { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/finance/petty-expenses', visible: canCash },
                 { title: text('الميزانيات', 'Budgets'), question: text('هل التزمت بالميزانية؟', 'Did I stay within the budget?'), href: '/app/finance/budgets', visible: canCash },
@@ -187,12 +198,14 @@ export default function ReportsIndex() {
                                 <button
                                     key={key}
                                     type="button"
-                                    onClick={() => setPeriod(key)}
+                                    onClick={() => { setPeriod(key); setRange(periodRange(key)); }}
                                     className={'h-9 rounded-full border px-4 text-xs font-semibold ' + (period === key ? 'border-[var(--ac-accent)] bg-[var(--ac-accent)] text-white' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text)]')}
                                 >
                                     {periodLabels[key][ar ? 0 : 1]}
                                 </button>
                             ))}
+                            <label className="flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">{text('من', 'From')}<input type="date" dir="ltr" value={range.from} max={range.to} onChange={(e) => { if (e.target.value && e.target.value <= range.to) { setPeriod('custom'); setRange({ ...range, from: e.target.value }); } }} className="h-9 rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2" /></label>
+                            <label className="flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">{text('إلى', 'To')}<input type="date" dir="ltr" value={range.to} min={range.from} onChange={(e) => { if (e.target.value && e.target.value >= range.from) { setPeriod('custom'); setRange({ ...range, to: e.target.value }); } }} className="h-9 rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2" /></label>
                         </div>
                     )}
                 </header>
@@ -201,6 +214,7 @@ export default function ReportsIndex() {
                     <section className="mt-5">
                         {failed && <div role="alert" className="rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{text('تعذّر تحميل الأرقام. أعد المحاولة بعد قليل.', 'The numbers could not be loaded. Try again shortly.')}</div>}
 
+                        {canCash && <Link href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('رصيد النقد والسيولة المسجل اليوم', 'Recorded cash and liquidity today')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد نهاية الفترة: ', 'Period closing: ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash ? formatAmount(cash.today) + ' ' + cash.currency : '—'}</b></Link>}
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                             {cards.map((card) => {
                                 const Icon = card.icon;
@@ -228,7 +242,7 @@ export default function ReportsIndex() {
                                 );
 
                                 return card.href ? (
-                                    <Link key={card.label} href={card.href} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)] transition hover:border-[var(--ac-line-strong)]">{body}</Link>
+                                    <Link key={card.label} href={card.href + rangeQuery} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)] transition hover:border-[var(--ac-line-strong)]">{body}</Link>
                                 ) : (
                                     <div key={card.label} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">{body}</div>
                                 );
@@ -268,7 +282,7 @@ export default function ReportsIndex() {
                                 <ul className="divide-y divide-[var(--ac-line)]">
                                     {links.map((link) => (
                                         <li key={link.title}>
-                                            <Link href={link.href} className="group flex items-center justify-between gap-3 py-2.5">
+                                            <Link href={['/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
                                                 <span className="min-w-0">
                                                     <span className="block text-sm font-semibold text-[var(--ac-text)] group-hover:text-[var(--ac-accent)]">{link.title}</span>
                                                     <span className="block text-xs text-[var(--ac-text-muted)]">{link.question}</span>

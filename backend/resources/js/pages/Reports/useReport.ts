@@ -7,8 +7,15 @@ import { useEffect, useState } from 'react';
  * the dates); the dates are added here.
  */
 export function useReport<T>(path: string, failure: string, firstPeriod: Exclude<PeriodKey, 'custom'> = 'this_year') {
-    const [period, setPeriod] = useState<PeriodKey>(firstPeriod);
-    const [range, setRange] = useState<PeriodRange>(() => periodRange(firstPeriod));
+    const [initialRange] = useState<PeriodRange | null>(() => {
+        if (typeof window === 'undefined') return null;
+        const query = new URLSearchParams(window.location.search);
+        const from = query.get('from');
+        const to = query.get('to');
+        return from && to && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to ? { from, to } : null;
+    });
+    const [period, setPeriod] = useState<PeriodKey>(initialRange ? 'custom' : firstPeriod);
+    const [range, setRange] = useState<PeriodRange>(() => initialRange ?? periodRange(firstPeriod));
     const [data, setData] = useState<T | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -19,9 +26,10 @@ export function useReport<T>(path: string, failure: string, firstPeriod: Exclude
 
         setLoading(true);
         setError('');
+        setData(null);
 
         apiRequest<{ data: T }>(path + separator + 'from=' + range.from + '&to=' + range.to, { signal: controller.signal })
-            .then((response) => setData(response.data))
+            .then((response) => { if (!controller.signal.aborted) setData(response.data); })
             .catch(() => {
                 if (! controller.signal.aborted) {
                     setError(failure);
@@ -44,6 +52,7 @@ export function useReport<T>(path: string, failure: string, firstPeriod: Exclude
         loading,
         error,
         change: (next: PeriodKey, nextRange: PeriodRange) => {
+            if (!nextRange.from || !nextRange.to || nextRange.from > nextRange.to) return;
             setPeriod(next);
             setRange(nextRange);
         },
