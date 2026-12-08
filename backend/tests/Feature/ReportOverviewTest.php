@@ -216,6 +216,43 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(1300, $data['today']);
         $this->assertEquals(700, $data['pending_in']);
         $this->assertEquals(100, $data['staff_paid']);
+
+        $review = $this->getJson('/api/reports/cash-box/review?from='.$from.'&to='.$to)
+            ->assertOk()->assertJsonPath('data.statement.total', 4)->json('data');
+        $this->assertEquals(1300, $review['statement']['data'][3]['running_balance']);
+        $filtered = $this->getJson('/api/reports/cash-box/review?from='.$from.'&to='.$to.'&method=staff_unspecified')
+            ->assertOk()->assertJsonPath('data.statement.total', 1)->json('data');
+        $this->assertEquals(1300, $filtered['statement']['data'][0]['running_balance']);
+    }
+
+    public function test_review_converts_only_confirmed_standalone_supplier_differences_once(): void
+    {
+        $organization = $this->signIn();
+        $date = now()->toDateString();
+        $party = DB::table('parties')->insertGetId([
+            'organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Supplier', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('party_roles')->insert(['party_id' => $party, 'role' => 'supplier', 'created_at' => now(), 'updated_at' => now()]);
+        $adjustment = DB::table('party_adjustments')->insertGetId([
+            'organization_id' => $organization->id, 'party_id' => $party, 'number' => 'ADJ-REVIEW', 'side' => 'supplier',
+            'direction' => 'owed_to_us', 'amount' => 500, 'currency' => 'ILS', 'adjustment_date' => $date,
+            'reason' => 'Recorded as difference', 'status' => 'posted', 'created_by' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->getJson('/api/reports/cash-box/review?from='.$date.'&to='.$date)
+            ->assertOk()->assertJsonPath('data.adjustments.total', 1)
+            ->assertJsonPath('data.possible_outgoing', 500);
+        $url = '/api/reports/cash-box/review/'.$adjustment.'/convert';
+        $payload = ['method' => 'cash', 'amount' => 500, 'date' => $date, 'confirmed' => true];
+        $this->postJson($url, [...$payload, 'confirmed' => false])->assertUnprocessable();
+        $this->assertDatabaseHas('party_adjustments', ['id' => $adjustment, 'status' => 'posted']);
+        $this->postJson($url, $payload)->assertOk();
+        $this->assertDatabaseHas('party_adjustments', ['id' => $adjustment, 'status' => 'voided']);
+        $this->assertDatabaseHas('cash_movements', ['party_id' => $party, 'category' => 'supplier_payment', 'amount' => 500, 'status' => 'posted']);
+        $this->postJson($url, $payload)->assertUnprocessable();
+        $this->assertEquals(1, DB::table('cash_movements')->where('party_id', $party)->where('status', 'posted')->count());
+        $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)
+            ->assertOk()->assertJsonPath('data.closing', -500);
     }
 
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
