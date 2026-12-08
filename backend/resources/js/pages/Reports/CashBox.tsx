@@ -1,6 +1,6 @@
 import { useLocale } from '@/lib/i18n';
 import { cashCategoryLabel, downloadCsv } from '@/pages/Finance/shared';
-import { formatAmount } from '@/pages/Reports/periods';
+import { formatAmount, periodRange } from '@/pages/Reports/periods';
 import { ReportShell } from '@/pages/Reports/ReportShell';
 import { useReport } from '@/pages/Reports/useReport';
 import { Link } from '@inertiajs/react';
@@ -62,7 +62,7 @@ export default function CashBox() {
             </tbody>
         </table></div>
     </section>;
-    return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم قبضت ودفعت خلال الفترة؟ وما الرصيد المتراكم حسب الحركات المسجلة؟', 'How much came in and went out during the period, and what is the recorded cumulative balance?')} period={report.period} range={report.range} onChange={(period, range) => { setFilter({}); report.change(period, range); }} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
+    return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم قبضت ودفعت خلال الفترة؟ وما الرصيد المتراكم حسب الحركات المسجلة؟', 'How much came in and went out during the period, and what is the recorded cumulative balance?')} period={report.period} range={report.range} maxDate={periodRange('this_month').to} onChange={(period, range) => { setFilter({}); report.change(period, range); }} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
         {d && <>
             <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5">
                 <p className="text-sm font-semibold text-[var(--ac-text)]">{text('صافي المقبوضات والمدفوعات خلال الفترة المختارة فقط', 'Net receipts and payments in the selected period only')}</p>
