@@ -21,7 +21,8 @@ type FinanceDestination =
     | 'receipts'
     | 'payments'
     | 'petty'
-    | 'taxes';
+    | 'taxes'
+    | 'partners';
 
 export function FinanceNav({
     lookups,
@@ -44,6 +45,9 @@ export function FinanceNav({
         || lookups.permissions.cash_receive;
 
     const items = [
+        lookups.permissions.cash_view
+            ? { key: 'partners' as const, href: '/app/finance/partners', label: text('الشركاء والأرباح', 'Partners & profits'), icon: HandCoins }
+            : null,
         lookups.permissions.sales_view
             ? {
                 key: 'sales' as const,

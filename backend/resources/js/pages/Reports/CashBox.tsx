@@ -89,6 +89,14 @@ export default function CashBox() {
             </section>
             <section className="mt-3 grid grid-cols-2 gap-3">{summaries.slice(-2).map(([label, value]) => <div key={label} className="rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(value)}</b></div>)}</section>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">{table(text('تفصيل المقبوضات والمدفوعات حسب التصنيف', 'Receipts and payments by category'), d.categories, category, 'category')}{table(text('الحركة حسب طريقة الدفع', 'Movement by payment method'), d.methods, method, 'method')}</div>
+            <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">{text('حركات الشركاء ورأس المال', 'Partner and capital movements')}</h2><Link className="text-sm font-semibold text-[var(--ac-accent)]" href="/app/finance/partners">{text('إدارة الشركاء والأرباح', 'Manage partners & profits')}</Link></div>
+                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('تظهر الدفعات والإيداعات الفعلية في الإجمالي تلقائياً. اعتماد حصة أرباح لا يحرّك النقد. لا تسجل حركة الشريك مرة ثانية في المقبوضات أو النثريات.', 'Actual partner cash movements are already included in totals. Profit allocation does not move cash. Do not record partner movements again as receipts or expenses.')}</p>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                    <div><span className="text-xs">{text('إجمالي وارد الشركاء', 'Partner inflows')}</span><b dir="ltr" className="block">{amount(d.categories.filter(r => r.key.startsWith('partner_')).reduce((sum,r) => sum + r.incoming, 0))}</b></div>
+                    <div><span className="text-xs">{text('إجمالي مدفوع للشركاء', 'Partner outflows')}</span><b dir="ltr" className="block">{amount(d.categories.filter(r => r.key.startsWith('partner_')).reduce((sum,r) => sum + r.outgoing, 0))}</b></div>
+                </div>
+            </section>
             <CashBoxReview ar={ar} from={d.from} to={d.to} currency={d.currency} today={d.today} filter={filter} onClearFilter={() => setFilter({})} onConverted={() => setVersion(v => v + 1)} />
             <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-xs leading-6 text-[var(--ac-text-muted)]">
                 <h2 className="font-bold text-[var(--ac-text)]">{text('ملاحظات للتأكد من الرصيد', 'How to verify the balance')}</h2>

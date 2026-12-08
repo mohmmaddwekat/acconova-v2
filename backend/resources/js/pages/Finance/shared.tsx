@@ -88,6 +88,11 @@ const METHOD_LABELS: Record<string, [string, string]> = {
 };
 
 const CASH_CATEGORY_LABELS: Record<string, [string, string]> = {
+    partner_capital_deposit: ['الشركاء — إيداع رأس مال', 'Partners — capital deposit'],
+    partner_capital_return: ['الشركاء — استرداد رأس مال', 'Partners — capital return'],
+    partner_profit_payment: ['الشركاء — أرباح مدفوعة', 'Partners — profit payment'],
+    partner_draw: ['الشركاء — مسحوبات شخصية', 'Partners — drawings'],
+    partner_draw_return: ['الشركاء — إعادة مسحوبات', 'Partners — returned drawings'],
     customer_receipt: ['قبض من عميل', 'Customer receipt'],
     supplier_payment: ['دفعة مورد / دفعة مقدمة', 'Supplier payment / advance'],
     capital: ['تمويل أو رأس مال', 'Capital / funding'],

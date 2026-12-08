@@ -38,6 +38,13 @@ export function FinanceHub({
 
     const cards: HubCard[] = [
         {
+            title: text('الشركاء والأرباح', 'Partners & profits'),
+            description: text('رأس المال وتوزيع الأرباح والمسحوبات وكشف حساب كل شريك.', 'Capital, approved distributions, drawings and partner statements.'),
+            href: '/app/finance/partners',
+            icon: HandCoins,
+            visible: lookups.permissions.cash_view,
+        },
+        {
             title: text('فواتير البيع', 'Sales invoices'),
             description: text(
                 'إنشاء ومتابعة فواتير العملاء والتحصيلات المرتبطة بها.',
