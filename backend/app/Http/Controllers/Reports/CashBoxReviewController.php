@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Http\Controllers\Reports;
+
+use App\Http\Controllers\Controller;
+use App\Models\CashMovement;
+use App\Models\Party;
+use App\Models\PartyAdjustment;
+use App\Services\Finance\AccountingPeriodService;
+use App\Services\Finance\CashMovementService;
+use App\Services\Finance\FinanceAuthorization;
+use App\Services\Governance\ApprovalWorkflowService;
+use App\Services\Parties\PartyAdjustmentService;
+use App\Services\Reports\CashBoxReportService;
+use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class CashBoxReviewController extends Controller
+{
+    use ResolvesReportRange;
+
+    public function index(Request $request, CashBoxReportService $cash): JsonResponse
+    {
+        $this->authorizeReports($request);
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+        abort_if($to->gt(CarbonImmutable::today()), 422);
+        $summary = $cash->forRange($from, $to);
+        $organization = app(TenantContext::class)->id();
+        $currency = $summary['currency'];
+        $start = $summary['opening_date'] && $summary['opening_date'] > $summary['from']
+            ? $summary['opening_date'] : $summary['from'];
+
+        $movements = DB::table('cash_movements as c')
+            ->leftJoin('parties as p', fn ($join) => $join->on('p.id', '=', 'c.party_id')->on('p.organization_id', '=', 'c.organization_id'))
+            ->where('c.organization_id', $organization)
+            ->where('c.currency', $currency)
+            ->where('c.status', 'posted')
+            ->whereNull('c.reversal_of_id')
+            ->whereBetween('c.movement_date', [$start, $summary['to']])
+            ->where(fn ($query) => $query->where('c.method', '!=', 'check')->orWhere(fn ($check) => $check->where('c.method', 'check')->where('c.check_status', 'cleared')))
+            ->selectRaw("c.id, c.movement_date as movement_day, 'cash' as source, c.number, coalesce(nullif(p.company_name, ''), p.name) as party_name, c.category, c.method, c.notes, case when c.direction = 'incoming' then c.amount else 0 end as incoming, case when c.direction = 'outgoing' then c.amount else 0 end as outgoing");
+        $staff = DB::table('staff_entries as s')
+            ->join('staff_members as m', 'm.id', '=', 's.staff_member_id')
+            ->where('s.organization_id', $organization)
+            ->where('m.organization_id', $organization)
+            ->where('m.currency', $currency)
+            ->whereNull('s.deleted_at')
+            ->whereIn('s.kind', ['payment', 'advance'])
+            ->whereBetween('s.occurred_on', [$start, $summary['to']])
+            ->selectRaw("s.id, s.occurred_on as movement_day, 'staff' as source, null as number, m.name as party_name, 'staff_disbursement' as category, 'staff_unspecified' as method, null as notes, 0 as incoming, -s.amount as outgoing");
+
+        $statement = DB::query()->fromSub($movements->unionAll($staff), 'movements')
+            ->select('movements.*')
+            ->selectRaw('round(? + sum(incoming - outgoing) over (order by movement_day, source, id rows unbounded preceding), 2) as running_balance', [$summary['opening'] + $summary['opening_in_period']]);
+        $query = DB::query()->fromSub($statement, 'statement');
+        $filters = $request->validate([
+            'category' => ['nullable', 'string', 'max:48'],
+            'method' => ['nullable', 'string', 'max:40'],
+            'side' => ['nullable', 'in:incoming,outgoing'],
+        ]);
+        $rows = $query->when($filters['category'] ?? null, fn ($q, $category) => $q->where('category', $category))
+            ->when($filters['method'] ?? null, fn ($q, $method) => $q->where('method', $method))
+            ->when($filters['side'] ?? null, fn ($q, $side) => $q->where($side, '>', 0))
+            ->orderBy('movement_day')->orderBy('source')->orderBy('id')->paginate(50);
+
+        $adjustments = DB::table('party_adjustments as a')
+            ->join('parties as p', fn ($join) => $join->on('p.id', '=', 'a.party_id')->on('p.organization_id', '=', 'a.organization_id'))
+            ->where('a.organization_id', $organization)
+            ->where('a.currency', $currency)
+            ->where('a.status', 'posted')
+            ->whereBetween('a.adjustment_date', [$summary['from'], $summary['to']])
+            ->selectRaw("a.id, a.party_id, a.number, a.side, a.direction, a.amount, a.adjustment_date, a.reason, a.notes, a.offset_group, a.financial_document_id, coalesce(nullif(p.company_name, ''), p.name) as party_name");
+        $candidates = (clone $adjustments)->whereNull('a.offset_group')->whereNull('a.financial_document_id');
+        $possibleIncoming = (float) (clone $candidates)->where('a.side', 'customer')->where('a.direction', 'we_owe')->sum('a.amount');
+        $possibleOutgoing = (float) (clone $candidates)->where('a.side', 'supplier')->where('a.direction', 'owed_to_us')->sum('a.amount');
+        $review = $adjustments->orderByDesc('a.adjustment_date')->orderByDesc('a.id')->paginate(50, ['*'], 'adjustment_page');
+
+        return response()->json(['data' => [
+            'statement' => $rows,
+            'adjustments' => $review,
+            'possible_incoming' => round($possibleIncoming, 2),
+            'possible_outgoing' => round($possibleOutgoing, 2),
+            'can_receive' => FinanceAuthorization::allows($request->user(), 'finance.cash.receive') && FinanceAuthorization::allows($request->user(), 'finance.sales.manage'),
+            'can_pay' => FinanceAuthorization::allows($request->user(), 'finance.cash.pay') && FinanceAuthorization::allows($request->user(), 'finance.purchases.manage'),
+        ]]);
+    }
+
+    public function convert(Request $request, int $adjustment, PartyAdjustmentService $adjustments, CashMovementService $cash, AccountingPeriodService $periods, ApprovalWorkflowService $approvals): JsonResponse
+    {
+        $this->authorizeReports($request);
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
+        $data = $request->validate([
+            'method' => ['required', 'in:cash,bank_transfer'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        $actor = (int) $request->user()->id;
+        $movement = DB::transaction(function () use ($request, $adjustment, $data, $actor, $adjustments, $cash, $periods, $approvals): CashMovement {
+            $entry = PartyAdjustment::query()->lockForUpdate()->findOrFail($adjustment);
+            $party = Party::query()->findOrFail($entry->party_id);
+            abort_unless($request->user()->can('view', $party), 403);
+            $incoming = $entry->side === 'customer' && $entry->direction === 'we_owe';
+            $outgoing = $entry->side === 'supplier' && $entry->direction === 'owed_to_us';
+            if ($entry->status !== PartyAdjustment::STATUS_POSTED || $entry->offset_group || $entry->financial_document_id || (! $incoming && ! $outgoing)) {
+                throw ValidationException::withMessages(['adjustment' => ['Only active, standalone debt-reducing differences can be converted.']]);
+            }
+
+            FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.sales.manage' : 'finance.purchases.manage');
+            FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.cash.receive' : 'finance.cash.pay');
+            $date = $entry->adjustment_date->toDateString();
+            if (abs((float) $entry->amount - (float) $data['amount']) > 0.00005 || $date !== $data['date']) {
+                throw ValidationException::withMessages(['adjustment' => ['The difference has changed; refresh the report.']]);
+            }
+
+            $periods->assertOpen($date);
+            $direction = $incoming ? 'incoming' : 'outgoing';
+            $duplicate = CashMovement::query()->where('party_id', $entry->party_id)
+                ->where('currency', $entry->currency)->where('direction', $direction)
+                ->whereIn('status', ['draft', 'posted'])->whereNull('reversal_of_id')
+                ->whereBetween('movement_date', [$entry->adjustment_date->copy()->subDays(3)->toDateString(), $entry->adjustment_date->copy()->addDays(3)->toDateString()])
+                ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])->exists();
+            if ($duplicate) {
+                throw ValidationException::withMessages(['adjustment' => ['A similar payment already exists. Review it before converting.']]);
+            }
+
+            $reference = 'Converted '.$entry->number;
+            $adjustments->void($entry, $reference, $actor);
+            $draft = $cash->createDraft([
+                'party_id' => $entry->party_id,
+                'direction' => $direction,
+                'category' => $incoming ? 'customer_receipt' : 'supplier_payment',
+                'amount' => $entry->amount,
+                'currency' => $entry->currency,
+                'movement_date' => $date,
+                'method' => $data['method'],
+                'reference' => $reference,
+                'notes' => trim($reference.' | '.$entry->reason.' | '.$entry->notes),
+                'allocations' => [],
+            ], $actor);
+            if ($outgoing) {
+                $approvals->assertPaymentApproved($draft, $actor);
+            }
+
+            return $cash->post($draft, $actor);
+        }, 3);
+
+        return response()->json(['data' => ['id' => $movement->id, 'number' => $movement->number]]);
+    }
+}

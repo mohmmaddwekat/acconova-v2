@@ -1399,6 +1399,8 @@ Route::prefix(
 
         Route::get('reports/overview', [ReportOverviewController::class, 'overview']);
         Route::get('reports/cash-box', [ReportOverviewController::class, 'cashBox']);
+        Route::get('reports/cash-box/review', [\App\Http\Controllers\Reports\CashBoxReviewController::class, 'index']);
+        Route::post('reports/cash-box/review/{adjustment}/convert', [\App\Http\Controllers\Reports\CashBoxReviewController::class, 'convert'])->whereNumber('adjustment');
         Route::get('reports/ledger/trial-balance', [GeneralLedgerController::class, 'trialBalance']);
         Route::get('reports/ledger/entries', [GeneralLedgerController::class, 'entries']);
         Route::get('reports/ledger/reconciliation', [GeneralLedgerController::class, 'reconciliation']);
