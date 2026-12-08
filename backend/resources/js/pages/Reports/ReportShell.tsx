@@ -2,7 +2,7 @@ import { AppShell } from '@/layouts/AppShell';
 import { periodLabels, periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
 import { Head, Link } from '@inertiajs/react';
 import { ArrowRight, Download, Printer } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 type Props = {
     ar: boolean;
@@ -31,6 +31,10 @@ const defaultPeriods: Exclude<PeriodKey, 'custom'>[] = ['this_year', 'last_year'
  */
 export function ReportShell({ ar, title, question, period, range, onChange, periods = defaultPeriods, onExport, exportDisabled, error, loading, hasData, children }: Props) {
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
+    const [draft, setDraft] = useState<PeriodRange>({ from: range?.from ?? '', to: range?.to ?? '' });
+    useEffect(() => { setDraft({ from: range?.from ?? '', to: range?.to ?? '' }); }, [range?.from, range?.to]);
+    const validDraft = Boolean(draft.from && draft.to && draft.from <= draft.to);
+    const changedDraft = draft.from !== range?.from || draft.to !== range?.to;
 
     return (
         <AppShell>
@@ -65,7 +69,7 @@ export function ReportShell({ ar, title, question, period, range, onChange, peri
                         <button
                             key={key}
                             type="button"
-                            onClick={() => onChange(key, periodRange(key))}
+                            onClick={() => { const next = periodRange(key); setDraft(next); onChange(key, next); }}
                             className={'h-9 rounded-full border px-4 text-xs font-semibold ' + (period === key ? 'border-[var(--ac-accent)] bg-[var(--ac-accent)] text-white' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text)]')}
                         >
                             {periodLabels[key][ar ? 0 : 1]}
@@ -73,14 +77,17 @@ export function ReportShell({ ar, title, question, period, range, onChange, peri
                     ))}
                     <label className="ms-2 flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">
                         {text('من', 'From')}
-                        <input type="date" dir="ltr" value={range.from} max={range.to} onChange={(event) => onChange('custom', { ...range, from: event.target.value })} className="h-9 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 text-xs" />
+                        <input type="date" dir="ltr" value={draft.from} onChange={(event) => setDraft(current => ({ ...current, from: event.target.value }))} className="h-9 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 text-xs" />
                     </label>
                     <label className="flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">
                         {text('إلى', 'To')}
-                        <input type="date" dir="ltr" value={range.to} min={range.from} onChange={(event) => onChange('custom', { ...range, to: event.target.value })} className="h-9 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 text-xs" />
+                        <input type="date" dir="ltr" value={draft.to} onChange={(event) => setDraft(current => ({ ...current, to: event.target.value }))} className="h-9 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 text-xs" />
                     </label>
+                    <button type="button" disabled={!validDraft || !changedDraft} onClick={() => onChange('custom', draft)} className="h-9 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 text-xs font-semibold text-[var(--ac-accent)] disabled:opacity-40">{text('تطبيق الفترة', 'Apply dates')}</button>
+                    {changedDraft && <span role="status" className="w-full text-xs text-[var(--ac-text-muted)]">{validDraft ? text('اضغط تطبيق الفترة لعرض النتائج الجديدة.', 'Apply dates to view the new results.') : text('اختر تاريخ بداية يسبق تاريخ النهاية أو يساويه.', 'Choose a start date on or before the end date.')}</span>}
                 </section>
                 )}
+                {range && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('الفترة المعروضة: ', 'Displayed period: ')}<span dir="ltr">{range.from} — {range.to}</span></p>}
 
                 {error && <div role="alert" className="mt-4 rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
                 {loading && ! hasData && <div className="mt-8 text-center text-sm text-[var(--ac-text-muted)]">{text('جارٍ التحميل…', 'Loading…')}</div>}
