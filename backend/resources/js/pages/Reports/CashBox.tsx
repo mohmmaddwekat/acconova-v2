@@ -38,8 +38,8 @@ export default function CashBox() {
         [text('المدفوعات', 'Payments'), -d.outgoing],
         [text('صافي الحركة', 'Net movement'), d.net],
         [text('رصيد نهاية الفترة', 'Closing balance'), d.closing],
-        [text('شيكات واردة معلقة', 'Pending incoming cheques'), d.pending_in],
-        [text('شيكات صادرة معلقة', 'Pending outgoing cheques'), d.pending_out],
+        [text('شيكات واردة معلقة مسجلة حتى نهاية الفترة', 'Pending incoming cheques recorded through period end'), d.pending_in],
+        [text('شيكات صادرة معلقة مسجلة حتى نهاية الفترة', 'Pending outgoing cheques recorded through period end'), d.pending_out],
     ] as const : [];
     const exportCsv = () => {
         if (!d) return;
@@ -62,12 +62,13 @@ export default function CashBox() {
             </tbody>
         </table></div>
     </section>;
-    return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم بقي معي حسب الحركات المسجلة؟ افصل السيولة عن الشيكات غير المصروفة.', 'How much is left from recorded movements? Separate liquidity from uncleared cheques.')} period={report.period} range={report.range} onChange={report.change} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
+    return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم بقي معي حسب الحركات المسجلة؟ افصل السيولة عن الشيكات غير المصروفة.', 'How much is left from recorded movements? Separate liquidity from uncleared cheques.')} period={report.period} range={report.range} onChange={(period, range) => { setFilter({}); report.change(period, range); }} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
         {d && <>
             <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5">
-                <p className="text-sm text-[var(--ac-text-muted)]">{text('رصيد الحركات المسجلة اليوم — ليس النقد الفعلي', 'Recorded movements balance today — not physical cash')} · {d.as_of}</p>
-                <b dir="ltr" className="mt-2 block text-3xl tabular-nums text-[var(--ac-accent)]">{amount(d.today)}</b>
-                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('رصيد تقديري من السجلات، وليس جرداً فعلياً للصندوق أو كشف البنك.', 'Estimated from records; not a physical cash count or a bank statement.')}</p>
+                <p className="text-sm text-[var(--ac-text-muted)]">{text('الرصيد المسجل في نهاية الفترة المختارة', 'Recorded closing balance for selected period')} · {d.to}</p>
+                <b dir="ltr" className="mt-2 block text-3xl tabular-nums text-[var(--ac-accent)]">{amount(d.closing)}</b>
+                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('من ', 'From ') + d.from + text(' إلى ', ' to ') + d.to + text(' — جميع طرق الدفع المسجلة، وليس جرد النقد الفعلي.', ' — all recorded payment methods, not a physical cash count.')}</p>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-3"><span className="text-sm text-[var(--ac-text-muted)]">{text('رصيد اليوم للمقارنة فقط', 'Today’s balance for comparison only')} · {d.as_of}</span><b dir="ltr" className="tabular-nums">{amount(d.today)}</b></div>
             </section>
             <section className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">{summaries.map(([label, value]) => <div key={label} className="rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(value)}</b></div>)}</section>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">{table(text('تفصيل المقبوضات والمدفوعات حسب التصنيف', 'Receipts and payments by category'), d.categories, category, 'category')}{table(text('الحركة حسب طريقة الدفع', 'Movement by payment method'), d.methods, method, 'method')}</div>
