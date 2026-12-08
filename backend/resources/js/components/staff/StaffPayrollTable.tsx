@@ -1,4 +1,4 @@
-import { useTableView } from '@/components/data/useTableView';
+import { buildPayrollStatement, payrollRequestId } from '@/lib/payroll-statement';
 import { DataPagination } from '@/components/data/DataPagination';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { apiRequest } from '@/lib/http';
@@ -6,6 +6,8 @@ import type { AppPageProps } from '@/types/app';
 import { usePage } from '@inertiajs/react';
 import {
     Pencil,
+    Plus,
+    List,
     Printer,
     Trash2,
     X,
@@ -93,6 +95,11 @@ function money(value: string | number, currency: string): string {
     return `${(rounded === 0 ? 0 : rounded).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}`;
 }
 
+function today(): string {
+    const date = new Date();
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function periodLabel(period: string, ar: boolean): string {
     const [year, month] = period.split('-').map(Number);
     const date = new Date(year, Math.max(0, month - 1), 1);
@@ -132,7 +139,7 @@ export function StaffPayrollTable({
     currency,
     ar,
     loading = false,
-    canPay = true,
+    canPay = false,
     onChanged,
 }: Props) {
     const organizationName =
@@ -147,6 +154,50 @@ export function StaffPayrollTable({
     const [paymentCorrection, setPaymentCorrection] = useState<PaymentCorrection | null>(null);
     const [paymentBusy, setPaymentBusy] = useState(false);
     const [paymentError, setPaymentError] = useState('');
+    const [newPayment, setNewPayment] = useState<{ requestId: string } | null>(null);
+    const [notice, setNotice] = useState('');
+    const [sort, setSort] = useState<'desc' | 'asc'>('desc');
+
+    function openNewPayment(): void {
+        if (!canPay || !employee || paymentBusy) return;
+        setPaymentError('');
+        setNotice('');
+        setNewPayment({ requestId: payrollRequestId() });
+    }
+
+    async function refreshPayroll(): Promise<void> {
+        onChanged?.();
+        try {
+            const refreshed = await apiRequest<{ payroll?: { rows: StaffPayrollRow[] } }>(
+                `/api/staff/${employee!.id}/workforce?page=1&per_page=10&sort=desc`,
+            );
+            if (refreshed.payroll?.rows) setLiveRows(refreshed.payroll.rows);
+        } catch {
+            setNotice(ar ? 'تم حفظ العملية. تعذر تحديث الكشف؛ أعد تحميل الصفحة لعرض الرصيد الجديد.' : 'Saved. Refresh the page to load the updated balance.');
+        }
+    }
+
+    async function submitNewPayment(event: FormEvent<HTMLFormElement>): Promise<void> {
+        event.preventDefault();
+        if (!employee || !newPayment || !canPay || paymentBusy) return;
+        const values = Object.fromEntries(new FormData(event.currentTarget));
+        setPaymentBusy(true);
+        setPaymentError('');
+        try {
+            await apiRequest(`/api/staff/${employee.id}/entries`, {
+                method: 'POST',
+                body: JSON.stringify({ ...values, kind: 'payment', request_id: newPayment.requestId }),
+            });
+            setNewPayment(null);
+            setPaymentRow(null);
+            setNotice(ar ? 'تمت إضافة الدفعة.' : 'Payment added.');
+            await refreshPayroll();
+        } catch (failure) {
+            setPaymentError(failure instanceof Error ? failure.message : (ar ? 'تعذر إضافة الدفعة.' : 'Failed to add payment.'));
+        } finally {
+            setPaymentBusy(false);
+        }
+    }
 
     useEffect(() => {
         setLiveRows(rows);
@@ -159,89 +210,19 @@ export function StaffPayrollTable({
         [liveRows],
     );
 
-    const periodRows = useMemo(() => {
-        return liveRows.filter((row) => {
-            if (year !== 'all' && !row.period.startsWith(`${year}-`)) return false;
-            if (!showEmpty && row.status === 'empty') return false;
-            return true;
-        });
-    }, [liveRows, year, showEmpty]);
-    const tableView = useTableView(periodRows, {
-        period: (row) => row.period,
-        attendance: (row) => row.present,
-        work: (row) => Number(row.work),
-        overtime: (row) => Number(row.overtime),
-        bonus: (row) => Number(row.bonus),
-        allowances: (row) => Number(row.allowances),
-        gross: (row) => Number(row.gross_earnings),
-        deductions: (row) => Number(row.deductions),
-        advances: (row) => Number(row.advances),
-        net: (row) => Number(row.net_entitlement),
-        paid: (row) => Number(row.payments),
-        remaining: (row) => Number(row.remaining),
-        status: (row) => row.status,
-    });
-    const filteredRows = tableView.rows;
+    const statement = useMemo(() => buildPayrollStatement(liveRows, year, showEmpty), [liveRows, year, showEmpty]);
+    const filteredRows = useMemo(() => sort === 'asc' ? statement.rows : [...statement.rows].reverse(), [statement, sort]);
 
     const pageCount = Math.max(1, Math.ceil(filteredRows.length / perPage));
     const visibleRows = filteredRows.slice((page - 1) * perPage, page * perPage);
 
     useEffect(() => {
         setPage(1);
-    }, [year, showEmpty, liveRows, perPage]);
+    }, [year, showEmpty, liveRows, perPage, sort]);
 
     useEffect(() => {
         if (page > pageCount) setPage(pageCount);
     }, [page, pageCount]);
-
-    const totals = useMemo(
-        () =>
-            filteredRows.reduce(
-                (result, row) => ({
-                    work: result.work + Number(row.work || 0),
-                    overtime: result.overtime + Number(row.overtime || 0),
-                    bonus: result.bonus + Number(row.bonus || 0),
-                    allowances: result.allowances + Number(row.allowances || 0),
-                    gross: result.gross + Number(row.gross_earnings || 0),
-                    deductions: result.deductions + Number(row.deductions || 0),
-                    advances: result.advances + Number(row.advances || 0),
-                    net: result.net + Number(row.net_entitlement || 0),
-                    paid: result.paid + Number(row.payments || 0),
-                    remaining: result.remaining + Number(row.remaining || 0),
-                }),
-                {
-                    work: 0,
-                    overtime: 0,
-                    bonus: 0,
-                    allowances: 0,
-                    gross: 0,
-                    deductions: 0,
-                    advances: 0,
-                    net: 0,
-                    paid: 0,
-                    remaining: 0,
-                },
-            ),
-        [filteredRows],
-    );
-
-    const statusLabel: Record<StaffPayrollRow['status'], string> = {
-        empty: ar ? 'بدون حركة' : 'No activity',
-        due: ar ? 'مستحق' : 'Due',
-        partial: ar ? 'مدفوع جزئيًا' : 'Partially paid',
-        paid: ar ? 'مسدد' : 'Paid',
-        advance: ar ? 'سلفة أعلى من المستحق' : 'Advance exceeds due',
-        overpaid: ar ? 'مدفوع زيادة' : 'Overpaid',
-    };
-
-    const statusClass: Record<StaffPayrollRow['status'], string> = {
-        empty: 'bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]',
-        due: 'bg-amber-50 text-amber-700',
-        partial: 'bg-sky-50 text-sky-700',
-        paid: 'bg-emerald-50 text-emerald-700',
-        advance: 'bg-orange-50 text-orange-700',
-        overpaid: 'bg-violet-50 text-violet-700',
-    };
 
     const printPeriod = year === 'all'
         ? (ar ? 'كل السنوات' : 'All years')
@@ -250,7 +231,7 @@ export function StaffPayrollTable({
     async function submitPaymentCorrection(event: FormEvent<HTMLFormElement>): Promise<void> {
         event.preventDefault();
 
-        if (!employee || !paymentCorrection || paymentBusy) return;
+        if (!employee || !paymentCorrection || !canPay || paymentBusy) return;
 
         const values = Object.fromEntries(new FormData(event.currentTarget));
         const payload: Record<string, unknown> = {
@@ -274,19 +255,10 @@ export function StaffPayrollTable({
                 },
             );
 
-            const refreshed = await apiRequest<{
-                payroll?: {
-                    rows: StaffPayrollRow[];
-                };
-            }>(`/api/staff/${employee.id}/workforce?page=1&per_page=10&sort=desc`);
-
-            if (refreshed.payroll?.rows) {
-                setLiveRows(refreshed.payroll.rows);
-            }
-
             setPaymentCorrection(null);
             setPaymentRow(null);
-            onChanged?.();
+            setNotice(ar ? 'تم تحديث الدفعة وكشف الحساب.' : 'Payment and statement updated.');
+            await refreshPayroll();
         } catch (failure) {
             setPaymentError(
                 failure instanceof Error
@@ -305,16 +277,19 @@ export function StaffPayrollTable({
                     <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
                         <div>
                             <h3 className="text-base font-semibold">
-                                {ar ? 'كشف الرواتب الشهري' : 'Monthly payroll statement'}
+                                {ar ? 'كشف حساب الموظف' : 'Employee account statement'}
                             </h3>
                             <p className="mt-1.5 max-w-3xl text-xs leading-5 text-[var(--ac-text-muted)]">
                                 {ar
-                                    ? 'كل عنصر ظاهر لوحده. اضغط على المدفوع في أي شهر لعرض الدفعات الفردية وتعديلها أو حذفها.'
-                                    : 'Each payroll component is separate. Open Paid in any month to manage individual payments.'}
+                                    ? 'رصيد مُدوّر، مستحقات، ودفعات لكل شهر. افتح التفاصيل لعرض عناصر الراتب وإدارة كل دفعة.'
+                                    : 'Opening balance, earnings and payments by month. Open details to view salary components and manage each payment.'}
                             </p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
+                            {canPay && <button type="button" className={`${buttonClass} !bg-[var(--ac-accent-solid)] !text-[var(--ac-accent-solid-text)]`} disabled={!employee || loading || paymentBusy} onClick={openNewPayment}>
+                                <Plus size={14} />{ar ? 'إضافة دفعة' : 'Add payment'}
+                            </button>}
                             <label className="flex items-center gap-2 text-xs font-semibold">
                                 <span>{ar ? 'السنة' : 'Year'}</span>
                                 <Select value={year} onChange={(event) => setYear(event.target.value)} className={selectClass}>
@@ -322,6 +297,11 @@ export function StaffPayrollTable({
                                     {years.map((item) => <option key={item} value={item}>{item}</option>)}
                                 </Select>
                             </label>
+
+                            <Select value={sort} onChange={(event) => setSort(event.target.value as 'desc' | 'asc')} className={selectClass} aria-label={ar ? 'ترتيب الأشهر' : 'Month order'}>
+                                <option value="desc">{ar ? 'الأحدث أولًا' : 'Newest first'}</option>
+                                <option value="asc">{ar ? 'الأقدم أولًا' : 'Oldest first'}</option>
+                            </Select>
 
                             <label className="flex h-10 cursor-pointer items-center gap-2 rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 text-xs font-semibold">
                                 <input type="checkbox" checked={showEmpty} onChange={(event) => setShowEmpty(event.target.checked)} />
@@ -335,22 +315,21 @@ export function StaffPayrollTable({
                                 onClick={() => window.print()}
                             >
                                 <Printer size={14} />
-                                {ar ? 'طباعة كشف الراتب' : 'Print payslip'}
+                                {ar ? 'طباعة كشف الحساب' : 'Print statement'}
                             </button>
                         </div>
                     </div>
 
-                    <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                        <PayrollMetric label={ar ? 'إجمالي الكسب' : 'Gross earnings'} value={money(totals.gross, currency)} />
-                        <PayrollMetric
-                            label={ar ? 'خصومات + سلف' : 'Deductions + advances'}
-                            value={money(totals.deductions + totals.advances, currency)}
-                            danger={totals.deductions + totals.advances > 0}
-                        />
-                        <PayrollMetric label={ar ? 'صافي المستحق' : 'Net entitlement'} value={money(totals.net, currency)} />
-                        <PayrollMetric label={ar ? 'المدفوع' : 'Paid'} value={money(totals.paid, currency)} />
-                        <PayrollMetric label={ar ? 'المتبقي' : 'Remaining'} value={money(totals.remaining, currency)} accent />
+                    <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                        <PayrollMetric label={ar ? 'الرصيد المُدوّر' : 'Opening balance'} value={money(statement.opening, currency)} />
+                        <PayrollMetric label={ar ? 'صافي مستحقات الفترة' : 'Period net earnings'} value={money(statement.net, currency)} />
+                        <PayrollMetric label={ar ? 'دفعات الفترة' : 'Period payments'} value={money(statement.paid, currency)} />
+                        <PayrollMetric label={ar ? 'الرصيد الختامي' : 'Closing balance'} value={money(statement.closing, currency)} accent />
                     </div>
+                    <p className="mt-3 text-xs leading-5 text-[var(--ac-text-muted)]">
+                        {ar ? 'الرصيد الموجب مستحق للموظف، والسالب مبلغ مقدّم عليه. الرصيد المُدوّر يشمل الفترات السابقة. تُعرض الدفعات في شهر تاريخ دفعها.' : 'A positive balance is owed to the employee; a negative balance is an advance. Opening balances include earlier periods. Payments appear in the month they were paid.'}
+                    </p>
+                    {notice && <p role="status" className="mt-3 rounded-xl bg-[var(--ac-accent-soft)] p-3 text-xs">{notice}</p>}
                 </div>
 
                 {loading ? (
@@ -358,103 +337,57 @@ export function StaffPayrollTable({
                         {ar ? 'جاري تحميل الرواتب…' : 'Loading payroll…'}
                     </div>
                 ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[1840px] text-start text-xs">
+                    <>
+                    <div className="divide-y divide-[var(--ac-line)] sm:hidden">
+                        {visibleRows.map((row) => <article key={row.period} className="space-y-3 p-4">
+                            <div className="flex items-center justify-between gap-2">
+                                <h4 className="text-sm font-semibold">{periodLabel(row.period, ar)}</h4>
+                                <button type="button" className={buttonClass} onClick={() => { setPaymentError(''); setPaymentRow(row); }}><List size={14} />{ar ? 'التفاصيل' : 'Details'}</button>
+                            </div>
+                            <dl className="grid grid-cols-2 gap-3 text-xs">
+                                {[
+                                    [ar ? 'رصيد مُدوّر' : 'Opening', row.opening_balance],
+                                    [ar ? 'صافي المستحق' : 'Net earnings', row.net_entitlement],
+                                    [ar ? 'المدفوع' : 'Paid', row.payments],
+                                    [ar ? 'الرصيد التراكمي' : 'Closing balance', row.closing_balance],
+                                ].map(([label, value]) => <div key={label}>
+                                    <dt className="text-[var(--ac-text-muted)]">{label}</dt>
+                                    <dd className="mt-1 font-semibold tabular-nums">{money(value, currency)}</dd>
+                                </div>)}
+                            </dl>
+                        </article>)}
+                        {!visibleRows.length && <p className="p-8 text-center text-xs text-[var(--ac-text-muted)]">{ar ? 'لا توجد حركة خلال الفترة المختارة.' : 'No activity in the selected period.'}</p>}
+                    </div>
+                    <div className="hidden overflow-x-auto sm:block">
+                        <table className="w-full min-w-[760px] text-start text-xs">
                             <thead className="bg-[var(--ac-surface-soft)] text-[10px] text-[var(--ac-text-muted)]">
                                 <tr>
-                                    {tableView.th('period', ar ? 'الشهر' : 'Month', { className: 'ac-payroll-period py-3' })}
-                                    {tableView.th('attendance', ar ? 'الحضور / الكمية' : 'Attendance / quantity', { className: 'py-3', filterable: false })}
-                                    {tableView.th('work', ar ? 'الشغل / الراتب' : 'Work / salary', { className: 'py-3', filterable: false })}
-                                    {tableView.th('overtime', ar ? 'الإضافي' : 'Overtime', { className: 'py-3', filterable: false })}
-                                    {tableView.th('bonus', ar ? 'المكافآت' : 'Bonuses', { className: 'py-3', filterable: false })}
-                                    {tableView.th('allowances', ar ? 'البدلات' : 'Allowances', { className: 'py-3', filterable: false })}
-                                    {tableView.th('gross', ar ? 'إجمالي الكسب' : 'Gross', { className: 'py-3', filterable: false })}
-                                    {tableView.th('deductions', ar ? 'الخصومات' : 'Deductions', { className: 'py-3', filterable: false })}
-                                    {tableView.th('advances', ar ? 'السلف' : 'Advances', { className: 'py-3', filterable: false })}
-                                    {tableView.th('net', ar ? 'صافي المستحق' : 'Net entitlement', { className: 'py-3', filterable: false })}
-                                    {tableView.th('paid', ar ? 'المدفوع' : 'Paid', { className: 'py-3', filterable: false })}
-                                    {tableView.th('remaining', ar ? 'المتبقي' : 'Remaining', { className: 'py-3', filterable: false })}
-                                    {tableView.th('status', ar ? 'الحالة' : 'Status', { className: 'py-3' })}
+                                    {[ar ? 'الشهر / البيان' : 'Month / description', ar ? 'رصيد مُدوّر' : 'Opening', ar ? 'صافي المستحق' : 'Net earnings', ar ? 'المدفوع' : 'Paid', ar ? 'الرصيد التراكمي' : 'Closing balance', ar ? 'التفاصيل والدفعات' : 'Details & payments'].map((label) => <th key={label} className="px-4 py-3 text-start">{label}</th>)}
                                 </tr>
                             </thead>
-
                             <tbody className="divide-y divide-[var(--ac-line)]">
                                 {visibleRows.map((row) => (
                                     <tr key={row.period} className="transition hover:bg-[var(--ac-surface-soft)]">
                                         <td className="ac-payroll-period whitespace-nowrap px-4 py-3.5 font-semibold">
                                             <div>{periodLabel(row.period, ar)}</div>
-                                            <div className="mt-0.5 text-[9px] font-normal text-[var(--ac-text-muted)]">{row.period}</div>
+                                            <div className="mt-1 text-[9px] font-normal text-[var(--ac-text-muted)]">{row.period}</div>
                                         </td>
-
-                                        <td className="whitespace-nowrap px-4 py-3.5">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-semibold text-emerald-700">
-                                                    {ar ? 'ح' : 'P'} {row.present}
-                                                </span>
-                                                <span className="rounded-full bg-red-50 px-2 py-1 text-[9px] font-semibold text-red-700">
-                                                    {ar ? 'غ' : 'A'} {row.absent}
-                                                </span>
-                                            </div>
-                                            <div className="mt-1.5 text-[10px] text-[var(--ac-text-muted)]">{quantityLabel(row, ar)}</div>
-                                        </td>
-
-                                        <MoneyCell value={row.work} currency={currency} strong />
-                                        <MoneyCell
-                                            value={row.overtime}
-                                            currency={currency}
-                                            note={Number(row.attendance_overtime_hours) > 0
-                                                ? `${row.attendance_overtime_hours} ${ar ? 'ساعة' : 'h'}`
-                                                : undefined}
-                                        />
-                                        <MoneyCell value={row.bonus} currency={currency} positive />
-                                        <MoneyCell value={row.allowances} currency={currency} positive />
-                                        <MoneyCell value={row.gross_earnings} currency={currency} strong />
-                                        <MoneyCell value={row.deductions} currency={currency} negative />
-                                        <MoneyCell value={row.advances} currency={currency} negative />
+                                        <MoneyCell value={row.opening_balance} currency={currency} />
                                         <MoneyCell value={row.net_entitlement} currency={currency} strong />
-
-                                        <td className="whitespace-nowrap px-4 py-3.5 tabular-nums">
-                                            {Number(row.payments || 0) > 0 && canPay ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setPaymentError('');
-                                                        setPaymentRow(row);
-                                                    }}
-                                                    className="rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2.5 py-2 text-start transition hover:border-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)]"
-                                                >
-                                                    <strong className="block">{money(row.payments, currency)}</strong>
-                                                    <span className="mt-0.5 block text-[9px] text-[var(--ac-accent-strong)]">
-                                                        {(row.payment_entries?.length ?? 0)} {ar ? 'دفعة · إدارة' : 'payments · manage'}
-                                                    </span>
-                                                </button>
-                                            ) : (
-                                                <div>{money(row.payments, currency)}</div>
-                                            )}
-                                        </td>
-
-                                        <MoneyCell value={row.remaining} currency={currency} strong balance />
-
-                                        <td className="whitespace-nowrap px-4 py-3.5">
-                                            <span className={`rounded-full px-2.5 py-1.5 text-[9px] font-semibold ${statusClass[row.status]}`}>
-                                                {statusLabel[row.status]}
-                                            </span>
+                                        <MoneyCell value={row.payments} currency={currency} positive note={`${row.payment_entries?.length ?? 0} ${ar ? 'دفعة' : 'payments'}`} />
+                                        <MoneyCell value={row.closing_balance} currency={currency} strong balance />
+                                        <td className="px-4 py-3.5">
+                                            <button type="button" className={buttonClass} onClick={() => { setPaymentError(''); setPaymentRow(row); }}>
+                                                <List size={14} />{ar ? 'التفاصيل والدفعات' : 'Details & payments'}
+                                            </button>
                                         </td>
                                     </tr>
                                 ))}
-
-                                {!visibleRows.length && (
-                                    <tr>
-                                        <td colSpan={13} className="p-10 text-center text-xs text-[var(--ac-text-muted)]">
-                                            {ar
-                                                ? 'لا توجد حركة رواتب مطابقة. فعّل «إظهار الأشهر بدون حركة» إذا أردت رؤية الأشهر الفارغة.'
-                                                : 'No matching payroll activity. Enable “Show empty months” to include empty periods.'}
-                                        </td>
-                                    </tr>
-                                )}
+                                {!visibleRows.length && <tr><td colSpan={6} className="p-10 text-center text-[var(--ac-text-muted)]">{ar ? 'لا توجد حركة خلال الفترة المختارة.' : 'No activity in the selected period.'}</td></tr>}
                             </tbody>
                         </table>
                     </div>
+                    </>
                 )}
 
                 <DataPagination page={page} lastPage={pageCount} perPage={perPage} total={filteredRows.length} loading={loading} onPageChange={setPage} onPerPageChange={(value) => { setPerPage(value); setPage(1); }} />
@@ -465,26 +398,42 @@ export function StaffPayrollTable({
                 employee={employee}
                 rows={filteredRows}
                 currency={currency}
-                totals={totals}
                 period={printPeriod}
                 ar={ar}
-                statusLabel={statusLabel}
+                statement={statement}
             />
 
             {paymentRow && (
                 <ModalPortal>
                 <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]">
-                    <section className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-[24px] bg-[var(--ac-surface)] p-5 shadow-2xl">
+                    <section role="dialog" aria-modal="true" aria-labelledby="payroll-month-title" className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-[24px] bg-[var(--ac-surface)] p-5 shadow-2xl">
                         <div className="flex items-start justify-between gap-4">
                             <div>
-                                <h3 className="text-base font-semibold">{ar ? 'دفعات الشهر' : 'Month payments'}</h3>
+                                <h3 id="payroll-month-title" className="text-base font-semibold">{ar ? 'تفاصيل الراتب والدفعات' : 'Salary details & payments'}</h3>
                                 <p className="mt-1 text-xs text-[var(--ac-text-muted)]">
                                     {periodLabel(paymentRow.period, ar)} · {money(paymentRow.payments, currency)}
                                 </p>
                             </div>
-                            <button type="button" onClick={() => setPaymentRow(null)} className="flex size-9 items-center justify-center rounded-xl bg-[var(--ac-surface-soft)]">
+                            <button type="button" aria-label={ar ? 'إغلاق' : 'Close'} onClick={() => setPaymentRow(null)} className="flex size-9 items-center justify-center rounded-xl bg-[var(--ac-surface-soft)]">
                                 <X size={16} />
                             </button>
+                        </div>
+
+                        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            <PayrollMetric label={ar ? 'الراتب / الشغل' : 'Salary / work'} value={money(paymentRow.work, currency)} />
+                            <PayrollMetric label={ar ? 'الإضافي' : 'Overtime'} value={money(paymentRow.overtime, currency)} />
+                            <PayrollMetric label={ar ? 'المكافآت' : 'Bonuses'} value={money(paymentRow.bonus, currency)} />
+                            <PayrollMetric label={ar ? 'البدلات' : 'Allowances'} value={money(paymentRow.allowances, currency)} />
+                            <PayrollMetric label={ar ? 'الخصومات' : 'Deductions'} value={money(paymentRow.deductions, currency)} />
+                            <PayrollMetric label={ar ? 'السلف' : 'Advances'} value={money(paymentRow.advances, currency)} />
+                            <PayrollMetric label={ar ? 'صافي المستحق' : 'Net earnings'} value={money(paymentRow.net_entitlement, currency)} accent />
+                            <PayrollMetric label={ar ? 'المدفوع' : 'Paid'} value={money(paymentRow.payments, currency)} />
+                            <PayrollMetric label={ar ? 'فرق الشهر فقط' : 'This month only'} value={money(paymentRow.remaining, currency)} />
+                        </div>
+                        <p className="mt-3 text-xs text-[var(--ac-text-muted)]">{quantityLabel(paymentRow, ar)} · {ar ? 'غياب' : 'Absent'}: {paymentRow.absent}</p>
+                        <div className="mt-5 flex items-center justify-between gap-2">
+                            <h4 className="text-sm font-semibold">{ar ? 'الدفعات' : 'Payments'}</h4>
+                            {canPay && <button type="button" className={buttonClass} disabled={paymentBusy} onClick={openNewPayment}><Plus size={14} />{ar ? 'إضافة دفعة' : 'Add payment'}</button>}
                         </div>
 
                         {paymentError && <p className="mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-700">{paymentError}</p>}
@@ -497,20 +446,20 @@ export function StaffPayrollTable({
                                         <p className="mt-1 text-[10px] text-[var(--ac-text-muted)]">{payment.occurred_on}</p>
                                         {payment.notes && <p className="mt-1 text-xs text-[var(--ac-text-soft)]">{payment.notes}</p>}
                                     </div>
-                                    <div className="flex gap-2">
-                                        <button type="button" className={buttonClass} onClick={() => setPaymentCorrection({ payment, action: 'edit' })}>
+                                    {canPay && <div className="flex gap-2">
+                                        <button type="button" className={buttonClass} onClick={() => { setPaymentError(''); setPaymentCorrection({ payment, action: 'edit' }); }}>
                                             <Pencil size={13} />
                                             {ar ? 'تعديل' : 'Edit'}
                                         </button>
                                         <button
                                             type="button"
                                             className="inline-flex h-10 items-center justify-center gap-2 rounded-[12px] border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
-                                            onClick={() => setPaymentCorrection({ payment, action: 'delete' })}
+                                            onClick={() => { setPaymentError(''); setPaymentCorrection({ payment, action: 'delete' }); }}
                                         >
                                             <Trash2 size={13} />
                                             {ar ? 'حذف' : 'Delete'}
                                         </button>
-                                    </div>
+                                    </div>}
                                 </div>
                             ))}
 
@@ -525,10 +474,40 @@ export function StaffPayrollTable({
                 </ModalPortal>
             )}
 
-            {paymentCorrection && (
+            {newPayment && canPay && (
+                <ModalPortal>
+                    <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
+                        <form role="dialog" aria-modal="true" aria-labelledby="payroll-add-title" onSubmit={(event) => void submitNewPayment(event)} className="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[var(--ac-surface)] p-6 shadow-2xl">
+                            <fieldset disabled={paymentBusy} className="space-y-4">
+                                <div className="flex items-center justify-between gap-3">
+                                    <h3 id="payroll-add-title" className="text-base font-semibold">{ar ? 'إضافة دفعة' : 'Add payment'} · {employee?.name}</h3>
+                                    <button type="button" aria-label={ar ? 'إغلاق' : 'Close'} onClick={() => setNewPayment(null)}><X size={16} /></button>
+                                </div>
+                                <p className="text-xs leading-5 text-[var(--ac-text-muted)]">{ar ? 'أدخل تاريخ الدفع الفعلي. تُخصم الدفعة من رصيد الموظف وتظهر ضمن شهر هذا التاريخ.' : 'Enter the actual payment date. The payment reduces the employee balance and appears in that month.'}</p>
+                                <label className="block text-xs font-semibold">{ar ? 'تاريخ الدفع' : 'Payment date'}
+                                    <input required type="date" name="occurred_on" defaultValue={today()} max={today()} className={inputClass} />
+                                </label>
+                                <label className="block text-xs font-semibold">{ar ? 'المبلغ' : 'Amount'} ({currency})
+                                    <input required type="number" name="amount" min="0.0001" max="999999999" step="0.0001" className={inputClass} />
+                                </label>
+                                <label className="block text-xs font-semibold">{ar ? 'ملاحظة' : 'Note'}
+                                    <textarea name="notes" maxLength={2000} rows={2} className={`${inputClass} resize-none`} />
+                                </label>
+                                {paymentError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{paymentError}</p>}
+                                <div className="flex justify-end gap-2">
+                                    <button type="button" className={buttonClass} onClick={() => setNewPayment(null)}>{ar ? 'إلغاء' : 'Cancel'}</button>
+                                    <button className="rounded-[12px] bg-[var(--ac-accent-solid)] px-4 py-2.5 text-sm font-semibold text-[var(--ac-accent-solid-text)] disabled:opacity-50">{paymentBusy ? (ar ? 'جارٍ الحفظ…' : 'Saving…') : (ar ? 'حفظ الدفعة' : 'Save payment')}</button>
+                                </div>
+                            </fieldset>
+                        </form>
+                    </div>
+                </ModalPortal>
+            )}
+
+            {paymentCorrection && canPay && (
                 <ModalPortal>
                 <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
-                    <form onSubmit={(event) => void submitPaymentCorrection(event)} className="w-full max-w-md rounded-[24px] bg-[var(--ac-surface)] p-6 shadow-2xl">
+                    <form role="dialog" aria-modal="true" aria-label={ar ? 'تصحيح دفعة' : 'Correct payment'} onSubmit={(event) => void submitPaymentCorrection(event)} className="max-h-[88vh] overflow-y-auto w-full max-w-md rounded-[24px] bg-[var(--ac-surface)] p-6 shadow-2xl">
                         <div className="flex items-center justify-between gap-4">
                             <div>
                                 <h3 className="text-base font-semibold">
@@ -540,9 +519,10 @@ export function StaffPayrollTable({
                                     {paymentCorrection.payment.occurred_on}
                                 </p>
                             </div>
-                            <button type="button" onClick={() => setPaymentCorrection(null)}><X size={16} /></button>
+                            <button type="button" aria-label={ar ? 'إغلاق' : 'Close'} disabled={paymentBusy} onClick={() => setPaymentCorrection(null)}><X size={16} /></button>
                         </div>
 
+                        {paymentCorrection.action === 'delete' && <p className="mt-4 text-sm leading-6">{ar ? `سيتم حذف دفعة ${money(paymentCorrection.payment.amount, currency)} وإعادة احتساب الرصيد. أدخل سبب الحذف للتأكيد.` : `Delete the payment of ${money(paymentCorrection.payment.amount, currency)} and recalculate the balance. Enter a reason to confirm.`}</p>}
                         {paymentCorrection.action === 'edit' && (
                             <div className="mt-5 space-y-3">
                                 <label className="block text-xs font-semibold">
@@ -560,7 +540,7 @@ export function StaffPayrollTable({
                                 </label>
                                 <label className="block text-xs font-semibold">
                                     {ar ? 'ملاحظة' : 'Note'}
-                                    <textarea name="notes" rows={2} defaultValue={paymentCorrection.payment.notes ?? ''} className={`${inputClass} resize-none`} />
+                                    <textarea name="notes" maxLength={2000} rows={2} defaultValue={paymentCorrection.payment.notes ?? ''} className={`${inputClass} resize-none`} />
                                 </label>
                             </div>
                         )}
@@ -573,7 +553,7 @@ export function StaffPayrollTable({
                         {paymentError && <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-700">{paymentError}</p>}
 
                         <div className="mt-5 flex justify-end gap-2">
-                            <button type="button" className={buttonClass} onClick={() => setPaymentCorrection(null)}>
+                            <button type="button" className={buttonClass} disabled={paymentBusy} onClick={() => setPaymentCorrection(null)}>
                                 {ar ? 'إلغاء' : 'Cancel'}
                             </button>
                             <button
@@ -600,30 +580,17 @@ function PayrollPrintSheet({
     employee,
     rows,
     currency,
-    totals,
     period,
     ar,
-    statusLabel,
+    statement,
 }: {
     organizationName: string;
     employee?: StaffPayrollEmployee;
-    rows: StaffPayrollRow[];
+    rows: (StaffPayrollRow & { opening_balance: number; closing_balance: number })[];
     currency: string;
-    totals: {
-        work: number;
-        overtime: number;
-        bonus: number;
-        allowances: number;
-        gross: number;
-        deductions: number;
-        advances: number;
-        net: number;
-        paid: number;
-        remaining: number;
-    };
     period: string;
     ar: boolean;
-    statusLabel: Record<StaffPayrollRow['status'], string>;
+    statement: { opening: number; net: number; paid: number; closing: number };
 }) {
     const generatedAt = new Intl.DateTimeFormat(ar ? 'ar' : 'en', {
         year: 'numeric',
@@ -638,7 +605,7 @@ function PayrollPrintSheet({
             <header className="ac-print-header">
                 <div>
                     <div className="ac-print-company">{organizationName}</div>
-                    <h1>{ar ? 'كشف راتب ومستحقات الموظف' : 'Employee payroll & entitlement statement'}</h1>
+                    <h1>{ar ? 'كشف حساب الموظف' : 'Employee account statement'}</h1>
                     <p>{ar ? `الفترة: ${period}` : `Period: ${period}`}</p>
                 </div>
                 <div className="ac-print-meta">
@@ -658,53 +625,31 @@ function PayrollPrintSheet({
             </div>
 
             <div className="ac-print-totals">
-                <div><span>{ar ? 'إجمالي الكسب' : 'Gross earnings'}</span><strong>{money(totals.gross, currency)}</strong></div>
-                <div><span>{ar ? 'الخصومات' : 'Deductions'}</span><strong>{money(totals.deductions, currency)}</strong></div>
-                <div><span>{ar ? 'السلف' : 'Advances'}</span><strong>{money(totals.advances, currency)}</strong></div>
-                <div><span>{ar ? 'صافي المستحق' : 'Net entitlement'}</span><strong>{money(totals.net, currency)}</strong></div>
-                <div><span>{ar ? 'المدفوع' : 'Paid'}</span><strong>{money(totals.paid, currency)}</strong></div>
-                <div><span>{ar ? 'المتبقي' : 'Remaining'}</span><strong>{money(totals.remaining, currency)}</strong></div>
+                <div><span>{ar ? 'الرصيد المُدوّر' : 'Opening balance'}</span><strong>{money(statement.opening, currency)}</strong></div>
+                <div><span>{ar ? 'صافي المستحق' : 'Net earnings'}</span><strong>{money(statement.net, currency)}</strong></div>
+                <div><span>{ar ? 'المدفوع' : 'Paid'}</span><strong>{money(statement.paid, currency)}</strong></div>
+                <div><span>{ar ? 'الرصيد الختامي' : 'Closing balance'}</span><strong>{money(statement.closing, currency)}</strong></div>
             </div>
-
+            <p>{ar ? 'الرصيد الموجب مستحق للموظف، والسالب مبلغ مقدّم عليه. صافي المستحق بعد الخصومات والسلف.' : 'Positive balances are owed to the employee; negative balances are advances. Net earnings are after deductions and advances.'}</p>
             <table>
-                <thead>
-                    <tr>
-                        <th>{ar ? 'الشهر' : 'Month'}</th>
-                        <th>{ar ? 'حضور/غياب' : 'P/A'}</th>
-                        <th>{ar ? 'الكمية' : 'Qty'}</th>
-                        <th>{ar ? 'الشغل/الراتب' : 'Work'}</th>
-                        <th>{ar ? 'الإضافي' : 'OT'}</th>
-                        <th>{ar ? 'مكافآت' : 'Bonus'}</th>
-                        <th>{ar ? 'بدلات' : 'Allow.'}</th>
-                        <th>{ar ? 'الإجمالي' : 'Gross'}</th>
-                        <th>{ar ? 'خصومات' : 'Deduct.'}</th>
-                        <th>{ar ? 'سلف' : 'Advance'}</th>
-                        <th>{ar ? 'الصافي' : 'Net'}</th>
-                        <th>{ar ? 'مدفوع' : 'Paid'}</th>
-                        <th>{ar ? 'متبقي' : 'Remain.'}</th>
-                        <th>{ar ? 'الحالة' : 'Status'}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {rows.map((row) => (
-                        <tr key={row.period}>
-                            <td>{row.period}</td>
-                            <td>{row.present} / {row.absent}</td>
-                            <td>{quantityLabel(row, ar)}</td>
-                            <td>{money(row.work, currency)}</td>
-                            <td>{money(row.overtime, currency)}</td>
-                            <td>{money(row.bonus, currency)}</td>
-                            <td>{money(row.allowances, currency)}</td>
-                            <td>{money(row.gross_earnings, currency)}</td>
-                            <td>{money(row.deductions, currency)}</td>
-                            <td>{money(row.advances, currency)}</td>
+                <thead><tr>
+                    {[ar ? 'الشهر / البيان' : 'Month / description', ar ? 'رصيد مُدوّر' : 'Opening', ar ? 'صافي المستحق' : 'Net earnings', ar ? 'المدفوع' : 'Paid', ar ? 'الرصيد التراكمي' : 'Closing'].map((label) => <th key={label}>{label}</th>)}
+                </tr></thead>
+                {rows.map((row) => (
+                    <tbody key={row.period}>
+                        <tr>
+                            <td><strong>{periodLabel(row.period, ar)}</strong></td>
+                            <td>{money(row.opening_balance, currency)}</td>
                             <td>{money(row.net_entitlement, currency)}</td>
                             <td>{money(row.payments, currency)}</td>
-                            <td>{money(row.remaining, currency)}</td>
-                            <td>{statusLabel[row.status]}</td>
+                            <td>{money(row.closing_balance, currency)}</td>
                         </tr>
-                    ))}
-                </tbody>
+                        {(row.payment_entries ?? []).map((payment) => <tr key={payment.id}>
+                            <td colSpan={3} className="ac-print-payment-note">{ar ? 'دفعة' : 'Payment'} #{payment.id} · {payment.occurred_on}{payment.notes ? ` · ${payment.notes}` : ''}</td>
+                            <td>{money(payment.amount, currency)}</td><td>—</td>
+                        </tr>)}
+                    </tbody>
+                ))}
             </table>
 
             <footer className="ac-print-footer">
@@ -758,7 +703,7 @@ function MoneyCell({
     balance = false,
     note,
 }: {
-    value: string;
+    value: string | number;
     currency: string;
     negative?: boolean;
     positive?: boolean;
@@ -769,14 +714,14 @@ function MoneyCell({
     const numeric = Number(value || 0);
     const className = balance
         ? numeric > 0
-            ? 'text-amber-700'
+            ? 'text-[var(--ac-warning)]'
             : numeric < 0
-              ? 'text-violet-700'
-              : 'text-emerald-700'
+              ? 'text-[var(--ac-info)]'
+              : 'text-[var(--ac-success)]'
         : negative && numeric > 0
           ? 'text-red-700'
           : positive && numeric > 0
-            ? 'text-emerald-700'
+            ? 'text-[var(--ac-success)]'
             : '';
 
     return (

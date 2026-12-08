@@ -174,7 +174,7 @@ div.mt-5.overflow-hidden:has(> nav button:nth-child(n + 2)[class*="bg-[var(--ac-
     .ac-print-employee,
     .ac-print-totals {
         display: grid;
-        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 5px;
         margin-top: 8px;
     }
@@ -235,6 +235,12 @@ div.mt-5.overflow-hidden:has(> nav button:nth-child(n + 2)[class*="bg-[var(--ac-
         background: #eef3f9 !important;
         color: #162235;
         font-weight: 700;
+    }
+
+    .ac-payroll-print-sheet .ac-print-payment-note {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        color: #555;
     }
 
     .ac-payroll-print-sheet tbody tr {

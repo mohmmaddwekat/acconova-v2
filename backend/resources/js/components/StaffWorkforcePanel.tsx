@@ -630,8 +630,11 @@ export function StaffWorkforcePanel({
             {saved && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{ar ? 'تم الحفظ.' : 'Saved.'}</p>}
 
             <StaffPayrollTable
-                employee={data?.payroll?.employee}
-                rows={data?.payroll?.rows ?? []}
+                key={id}
+                canPay={canManagePay}
+                onChanged={() => { setRevision((current) => current + 1); onChanged(); }}
+                employee={data?.payroll?.employee.id === id ? data.payroll.employee : undefined}
+                rows={data?.payroll?.employee.id === id ? data.payroll.rows : []}
                 currency={data?.payroll?.currency ?? currency}
                 ar={ar}
                 loading={loading}
