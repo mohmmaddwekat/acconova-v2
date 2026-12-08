@@ -22,6 +22,7 @@ use App\Http\Controllers\Finance\FinanceArchiveController;
 use App\Http\Controllers\Finance\FinanceDocumentController;
 use App\Http\Controllers\Finance\FinanceImportController;
 use App\Http\Controllers\Finance\FinanceLookupController;
+use App\Http\Controllers\Finance\FinancePartnerController;
 use App\Http\Controllers\Finance\InvoiceAutomationController;
 use App\Http\Controllers\Finance\MiscSaleController;
 use App\Http\Controllers\Finance\PaymentPlanController;
@@ -549,6 +550,8 @@ Route::middleware([
         '/app/finance/tax-invoice-prints',
         fn () => Inertia::render('Finance/TaxInvoicePrints'),
     )->name('app.finance.tax-invoice-prints');
+
+    Route::get('/app/finance/partners', fn () => Inertia::render('Finance/Partners'))->name('app.finance.partners');
 
     Route::get(
         '/app/finance/offsets',
@@ -1584,6 +1587,15 @@ Route::prefix(
         Route::get('finance/cash-movements/cheques-on-hand', [CashMovementController::class, 'chequesOnHand']);
         Route::get('finance/misc-sales/summary', [MiscSaleController::class, 'summary']);
         Route::post('finance/misc-sales', [MiscSaleController::class, 'store']);
+        Route::get('finance/partners', [FinancePartnerController::class, 'index']);
+        Route::get('finance/partners/profit', [FinancePartnerController::class, 'profit']);
+        Route::post('finance/partners', [FinancePartnerController::class, 'savePartner']);
+        Route::patch('finance/partners/{partner}', [FinancePartnerController::class, 'savePartner'])->whereNumber('partner');
+        Route::post('finance/partners/entries', [FinancePartnerController::class, 'saveEntry']);
+        Route::patch('finance/partners/entries/{entry}', [FinancePartnerController::class, 'saveEntry'])->whereNumber('entry');
+        Route::delete('finance/partners/entries/{entry}', [FinancePartnerController::class, 'voidEntry'])->whereNumber('entry');
+        Route::post('finance/partners/distributions', [FinancePartnerController::class, 'distribute']);
+        Route::delete('finance/partners/distributions/{distribution}', [FinancePartnerController::class, 'voidDistribution'])->whereNumber('distribution');
         Route::get('finance/petty-expenses/summary', [PettyExpenseController::class, 'summary']);
         Route::post('finance/petty-expenses', [PettyExpenseController::class, 'store']);
         Route::post('finance/petty-expenses/delete', [PettyExpenseController::class, 'destroyMany']);

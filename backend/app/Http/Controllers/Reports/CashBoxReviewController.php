@@ -9,6 +9,7 @@ use App\Models\PartyAdjustment;
 use App\Services\Finance\AccountingPeriodService;
 use App\Services\Finance\CashMovementService;
 use App\Services\Finance\FinanceAuthorization;
+use App\Services\Finance\PartnerCashEntries;
 use App\Services\Governance\ApprovalWorkflowService;
 use App\Services\Parties\PartyAdjustmentService;
 use App\Services\Reports\CashBoxReportService;
@@ -56,7 +57,13 @@ class CashBoxReviewController extends Controller
             ->whereDate('s.occurred_on', '<=', $summary['to'])
             ->selectRaw("s.id, date(s.occurred_on) as movement_day, 'staff' as source, null as number, m.name as party_name, 'staff_disbursement' as category, 'staff_unspecified' as method, null as notes, 0 as incoming, -s.amount as outgoing");
 
-        $statement = DB::query()->fromSub($movements->unionAll($staff), 'movements')
+        $partners = PartnerCashEntries::query((int) $organization, $currency)
+            ->join('finance_partners as fp', fn ($join) => $join->on('fp.id', '=', 'pe.partner_id')->on('fp.organization_id', '=', 'pe.organization_id'))
+            ->whereDate('pe.occurred_on', '>=', $start)
+            ->whereDate('pe.occurred_on', '<=', $summary['to'])
+            ->selectRaw("pe.id, date(pe.occurred_on) as movement_day, 'partner' as source, null as number, fp.name as party_name, case pe.kind when 'capital_deposit' then 'partner_capital_deposit' when 'capital_return' then 'partner_capital_return' when 'profit_payment' then 'partner_profit_payment' when 'draw_return' then 'partner_draw_return' else 'partner_draw' end as category, pe.method, pe.notes, ".PartnerCashEntries::incomingSql().' as incoming, '.PartnerCashEntries::outgoingSql().' as outgoing');
+
+        $statement = DB::query()->fromSub($movements->unionAll($staff)->unionAll($partners), 'movements')
             ->select('movements.*')
             ->selectRaw('round(? + sum(incoming - outgoing) over (order by movement_day, source, id rows unbounded preceding), 2) as running_balance', [$summary['opening'] + $summary['opening_in_period']]);
         $query = DB::query()->fromSub($statement, 'statement');
