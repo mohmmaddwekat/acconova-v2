@@ -62,15 +62,32 @@ export default function CashBox() {
             </tbody>
         </table></div>
     </section>;
-    return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم بقي معي حسب الحركات المسجلة؟ افصل السيولة عن الشيكات غير المصروفة.', 'How much is left from recorded movements? Separate liquidity from uncleared cheques.')} period={report.period} range={report.range} onChange={(period, range) => { setFilter({}); report.change(period, range); }} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
+    return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم قبضت ودفعت خلال الفترة؟ وما الرصيد المتراكم حسب الحركات المسجلة؟', 'How much came in and went out during the period, and what is the recorded cumulative balance?')} period={report.period} range={report.range} onChange={(period, range) => { setFilter({}); report.change(period, range); }} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
         {d && <>
             <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5">
-                <p className="text-sm text-[var(--ac-text-muted)]">{text('الرصيد المسجل في نهاية الفترة المختارة', 'Recorded closing balance for selected period')} · {d.to}</p>
-                <b dir="ltr" className="mt-2 block text-3xl tabular-nums text-[var(--ac-accent)]">{amount(d.closing)}</b>
-                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('من ', 'From ') + d.from + text(' إلى ', ' to ') + d.to + text(' — جميع طرق الدفع المسجلة، وليس جرد النقد الفعلي.', ' — all recorded payment methods, not a physical cash count.')}</p>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-3"><span className="text-sm text-[var(--ac-text-muted)]">{text('رصيد اليوم للمقارنة فقط', 'Today’s balance for comparison only')} · {d.as_of}</span><b dir="ltr" className="tabular-nums">{amount(d.today)}</b></div>
+                <p className="text-sm font-semibold text-[var(--ac-text)]">{text('صافي المقبوضات والمدفوعات خلال الفترة المختارة فقط', 'Net receipts and payments in the selected period only')}</p>
+                <p dir="ltr" className="mt-1 text-xs text-[var(--ac-text-muted)]">{d.from} — {d.to}</p>
+                <b dir="ltr" className="mt-2 block text-3xl tabular-nums text-[var(--ac-accent)]">{amount(d.net)}</b>
+                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('المقبوضات ناقص المدفوعات خلال هذه الفترة؛ بدون ترحيل رصيد الأشهر السابقة. ليس الربح المحاسبي أو النقد الموجود فعلياً.', 'Receipts minus payments within these dates, without prior balances. Not accounting profit or physical cash on hand.')}</p>
+                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--ac-line)] pt-3">
+                    <div><p className="text-xs text-[var(--ac-text-muted)]">{text('إجمالي المقبوضات خلال الفترة', 'Receipts in period')}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(d.incoming)}</b></div>
+                    <div><p className="text-xs text-[var(--ac-text-muted)]">{text('إجمالي المدفوعات خلال الفترة', 'Payments in period')}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(d.outgoing)}</b></div>
+                </div>
             </section>
-            <section className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">{summaries.map(([label, value]) => <div key={label} className="rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(value)}</b></div>)}</section>
+            <section className="mt-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                <h2 className="font-bold">{text('الرصيد التراكمي المسجل — منفصل عن حركة الفترة', 'Recorded cumulative balance — separate from period movement')}</h2>
+                <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    {([
+                        [text('رصيد مرحّل من قبل الفترة', 'Balance brought forward'), d.opening],
+                        [text('رصيد تأسيسي داخل الفترة', 'Initial balance in period'), d.opening_in_period],
+                        [text('صافي حركة الفترة', 'Net movement in period'), d.net],
+                        [text('الرصيد المتراكم حتى نهاية الفترة', 'Cumulative balance at period end'), d.closing],
+                    ] as const).map(([label, value], index) => <div key={label} className="rounded-[12px] bg-[var(--ac-surface-soft)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className={'mt-1 block text-lg tabular-nums' + (index === 3 ? ' text-[var(--ac-accent)]' : '')}>{amount(value)}</b></div>)}
+                </div>
+                <p className="mt-3 text-xs text-[var(--ac-text-muted)]">{text('الرصيد المرحّل + الرصيد التأسيسي + صافي حركة الفترة = الرصيد المتراكم. الفترات التي تنتهي بنفس اليوم لها نفس الرصيد المتراكم حتى لو اختلفت المقبوضات والمدفوعات. يشمل جميع طرق الدفع وليس جرد الصندوق الفعلي.', 'Brought-forward balance + initial balance + period net = cumulative balance. Periods ending on the same day have the same cumulative balance even if receipts and payments differ. Includes all payment methods, not a physical cash count.')}</p>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-3"><span className="text-xs text-[var(--ac-text-muted)]">{text('الرصيد التراكمي المسجل اليوم (لا يتغير بتغيير الفترة)', 'Recorded cumulative balance today (independent of selected period)')} · {d.as_of}</span><b dir="ltr" className="tabular-nums">{amount(d.today)}</b></div>
+            </section>
+            <section className="mt-3 grid grid-cols-2 gap-3">{summaries.slice(-2).map(([label, value]) => <div key={label} className="rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(value)}</b></div>)}</section>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">{table(text('تفصيل المقبوضات والمدفوعات حسب التصنيف', 'Receipts and payments by category'), d.categories, category, 'category')}{table(text('الحركة حسب طريقة الدفع', 'Movement by payment method'), d.methods, method, 'method')}</div>
             <CashBoxReview ar={ar} from={d.from} to={d.to} currency={d.currency} today={d.today} filter={filter} onClearFilter={() => setFilter({})} onConverted={() => setVersion(v => v + 1)} />
             <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-xs leading-6 text-[var(--ac-text-muted)]">
