@@ -320,7 +320,9 @@ class ReportOverviewTest extends TestCase
         }
 
         $url = '/api/reports/cash-box/review/convert-batch';
-        $payload = ['method' => 'bank_transfer', 'confirmed' => true, 'entries' => $entries];
+        $payload = ['method' => 'cash', 'confirmed' => true, 'entries' => $entries];
+        // Bank transfers require independent approval; the atomic conversion must not bypass it.
+        $this->postJson($url, [...$payload, 'method' => 'bank_transfer'])->assertUnprocessable();
         $this->postJson($url, [...$payload, 'confirmed' => false])->assertUnprocessable();
         $this->postJson($url, [...$payload, 'entries' => [$entries[0], [...$entries[1], 'amount' => 81]]])->assertUnprocessable();
         $this->assertEquals(2, DB::table('party_adjustments')->where('party_id', $party)->where('status', 'posted')->count());
@@ -336,7 +338,7 @@ class ReportOverviewTest extends TestCase
 
     public function test_partner_cash_box_counts_actual_cash_but_not_approved_profit_and_respects_corrections(): void
     {
-        $this->signIn();
+        $organization = $this->signIn();
         $date = now()->toDateString();
         $earlier = now()->subDay()->toDateString();
         $url = '/api/finance/partners';
@@ -394,6 +396,7 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(2000, $balance['equity_total']);
         $this->assertDatabaseCount('cash_movements', 0);
 
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
         $entries = DB::table('ledger_entries')->where('source_type', 'partner')->count();
         foreach (FinancePartnerEntry::query()->get() as $source) {
             $this->assertNull(app(LedgerPostingService::class)->sync($source));
