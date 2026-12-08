@@ -4,12 +4,14 @@ namespace Tests\Feature;
 
 use App\Enums\OrganizationRole;
 use App\Enums\ProductType;
+use App\Models\FinancePartnerEntry;
 use App\Models\FinancialDocument;
 use App\Models\FinancialDocumentLine;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductionCostPeriod;
 use App\Models\User;
+use App\Services\Finance\LedgerPostingService;
 use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -367,11 +369,36 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(350, $partners[$first]['remaining']);
         $this->assertEquals(350, $partners[$second]['remaining']);
 
+        $ledger = '/api/reports/ledger/';
+        $range = '?from='.$earlier.'&to='.$date.'&currency=ILS';
+        $balance = $this->getJson($ledger.'balance-sheet'.$range)->assertOk()->json('data');
+        $this->assertTrue($balance['balanced']);
+        $this->assertEquals(1700, collect($balance['assets'])->firstWhere('code', '1000')['amount']);
+        $this->assertEquals(700, collect($balance['liabilities'])->firstWhere('code', '2300')['amount']);
+        $this->assertEquals(2000, collect($balance['equity'])->firstWhere('code', '3010')['amount']);
+        $this->assertEquals(-1000, collect($balance['equity'])->firstWhere('code', '3100')['amount']);
+        $this->getJson($ledger.'trial-balance'.$range)->assertOk()->assertJsonPath('data.balanced', true);
+        $this->getJson($ledger.'income-statement'.$range)->assertOk()->assertJsonPath('data.net_profit', 0);
+        $lines = $this->getJson($ledger.'entries'.$range.'&account=2300')->assertOk()->json('data');
+        $this->assertSame('/app/finance/partners', $lines[0]['source_url']);
+
         $this->deleteJson($url.'/entries/'.$replacement)->assertOk();
         $this->getJson($report)->assertOk()->assertJsonPath('data.outgoing', 50)->assertJsonPath('data.closing', 1950);
         $this->deleteJson($url.'/distributions/'.$distributionId)->assertOk();
         $this->getJson($report)->assertOk()->assertJsonPath('data.closing', 1950);
+        $balance = $this->getJson($ledger.'balance-sheet'.$range)->assertOk()->json('data');
+        $this->assertTrue($balance['balanced']);
+        $this->assertEquals(1950, collect($balance['assets'])->firstWhere('code', '1000')['amount']);
+        $this->assertEquals(50, collect($balance['assets'])->firstWhere('code', '2300')['amount']);
+        $this->assertNull(collect($balance['liabilities'])->firstWhere('code', '2300'));
+        $this->assertEquals(2000, $balance['equity_total']);
         $this->assertDatabaseCount('cash_movements', 0);
+
+        $entries = DB::table('ledger_entries')->where('source_type', 'partner')->count();
+        foreach (FinancePartnerEntry::query()->get() as $source) {
+            $this->assertNull(app(LedgerPostingService::class)->sync($source));
+        }
+        $this->assertEquals($entries, DB::table('ledger_entries')->where('source_type', 'partner')->count());
     }
 
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
