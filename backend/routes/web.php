@@ -40,6 +40,7 @@ use App\Http\Controllers\Operations\CommercialOperationsController;
 use App\Http\Controllers\Parties\CustomerIntelligenceController;
 use App\Http\Controllers\Parties\PartyPricingController;
 use App\Http\Controllers\Procurement\PurchaseRequisitionController;
+use App\Http\Controllers\Reports\CashBoxReviewController;
 use App\Http\Controllers\Reports\GeneralLedgerController;
 use App\Http\Controllers\Reports\ReportBuilderController;
 use App\Http\Controllers\Reports\ReportInsightsController;
@@ -1399,8 +1400,8 @@ Route::prefix(
 
         Route::get('reports/overview', [ReportOverviewController::class, 'overview']);
         Route::get('reports/cash-box', [ReportOverviewController::class, 'cashBox']);
-        Route::get('reports/cash-box/review', [\App\Http\Controllers\Reports\CashBoxReviewController::class, 'index']);
-        Route::post('reports/cash-box/review/{adjustment}/convert', [\App\Http\Controllers\Reports\CashBoxReviewController::class, 'convert'])->whereNumber('adjustment');
+        Route::get('reports/cash-box/review', [CashBoxReviewController::class, 'index']);
+        Route::post('reports/cash-box/review/{adjustment}/convert', [CashBoxReviewController::class, 'convert'])->whereNumber('adjustment');
         Route::get('reports/ledger/trial-balance', [GeneralLedgerController::class, 'trialBalance']);
         Route::get('reports/ledger/entries', [GeneralLedgerController::class, 'entries']);
         Route::get('reports/ledger/reconciliation', [GeneralLedgerController::class, 'reconciliation']);
