@@ -330,7 +330,8 @@ class ReportOverviewTest extends TestCase
 
         $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.count', 2);
         $this->assertEquals(2, DB::table('party_adjustments')->where('party_id', $party)->where('status', 'voided')->count());
-        $this->assertEquals(200, DB::table('cash_movements')->where('party_id', $party)->where('status', 'posted')->sum('amount'));
+        // Same-day cash payments can be consolidated; exclude the posted audit reversal.
+        $this->assertEquals(200, DB::table('cash_movements')->where('party_id', $party)->where('status', 'posted')->whereNull('reversal_of_id')->sum('amount'));
         $this->postJson($url, $payload)->assertUnprocessable();
         $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)
             ->assertOk()->assertJsonPath('data.closing', -200);
