@@ -84,14 +84,31 @@ class FinancePartnerController extends Controller
                 'paid' => round($paid, 2), 'draws' => round($draws, 2), 'remaining' => round($profit - $paid - $draws, 2)];
         });
         $entries = $this->entries()->where('currency', $currency)->whereNull('voided_at')
-            ->whereBetween('occurred_on', [$data['from'], $data['to']])
+            ->whereDate('occurred_on', '>=', $data['from'])
+            ->whereDate('occurred_on', '<=', $data['to'])
             ->when($data['partner_id'] ?? null, fn ($query, $id) => $query->where('partner_id', $id))
             ->orderByDesc('occurred_on')->orderByDesc('id')->paginate(50);
+        $periodTotals = $this->entries()->where('currency', $currency)->whereNull('voided_at')
+            ->whereDate('occurred_on', '>=', $data['from'])
+            ->whereDate('occurred_on', '<=', $data['to'])
+            ->when($data['partner_id'] ?? null, fn ($query, $id) => $query->where('partner_id', $id))
+            ->selectRaw('kind, sum(amount) as total')->groupBy('kind')->pluck('total', 'kind');
+        $priorCount = $this->entries()->where('currency', $currency)->whereNull('voided_at')
+            ->whereDate('occurred_on', '<', $data['from'])
+            ->when($data['partner_id'] ?? null, fn ($query, $id) => $query->where('partner_id', $id))->count();
         $distributions = $this->distributions()->where('currency', $currency)->whereNull('voided_at')
             ->orderByDesc('occurred_on')->orderByDesc('id')->paginate(20, ['*'], 'distribution_page');
 
         return response()->json(['data' => [
             'currency' => $currency, 'partners' => $partners, 'entries' => $entries,
+            'from' => $data['from'], 'to' => $data['to'],
+            'prior_count' => $priorCount,
+            'period_totals' => [
+                'capital' => round((float) ($periodTotals['capital_deposit'] ?? 0) - (float) ($periodTotals['capital_return'] ?? 0), 2),
+                'profit' => round((float) ($periodTotals['profit_allocation'] ?? 0), 2),
+                'paid' => round((float) ($periodTotals['profit_payment'] ?? 0), 2),
+                'draws' => round((float) ($periodTotals['draw'] ?? 0) - (float) ($periodTotals['draw_return'] ?? 0), 2),
+            ],
             'distributions' => $distributions, 'can_manage' => $this->canManage($request),
             'can_view_profit' => FinanceAuthorization::allows($request->user(), 'finance.sales.view')
                 && FinanceAuthorization::allows($request->user(), 'finance.purchases.view'),

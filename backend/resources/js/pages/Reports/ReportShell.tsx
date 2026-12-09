@@ -39,14 +39,17 @@ export function ReportShell({ ar, title, question, period, range, onChange, peri
         const date = new Date(value + 'T00:00:00Z');
         return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
     };
-    const validDraft = validDate(draft.from) && validDate(draft.to) && draft.from <= draft.to;
+    const validRange = (value: PeriodRange) => validDate(value.from) && validDate(value.to) && value.from <= value.to;
+    const validDraft = validRange(draft);
     const changedDraft = draft.from !== range?.from || draft.to !== range?.to;
     const commitDates = (section: HTMLElement) => {
-        if (!validDraft || !changedDraft || !onChange) return;
+        if (!onChange) return;
         const inputs = Array.from(section.querySelectorAll<HTMLInputElement>('input[type="date"]'));
         if (inputs.length !== 2 || inputs.some(input => !input.validity.valid)) return;
-        if (inputs[0].value !== draft.from || inputs[1].value !== draft.to) return;
-        onChange('custom', draft);
+        const next = { from: inputs[0].value, to: inputs[1].value };
+        if (!validRange(next) || (next.from === range?.from && next.to === range?.to)) return;
+        setDraft(next);
+        onChange('custom', next);
     };
 
     return (
@@ -79,14 +82,6 @@ export function ReportShell({ ar, title, question, period, range, onChange, peri
                 {onChange && range && (
                 <section
                     className="mt-4 flex flex-wrap items-center gap-2 print:hidden"
-                    onBlur={(event) => {
-                        if (!event.currentTarget.contains(event.relatedTarget)) commitDates(event.currentTarget);
-                    }}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type === 'date') {
-                            if (validDraft && event.target.validity.valid) commitDates(event.currentTarget);
-                        }
-                    }}
                 >
                     {periods.map((key) => (
                         <button
@@ -98,6 +93,17 @@ export function ReportShell({ ar, title, question, period, range, onChange, peri
                             {periodLabels[key][ar ? 0 : 1]}
                         </button>
                     ))}
+                    <div className="flex flex-wrap items-center gap-2"
+                        onBlur={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget)) commitDates(event.currentTarget);
+                        }}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type === 'date') {
+                                event.preventDefault();
+                                commitDates(event.currentTarget);
+                            }
+                        }}
+                    >
                     <label className="ms-2 flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">
                         {text('من', 'From')}
                         <input type="date" required min="1000-01-01" max={maxDate ?? "9999-12-31"} dir="ltr" value={draft.from} onChange={(event) => setDraft(current => ({ ...current, from: event.target.value }))} className="h-9 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 text-xs" />
@@ -106,7 +112,9 @@ export function ReportShell({ ar, title, question, period, range, onChange, peri
                         {text('إلى', 'To')}
                         <input type="date" required min="1000-01-01" max={maxDate ?? "9999-12-31"} dir="ltr" value={draft.to} onChange={(event) => setDraft(current => ({ ...current, to: event.target.value }))} className="h-9 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 text-xs" />
                     </label>
-                    {changedDraft && <span role="status" className={'w-full text-xs ' + (validDraft ? 'text-[var(--ac-text-muted)]' : 'text-red-600')}>{validDraft ? text('ستُحدّث النتائج تلقائياً عند الانتهاء من التاريخين والخروج من الحقول أو ضغط Enter.', 'Results update automatically after you finish both dates and leave the fields or press Enter.') : text('أكمل تاريخين صحيحين؛ يجب ألا تسبق النهاية البداية' + (maxDate ? ' وألا تتجاوز اليوم.' : '.'), 'Enter two valid dates; the end must not precede the start' + (maxDate ? ' or be after today.' : '.'))}</span>}
+                    <button type="button" disabled={!validDraft || !changedDraft} onClick={(event) => { const fields = event.currentTarget.parentElement; if (fields) commitDates(fields); }} className="h-9 rounded-[10px] border border-[var(--ac-line)] px-3 text-xs font-semibold text-[var(--ac-accent)] disabled:opacity-40">{text('تطبيق التاريخ', 'Apply dates')}</button>
+                    </div>
+                    {changedDraft && <span role="status" className={'w-full text-xs ' + (validDraft ? 'text-[var(--ac-text-muted)]' : 'text-red-600')}>{validDraft ? text('ستُحدّث النتائج تلقائياً عند الانتهاء من التاريخين والخروج من الحقول أو ضغط Enter، ويمكنك الضغط على تطبيق التاريخ.', 'Results update automatically after you finish both dates and leave the fields or press Enter, or use Apply dates.') : text('أكمل تاريخين صحيحين؛ يجب ألا تسبق النهاية البداية' + (maxDate ? ' وألا تتجاوز اليوم.' : '.'), 'Enter two valid dates; the end must not precede the start' + (maxDate ? ' or be after today.' : '.'))}</span>}
                 </section>
                 )}
                 {range && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('الفترة المعروضة: ', 'Displayed period: ')}<span dir="ltr">{range.from} — {range.to}</span></p>}

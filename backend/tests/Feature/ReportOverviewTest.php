@@ -372,6 +372,19 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(350, $partners[$first]['remaining']);
         $this->assertEquals(350, $partners[$second]['remaining']);
 
+        $periodOnly = $this->getJson($url.'?from='.$date.'&to='.$date.'&partner_id='.$first)->assertOk()->json('data');
+        $this->assertSame($date, $periodOnly['from']);
+        $this->assertEquals(1, $periodOnly['prior_count']);
+        $this->assertEquals(0, $periodOnly['period_totals']['capital']);
+        $this->assertEquals(250, $periodOnly['period_totals']['paid']);
+        $this->assertEquals(600, $periodOnly['period_totals']['profit']);
+        $this->assertEquals(2, $periodOnly['entries']['total']);
+        $this->assertEquals(2000, collect($periodOnly['partners'])->firstWhere('id', $first)['capital']);
+        $previous = $this->getJson($url.'?from='.$earlier.'&to='.$earlier.'&partner_id='.$first)->assertOk()->json('data');
+        $this->assertEquals(2000, $previous['period_totals']['capital']);
+        $this->assertEquals(0, $previous['period_totals']['paid']);
+        $this->assertEquals(1, $previous['entries']['total']);
+
         $ledger = '/api/reports/ledger/';
         $range = '?from='.$earlier.'&to='.$date.'&currency=ILS';
         $balance = $this->getJson($ledger.'balance-sheet'.$range)->assertOk()->json('data');
