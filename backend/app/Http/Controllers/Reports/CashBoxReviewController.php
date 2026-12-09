@@ -185,7 +185,13 @@ class CashBoxReviewController extends Controller
             ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])
             ->orderBy('movement_date')->orderBy('id')->get(['number', 'movement_date', 'status', 'method']);
         if ($similar->isNotEmpty() && empty($data['acknowledge_similar'])) {
-            $references = $similar->take(5)->map(fn (CashMovement $movement): string => $movement->number.' ('.$movement->movement_date->toDateString().', '.__('feedback.cash_review_method_'.$movement->method).', '.__('feedback.cash_review_status_'.$movement->status).')')->implode(' / ');
+            $references = $similar->take(5)->map(fn (CashMovement $movement): string => sprintf(
+                '%s (%s, %s, %s)',
+                $movement->number,
+                $movement->movement_date->toDateString(),
+                __('feedback.cash_review_method_'.$movement->method),
+                __('feedback.cash_review_status_'.$movement->status),
+            ))->implode(' / ');
             throw SafeValidationException::forField('adjustment', 'cash_review_similar_payment', ['number' => $entry->number, 'count' => $similar->count(), 'references' => $references]);
         }
 

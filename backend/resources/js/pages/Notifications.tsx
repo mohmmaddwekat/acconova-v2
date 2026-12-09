@@ -4,6 +4,7 @@ import { AppShell } from '@/layouts/AppShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { t, useLocale } from '@/lib/i18n';
 import { getLocale } from '@/lib/locale';
+import { notificationDisplay, noticeTitle } from '@/lib/notificationDisplay';
 import type { AppPageProps } from '@/types/app';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
@@ -54,48 +55,6 @@ type Digest = {
 
 const button =
     'rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 py-2 text-xs text-[var(--ac-text)] transition hover:bg-[var(--ac-surface-soft)] focus-visible:outline-2 focus-visible:outline-[var(--ac-accent)] disabled:opacity-50';
-
-function noticeTitle(
-    notice: Pick<Notice, 'kind'>,
-    ar: boolean,
-): string {
-    const titles: Record<
-        string,
-        [string, string]
-    > = {
-        mention: ['تم ذكرك في سجل داخلي', 'You were mentioned'],
-        follow_up_due: ['موعد متابعة مستحق', 'Follow-up reminder due'],
-        approval_required: ['موافقة مطلوبة', 'Approval required'],
-        approval_approved: ['تمت الموافقة', 'Approval approved'],
-        approval_rejected: ['تم رفض الموافقة', 'Approval rejected'],
-        approval_progress: ['تقدم في الموافقة', 'Approval progress'],
-        inventory_expiry: ['تنبيه صلاحية مخزون', 'Inventory expiry alert'],
-        contract_expiry: ['تنبيه انتهاء عقد', 'Contract expiry alert'],
-        document_expiry: ['تنبيه انتهاء وثيقة', 'Document expiry alert'],
-        scheduled_report_ready: ['تقرير مجدول جاهز', 'Scheduled report ready'],
-        low_stock: ['مخزون منخفض', 'Low stock'],
-        out_of_stock: ['نفاد مخزون', 'Out of stock'],
-        payment_due: ['دفعة مستحقة', 'Payment due'],
-        payment_soon: ['دفعة قريبة', 'Payment due soon'],
-        payment_recorded: ['تم تسجيل دفعة', 'Payment recorded'],
-    };
-
-    if (titles[notice.kind]) {
-        return ar
-            ? titles[notice.kind][0]
-            : titles[notice.kind][1];
-    }
-
-    const translated =
-        t(
-            `notifications.kind.${notice.kind}`,
-        );
-
-    return translated ===
-        `notifications.kind.${notice.kind}`
-        ? notice.kind.replaceAll('_', ' ')
-        : translated;
-}
 
 function categoryTitle(
     category: Notice['category'],
@@ -561,8 +520,7 @@ function NotificationWorkspace() {
                                                                 <span className="min-w-0">
                                                                     <strong className="block truncate text-[9px] text-[var(--ac-text)]">
                                                                         {
-                                                                            item.data
-                                                                                .name
+                                                                            notificationDisplay(item, ar).name || noticeTitle(item, ar)
                                                                         }
                                                                     </strong>
                                                                     <span className="mt-0.5 block truncate text-[8px] text-[var(--ac-text-muted)]">
@@ -835,28 +793,23 @@ function NotificationWorkspace() {
     
                                                     <p className="mt-2 break-words text-sm">
                                                         {
-                                                            notice.data
-                                                                .name
+                                                            notificationDisplay(notice, ar).name
                                                         }
                                                     </p>
     
-                                                    {notice.data
-                                                        .detail && (
+                                                    {notificationDisplay(notice, ar).detail && (
                                                         <p className="mt-1 break-words text-xs text-[var(--ac-text-muted)]">
                                                             {
-                                                                notice.data
-                                                                    .detail
+                                                                notificationDisplay(notice, ar).detail
                                                             }
                                                         </p>
                                                     )}
     
-                                                    {notice.data
-                                                        .amount && (
+                                                    {notificationDisplay(notice, ar).amount && (
                                                         <p className="mt-2 text-sm font-medium">
                                                             <bdi>
                                                                 {
-                                                                    notice.data
-                                                                        .amount
+                                                                    notificationDisplay(notice, ar).amount
                                                                 }
                                                             </bdi>
                                                         </p>

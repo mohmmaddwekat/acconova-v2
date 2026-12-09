@@ -1,5 +1,6 @@
 import { deliverDeviceNotification, deviceKey } from '@/lib/deviceNotifications';
 import { apiRequest } from '@/lib/http';
+import { notificationDisplay } from '@/lib/notificationDisplay';
 import { t, useLocale } from '@/lib/i18n';
 import type { AppPageProps } from '@/types/app';
 import { Link, router, usePage } from '@inertiajs/react';
@@ -27,13 +28,15 @@ export function NotificationBell() {
     const [open, setOpen] = useState(false);
     const [items, setItems] = useState<UnreadNotice[]>([]);
     const [loading, setLoading] = useState(false);
+    const [previewError, setPreviewError] = useState(false);
     const [busy, setBusy] = useState(false);
 
     function loadUnread(): void {
         setLoading(true);
+        setPreviewError(false);
         apiRequest<{ data: UnreadNotice[] }>(`/api/notifications?page=1&per_page=${PREVIEW_LIMIT}&unread=1`)
             .then(response => setItems(response.data))
-            .catch(() => undefined)
+            .catch(() => setPreviewError(true))
             .finally(() => setLoading(false));
     }
 
@@ -126,31 +129,39 @@ export function NotificationBell() {
                 <button type="button" onClick={() => setOpen(false)} className="flex size-8 items-center justify-center rounded-[11px] bg-[var(--ac-bg-soft)]"><X size={14} /></button>
             </div>
 
-            <div className="max-h-[430px] overflow-y-auto p-2">
+            <div className="max-h-[min(430px,55dvh)] overflow-y-auto p-2">
                 {loading && items.length === 0 && <div className="p-10 text-center text-xs text-[var(--ac-text-muted)]">…</div>}
-                {!loading && items.length === 0 && <div className="p-10 text-center">
+                {!loading && previewError && <div className="p-4 text-center text-xs"><p>{ar ? 'تعذر تحميل التنبيهات' : 'Could not load notifications'}</p><button type="button" className="mt-2 underline" onClick={loadUnread}>{ar ? 'إعادة المحاولة' : 'Retry'}</button></div>}
+                {!loading && !previewError && items.length === 0 && <div className="p-10 text-center">
                     <div className="mx-auto flex size-14 items-center justify-center rounded-[18px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent-strong)]"><Bell size={22} /></div>
                     <p className="mt-3 text-xs font-semibold">{ar ? 'لا توجد تنبيهات غير مقروءة' : 'No unread notifications'}</p>
                 </div>}
-                {items.map(notice => <button
+                {items.map(notice => {
+                    const display = notificationDisplay(notice, ar);
+                    return <button
                     key={notice.id}
                     type="button"
                     onClick={() => void markRead(notice)}
-                    className="flex w-full items-center gap-3 rounded-[17px] p-3 text-start transition hover:bg-[var(--ac-surface-soft)]"
+                    disabled={busy}
+                    className="flex w-full items-start gap-3 rounded-[17px] p-3 text-start transition hover:bg-[var(--ac-surface-soft)] disabled:opacity-60"
                 >
-                    <span className="size-2.5 shrink-0 rounded-full bg-[var(--ac-accent-strong)]" />
+                    <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-[var(--ac-accent-strong)]" />
                     <span className="min-w-0 flex-1">
-                        <strong className="block truncate text-xs font-bold">{notice.data.name}</strong>
-                        {notice.data.detail && <span className="mt-1 block truncate text-[10px] text-[var(--ac-text-muted)]">{notice.data.detail}</span>}
+                        <strong className="block break-words text-xs font-bold text-[var(--ac-text)]">{display.title}</strong>
+                        {display.name && <span className="mt-1 block break-words text-xs text-[var(--ac-text)]">{display.name}</span>}
+                        {display.detail && <span className="mt-1 block break-words text-[11px] text-[var(--ac-text-muted)]">{display.detail}</span>}
+                        {display.amount && <bdi className="mt-1 block text-xs font-semibold">{display.amount}</bdi>}
+                        <time dateTime={notice.created_at} className="mt-1 block text-[10px] text-[var(--ac-text-muted)]">{new Date(notice.created_at).toLocaleString(locale)}</time>
                     </span>
-                </button>)}
+                </button>;
+                })}
             </div>
 
             <div className="flex gap-2 border-t border-[var(--ac-line)] bg-[var(--ac-surface-soft)] p-3">
                 <Link
                     href="/app/notifications"
                     onClick={() => setOpen(false)}
-                    className="flex h-11 flex-1 items-center justify-center rounded-[14px] bg-[var(--ac-text)] text-xs font-semibold text-white transition hover:-translate-y-px"
+                    className="flex h-11 flex-1 items-center justify-center rounded-[14px] bg-[var(--ac-accent-solid)] text-xs font-semibold text-white transition hover:-translate-y-px"
                 >
                     {ar ? 'عرض الكل' : 'View all'}
                 </Link>
