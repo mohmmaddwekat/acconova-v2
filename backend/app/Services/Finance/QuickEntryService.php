@@ -144,6 +144,7 @@ class QuickEntryService
             'prod' => $this->productionRun($row, $user),
             'staff' => $this->staffEntry($row, $user),
             'attendance' => $this->attendanceEntry($row, $user),
+            'partner', 'savings', 'tax' => $this->financialEntry($row, $user),
             default => $this->standalonePayment($row, $user),
         };
     }
@@ -331,6 +332,77 @@ class QuickEntryService
         $value = strtr($value, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ة' => 'ه', 'ى' => 'ي', 'ؤ' => 'و', 'ئ' => 'ي']);
 
         return preg_replace('/[^\p{L}\p{N}]+/u', '', $value) ?? $value;
+    }
+
+    private function financialEntry(array $row, User $user): array
+    {
+        $this->allow($user, 'finance.cash.view');
+        $this->allow($user, 'finance.cash.pay');
+        $amount = (float) ($row['amount'] ?? 0);
+        $method = $row['financial_method'] ?? 'cash';
+        $kind = $row['financial_kind'] ?? '';
+        $target = $row['party_id'] ?? null;
+        if ($amount <= 0 || abs($amount - round($amount, 2)) > 0.000001) {
+            throw ValidationException::withMessages(['amount' => ['أدخل مبلغاً موجباً بمنزلتين عشريتين كحد أقصى.']]);
+        }
+        DB::table('organizations')->where('id', $this->tenant->id())->lockForUpdate()->first();
+        if ($row['type'] !== 'tax') {
+            $this->allow($user, 'finance.cash.receive');
+            $partner = $row['type'] === 'partner';
+            $table = $partner ? 'finance_partners' : 'finance_savings_groups';
+            $entryTable = $partner ? 'finance_partner_entries' : 'finance_savings_entries';
+            $key = $partner ? 'partner_id' : 'group_id';
+            if (! $target || ! DB::table($table)->where('organization_id', $this->tenant->id())->where('id', $target)->exists()) {
+                throw ValidationException::withMessages(['party_id' => ['اختر حساباً صحيحاً.']]);
+            }
+            $same = DB::table($entryTable)->where('organization_id', $this->tenant->id())->whereNull('voided_at')
+                ->where($key, $target)->where('kind', $kind)->whereDate('occurred_on', $row['date'])
+                ->where('amount', $amount)->where('method', $method);
+            if ($same->exists() && empty($row['allow_duplicate'])) {
+                throw ValidationException::withMessages(['amount' => ['توجد حركة مطابقة في نفس اليوم؛ راجع السجل قبل إعادة الإدخال.']]);
+            }
+            $payload = [$key => $target, 'kind' => $kind, 'amount' => $amount, 'occurred_on' => $row['date'],
+                'method' => $method, 'confirmed' => true, 'notes' => $row['notes'] ?? null];
+            if (! $partner) {
+                $payload['reference'] = $row['reference'] ?? null;
+            } elseif (! empty($row['reference'])) {
+                $payload['notes'] = trim($row['reference'].' '.($payload['notes'] ?? ''));
+            }
+            $request = \Illuminate\Http\Request::create('/', 'POST', $payload);
+            $request->setUserResolver(fn () => $user);
+            $controller = $partner ? app(\App\Http\Controllers\Finance\FinancePartnerController::class) : app(\App\Http\Controllers\Finance\FinanceSavingsController::class);
+            $response = $controller->saveEntry($request, app(AccountingPeriodService::class));
+            return ['movement_id' => $response->getData(true)['data']['id']];
+        }
+
+        if (! in_array($kind, ['tax_payment', 'government_fee'], true) || ! in_array($method, ['cash', 'bank_transfer'], true)) {
+            throw ValidationException::withMessages(['method' => ['اختر نوع الضريبة وطريقة الدفع (نقد أو تحويل).']]);
+        }
+        if (! in_array($method, $this->tenant->organization()->preferences['payment_methods'] ?? ['cash', 'bank_transfer', 'check', 'card'], true)) {
+            throw ValidationException::withMessages(['method' => ['طريقة الدفع غير مفعلة.']]);
+        }
+        if ($target) {
+            $obligation = \App\Models\GovernmentObligation::query()->lockForUpdate()->find($target);
+            if (! $obligation || $obligation->currency !== $this->currency() || ! in_array($obligation->status, ['open', 'partial'], true) || $amount > (float) $obligation->balance_due) {
+                throw ValidationException::withMessages(['party_id' => ['المستحق غير متاح أو المبلغ أكبر من الرصيد.']]);
+            }
+        }
+        $duplicate = CashMovement::query()->where('direction', 'outgoing')->whereIn('status', ['draft', 'posted'])
+            ->whereNull('reversal_of_id')->whereIn('category', ['tax_payment', 'government_fee'])
+            ->whereDate('movement_date', $row['date'])->where('amount', $amount)->where('method', $method);
+        if ($duplicate->exists() && empty($row['allow_duplicate'])) {
+            throw ValidationException::withMessages(['amount' => ['توجد دفعة ضريبية مشابهة؛ راجع السندات الأصلية.']]);
+        }
+        $movement = $this->cash->createDraft([
+            'direction' => 'outgoing', 'party_id' => null, 'government_obligation_id' => $target,
+            'category' => $kind, 'amount' => number_format($amount, 4, '.', ''), 'currency' => $this->currency(),
+            'movement_date' => $row['date'], 'method' => $method, 'reference' => $row['reference'] ?? null,
+            'notes' => $row['notes'] ?? null, 'allocations' => [],
+        ], $user->id);
+        $this->approvals->assertPaymentApproved($movement, $user->id);
+        $posted = $this->cash->post($movement, $user->id);
+
+        return ['movement_id' => $posted->id, 'movement_number' => $posted->number];
     }
 
     private function pettyExpense(array $row, User $user): array

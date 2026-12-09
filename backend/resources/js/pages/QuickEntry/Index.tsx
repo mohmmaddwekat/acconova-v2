@@ -1,4 +1,3 @@
-import { QuickFinancialEntry } from './QuickFinancialEntry';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { PettyItemPicker, itemKey, type PettyItem } from '@/components/data/PettyItemPicker';
 import { Select } from '@/components/ui/Select';
@@ -30,7 +29,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-type RowType = 'sale' | 'purchase' | 'misc' | 'receipt' | 'payment' | 'petty' | 'prod' | 'staff' | 'attendance';
+type RowType = 'sale' | 'purchase' | 'misc' | 'receipt' | 'payment' | 'petty' | 'prod' | 'staff' | 'attendance' | 'partner' | 'savings' | 'tax';
 type Method = 'cash' | 'transfer' | 'check';
 
 /** One more payment on the same document: a second cash amount, a transfer or one more check. */
@@ -124,7 +123,7 @@ type SaveResult = {
     merged?: boolean;
 };
 
-const TYPES: RowType[] = ['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance'];
+const TYPES: RowType[] = ['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax'];
 
 const META: Record<RowType, { ar: string; en: string; color: string; invoice: boolean; pay: boolean; party: 'c' | 's' | null }> = {
     sale: { ar: 'فاتورة بيع', en: 'Sales invoice', color: '#0b8a5a', invoice: true, pay: true, party: 'c' },
@@ -135,7 +134,18 @@ const META: Record<RowType, { ar: string; en: string; color: string; invoice: bo
     petty: { ar: 'نثريات', en: 'Petty expenses', color: '#6a4fd6', invoice: false, pay: false, party: null },
     prod: { ar: 'إنتاج', en: 'Production', color: '#c2570c', invoice: false, pay: false, party: null },
     staff: { ar: 'موظفين', en: 'Staff', color: '#0e7490', invoice: false, pay: false, party: null },
+    partner: { ar: 'أرباح الشركاء', en: 'Partner profits', color: '#7951b5', invoice: false, pay: false, party: null },
+    savings: { ar: 'الجمعيات المالية', en: 'Savings groups', color: '#0f766e', invoice: false, pay: false, party: null },
+    tax: { ar: 'الضرائب والرسوم', en: 'Taxes & fees', color: '#a16207', invoice: false, pay: false, party: null },
     attendance: { ar: 'حضور وغياب', en: 'Attendance', color: '#be185d', invoice: false, pay: false, party: null },
+};
+
+const financialType = (type: RowType) => type === 'partner' || type === 'savings' || type === 'tax';
+const defaultKind = (type: RowType) => type === 'partner' ? 'profit_payment' : type === 'savings' ? 'contribution' : type === 'tax' ? 'tax_payment' : type === 'attendance' ? 'present' : 'payment';
+const FINANCIAL_KINDS: Record<string, Array<[string,string,string]>> = {
+    partner: [['profit_payment','دفع أرباح','Profit payment'],['draw','مسحوبات','Draw'],['draw_return','إعادة مسحوبات','Return draw'],['capital_deposit','إيداع رأس مال','Capital deposit'],['capital_return','رد رأس مال','Capital return']],
+    savings: [['contribution','قسط مدفوع','Contribution'],['payout','استلام الجمعية','Payout']],
+    tax: [['tax_payment','دفع ضريبة','Tax payment'],['government_fee','رسوم حكومية','Government fee']],
 };
 
 const CATEGORIES: Array<[string, string, string]> = [
@@ -222,7 +232,7 @@ const newRow = (type: RowType, date: string): Row => ({
     ref: '',
     amt: '',
     cat: 'operating_expense',
-    staffKind: type === 'attendance' ? 'present' : 'payment',
+    staffKind: defaultKind(type),
     productId: null,
     notes: '',
     lines: META[type].invoice ? [newLine()] : [],
@@ -448,6 +458,13 @@ export default function QuickEntry() {
     const thisYear = Number(today.slice(0, 4));
 
     const [lookups, setLookups] = useState<FinanceLookups | null>(null);
+    const [financialAccounts, setFinancialAccounts] = useState<{partners:{id:number;name:string}[];groups:{id:number;name:string;currency:string}[]}>({partners:[],groups:[]});
+    const loadFinancialAccounts = useCallback(() => {
+        if (!lookups?.permissions.cash_view || !lookups.permissions.cash_pay || !lookups.permissions.cash_receive) return;
+        apiRequest<{data:{partners:{id:number;name:string}[]}}>('/api/finance/partners?from='+today+'&to='+today).then(r=>setFinancialAccounts(v=>({...v,partners:r.data.partners}))).catch(e=>setError(apiErrorText(e)));
+        apiRequest<{data:{groups:{id:number;name:string;currency:string}[]}}>('/api/finance/savings-groups').then(r=>setFinancialAccounts(v=>({...v,groups:r.data.groups}))).catch(e=>setError(apiErrorText(e)));
+    },[lookups?.permissions.cash_view,lookups?.permissions.cash_pay,lookups?.permissions.cash_receive,today]);
+    useEffect(()=>{loadFinancialAccounts();},[loadFinancialAccounts]);
     const [staff, setStaff] = useState<StaffMember[]>([]);
     const [attendanceStaff, setAttendanceStaff] = useState<StaffMember[]>([]);
     const [cheques, setCheques] = useState<Cheque[]>([]);
@@ -679,6 +696,9 @@ export default function QuickEntry() {
         prod: true,
         staff: staff.length > 0,
         attendance: attendanceStaff.length > 0,
+        partner: !!perms?.cash_view && !!perms?.cash_pay && !!perms?.cash_receive,
+        savings: !!perms?.cash_view && !!perms?.cash_pay && !!perms?.cash_receive,
+        tax: !!perms?.cash_view && !!perms?.cash_pay,
     }), [perms, staff, attendanceStaff]);
 
     const visibleTypes = TYPES.filter((type) => ! lookups || allowed[type]);
@@ -761,6 +781,16 @@ export default function QuickEntry() {
 
         if (! validDate(row.date) || row.date > today) {
             found.push({ key: 'date', label: text('التاريخ', 'Date'), why: text('اختر تاريخاً صحيحاً لا يتجاوز اليوم، فالقيد يُسجَّل في هذا التاريخ.', 'Pick a valid date that is not in the future; the entry is booked on it.') });
+        }
+
+        if ((row.type === 'partner' || row.type === 'savings') && !row.partyId) {
+            found.push({key:'party',label:text('الحساب','Account'),why:text('اختر الشريك أو الجمعية.','Select the partner or savings group.')});
+        }
+        if (financialType(row.type) && row.exist && !row.dupOk) {
+            found.push({key:'amount',label:text('مراجعة التكرار','Duplicate review'),why:text('راجع الإدخال السابق قبل الحفظ.','Review the existing entry before saving.')});
+        }
+        if (financialType(row.type) && row.method === 'check') {
+            found.push({key:'check',label:text('طريقة الدفع','Payment method'),why:text('اختر نقداً أو تحويل؛ الشيك من صفحة السندات.','Choose cash or transfer; use the payment page for cheques.')});
         }
 
         if (meta.party && ! row.partyId) {
@@ -1562,6 +1592,10 @@ export default function QuickEntry() {
     const requestRow = (row: Row) => {
         const base = { type: row.type, date: row.date, reference: row.ref || null };
 
+        if (financialType(row.type)) {
+            return {...base, party_id:row.partyId, financial_kind:row.staffKind, financial_method:row.method==='transfer'?'bank_transfer':row.method, amount:num(row.amt), notes:row.notes||null, allow_duplicate:row.dupOk};
+        }
+
         if (row.type === 'petty') {
             return { ...base, category: row.cat, item: (row.item ?? '').trim() || undefined, amount: num(row.amt), notes: row.notes || null };
         }
@@ -1709,6 +1743,8 @@ export default function QuickEntry() {
             }
             setSelected((current) => current.filter((day) => rows.some((row) => row.date === day && ! saved.has(row.id))));
             loadCheques();
+            loadLookups();
+            loadFinancialAccounts();
             loadUsage();
             loadPettyItems();
             loadProgress();
@@ -1949,6 +1985,10 @@ export default function QuickEntry() {
             return null;
         }
 
+        if (financialType(row.type)) {
+            return row.type==='tax'||row.partyId ? `${row.type}|${row.partyId??''}|${row.date}` : null;
+        }
+
         if (row.type === 'sale' || row.type === 'purchase' || row.type === 'receipt' || row.type === 'payment') {
             return row.partyId ? `${row.type}|${row.partyId}|${row.date}` : null;
         }
@@ -1976,7 +2016,7 @@ export default function QuickEntry() {
 
             const query = new URLSearchParams({ type: row.type, date: row.date });
 
-            if (['sale', 'purchase', 'receipt', 'payment'].includes(row.type) && row.partyId) {
+            if ((financialType(row.type) || ['sale', 'purchase', 'receipt', 'payment'].includes(row.type)) && row.partyId) {
                 query.set('party_id', String(row.partyId));
             }
 
@@ -2022,6 +2062,9 @@ export default function QuickEntry() {
                 sums.received += payOf(row);
             } else if (row.type === 'payment') {
                 sums.paid += payOf(row);
+            } else if (financialType(row.type)) {
+                if (['payout','draw_return','capital_deposit'].includes(row.staffKind)) sums.received += num(row.amt);
+                else sums.paid += num(row.amt);
             } else if (row.type === 'petty') {
                 sums.petty += num(row.amt);
             }
@@ -2052,7 +2095,7 @@ export default function QuickEntry() {
                 {visible.map(([label, value, tone]) => (
                     <span key={label} className={chip}>{label} <b className={'font-bold tabular-nums text-[var(--ac-text)] ' + tone}>{money(value)}</b></span>
                 ))}
-                <span className={chip}>{text('صافي النقد', 'Net cash')} <b className="font-bold tabular-nums text-[var(--ac-text)]">{money(sums.received - sums.paid - sums.petty)}</b></span>
+                <span className={chip}>{text('صافي الدفعات المدخلة', 'Net entered payments')} <b className="font-bold tabular-nums text-[var(--ac-text)]">{money(sums.received - sums.paid - sums.petty)}</b></span>
             </>
         );
     }
@@ -2112,6 +2155,17 @@ export default function QuickEntry() {
 
     function partySelect(row: Row) {
         const meta = META[row.type];
+        if (financialType(row.type)) {
+            const options = row.type==='partner'?financialAccounts.partners:row.type==='savings'?financialAccounts.groups.filter(g=>g.currency===lookups?.currency): (lookups?.government_obligations??[]).map(o=>({id:o.id,name:o.title+' — '+o.balance_due}));
+            return <div className="space-y-1">
+                <Select data-main data-row={row.id} className={field+bad(row,'party')} value={row.partyId??''} onChange={e=>patch(row.id,{partyId:e.target.value?Number(e.target.value):null})}>
+                    <option value="">{row.type==='tax'?text('دفعة مباشرة','Direct payment'):text('اختر الحساب','Select account')}</option>
+                    {options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+                </Select>
+                <Select className={field} value={row.staffKind} onChange={e=>patch(row.id,{staffKind:e.target.value})}>{FINANCIAL_KINDS[row.type].map(([v,a,en])=><option key={v} value={v}>{text(a,en)}</option>)}</Select>
+                <a className="text-[10px] underline text-[var(--ac-accent)]" href={row.type==='partner'?'/app/finance/partners':row.type==='savings'?'/app/finance/savings-groups':'/app/finance/taxes'}>{text('إدارة الحسابات','Manage accounts')}</a>
+            </div>;
+        }
 
         if (meta.party) {
             return (
@@ -2680,7 +2734,7 @@ export default function QuickEntry() {
                     </td>
                     <td className="w-7 text-center text-xs text-[var(--ac-text-muted)]">{index + 1}</td>
                     <td className="px-1.5 py-1.5">
-                        <Select data-typecell className={field + ' min-w-[112px] font-bold'} style={{ color: meta.color }} value={row.type} onChange={(event) => patch(row.id, { type: event.target.value as RowType, partyId: null, staffKind: event.target.value === 'attendance' ? 'present' : 'payment', stock: ['purchase', 'sale', 'misc'].includes(event.target.value), lines: META[event.target.value as RowType].invoice && ! row.lines.length ? [newLine()] : row.lines })}>
+                        <Select data-typecell className={field + ' min-w-[112px] font-bold'} style={{ color: meta.color }} value={row.type} onChange={(event) => patch(row.id, { type: event.target.value as RowType, partyId: null, staffKind: defaultKind(event.target.value as RowType), method: 'cash', stock: ['purchase', 'sale', 'misc'].includes(event.target.value), lines: META[event.target.value as RowType].invoice && ! row.lines.length ? [newLine()] : row.lines })}>
                             {visibleTypes.map((type) => <option key={type} value={type} data-color={META[type].color}>{typeName(type)}</option>)}
                         </Select>
                     </td>
@@ -2731,7 +2785,7 @@ export default function QuickEntry() {
                         )}
                     </td>
                     <td className="px-1.5 py-1.5 text-xs text-[var(--ac-text-muted)]">
-                        {meta.invoice ? (meta.pay ? (payOf(row) > 0 ? money(payOf(row)) : text('بدون دفعة', 'No payment')) : text('نقداً فوراً', 'Cash now')) : meta.pay ? (row.method === 'check' ? text('شيك', 'Check') : row.method === 'transfer' ? text('تحويل', 'Transfer') : text('نقدي', 'Cash')) : '—'}
+                        {financialType(row.type) ? <Select className={field} value={row.method} onChange={e=>patch(row.id,{method:e.target.value as Method})}><option value="cash">{text('نقدي','Cash')}</option><option value="transfer">{text('تحويل','Transfer')}</option></Select> : meta.invoice ? (meta.pay ? (payOf(row) > 0 ? money(payOf(row)) : text('بدون دفعة', 'No payment')) : text('نقداً فوراً', 'Cash now')) : meta.pay ? (row.method === 'check' ? text('شيك', 'Check') : row.method === 'transfer' ? text('تحويل', 'Transfer') : text('نقدي', 'Cash')) : '—'}
                     </td>
                     <td className="min-w-[150px] px-1.5 py-1.5">
                         {row.error
@@ -2851,8 +2905,6 @@ export default function QuickEntry() {
                         <Save size={16} />{saving ? text('جارٍ الحفظ…', 'Saving…') : text(`حفظ الجاهز (${readyCount})`, `Save ready (${readyCount})`)}
                     </button>
                 </header>
-
-                {lookups && <QuickFinancialEntry ar={ar} today={today} lookups={lookups} onSaved={() => {loadLookups(); loadProgress();}} />}
 
                 {restored > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-sky-500/25 bg-sky-500/10 p-3 text-sm text-[var(--ac-text)]">

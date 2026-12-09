@@ -30,8 +30,10 @@ class QuickEntryController extends Controller
 
         $data = $request->validate([
             'rows' => ['required', 'array', 'min:1', 'max:100'],
-            'rows.*.type' => ['required', Rule::in(['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance'])],
+            'rows.*.type' => ['required', Rule::in(['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax'])],
             'rows.*.attendance_status' => ['nullable', Rule::in(['present', 'absent'])],
+            'rows.*.financial_kind' => ['nullable', 'string', 'max:32'],
+            'rows.*.financial_method' => ['nullable', Rule::in(['cash', 'bank_transfer', 'check'])],
             'rows.*.category' => ['nullable', 'string', 'max:60'],
             'rows.*.item' => ['nullable', 'string', 'max:80'],
             'rows.*.amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
@@ -93,13 +95,34 @@ class QuickEntryController extends Controller
         abort_unless($user !== null, 403);
 
         $data = $request->validate([
-            'type' => ['required', Rule::in(['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance'])],
+            'type' => ['required', Rule::in(['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax'])],
             'date' => ['required', 'date_format:Y-m-d'],
             'party_id' => ['nullable', 'integer', 'required_if:type,sale,purchase,receipt,payment'],
             'product_id' => ['nullable', 'integer', 'required_if:type,prod'],
             'staff_id' => ['nullable', 'integer', 'required_if:type,staff,attendance'],
             'category' => ['nullable', 'string', 'max:60'],
         ]);
+
+        if (in_array($data['type'], ['partner', 'savings', 'tax'], true)) {
+            FinanceAuthorization::authorize($user, 'finance.cash.view');
+            FinanceAuthorization::authorize($user, 'finance.cash.pay');
+            $organization = app(\App\Tenancy\TenantContext::class)->id();
+            if ($data['type'] === 'tax') {
+                $rows = CashMovement::query()->where('direction', 'outgoing')->whereIn('status', ['posted', 'draft'])
+                    ->whereNull('reversal_of_id')->whereIn('category', ['tax_payment', 'government_fee'])
+                    ->where('government_obligation_id', $data['party_id'] ?? null)->whereDate('movement_date', $data['date'])->get();
+            } else {
+                $table = $data['type'] === 'partner' ? 'finance_partner_entries' : 'finance_savings_entries';
+                $target = $data['type'] === 'partner' ? 'partner_id' : 'group_id';
+                $rows = DB::table($table)->where('organization_id', $organization)->whereNull('voided_at')
+                    ->where($target, $data['party_id'] ?? null)->whereDate('occurred_on', $data['date'])->get();
+            }
+            return response()->json(['data' => $rows->map(fn ($row) => [
+                'number' => $row->number ?? ('#'.$row->id), 'amount' => (string) $row->amount,
+                'method' => $row->method, 'check_number' => $row->check_number ?? null,
+                'label' => $row->kind ?? $row->category ?? null, 'lines' => [],
+            ])->values()]);
+        }
 
         if (in_array($data['type'], ['petty', 'prod', 'staff', 'attendance'], true)) {
             return response()->json(['data' => $this->existingOther($data, $user)]);
@@ -350,6 +373,12 @@ class QuickEntryController extends Controller
             'prod' => [ProductionRun::query()->whereIn('status', ['posted', 'draft', 'partially_reversed']), 'occurred_on', 'run_number'],
             'staff' => [StaffEntry::query()->where('kind', '!=', 'terms'), 'occurred_on', 'kind'],
         ];
+
+        if (FinanceAuthorization::allows($request->user(), 'finance.cash.view')) {
+            $sources['partner'] = [\App\Models\FinancePartnerEntry::query()->whereNull('voided_at')->whereIn('kind', [...\App\Services\Finance\PartnerCashEntries::INCOMING, ...\App\Services\Finance\PartnerCashEntries::OUTGOING]), 'occurred_on', 'kind'];
+            $sources['savings'] = [\App\Models\FinanceSavingsEntry::query()->whereNull('voided_at'), 'occurred_on', 'kind'];
+            $sources['tax'] = [CashMovement::query()->where('direction', 'outgoing')->where('status', 'posted')->whereNull('reversal_of_id')->whereIn('category', ['tax_payment', 'government_fee']), 'movement_date', 'number'];
+        }
 
         $attendance = DB::table('staff_attendances')->whereIn('staff_member_id', StaffMember::query()->select('id'));
 
