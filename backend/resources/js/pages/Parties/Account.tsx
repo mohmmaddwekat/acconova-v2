@@ -462,6 +462,57 @@ function transactionDescription(
     return transaction.description;
 }
 
+/** Keep large offset batches compact on screen and paper; the complete references remain searchable and exported. */
+function statementReference(transaction: AccountTransaction, ar: boolean): string {
+    if (transaction.type !== 'offset') return transaction.reference;
+    const references = transaction.reference.split(' / ').filter(Boolean);
+    const first = references[0] ?? '';
+    return (ar ? 'مقاصة مجمّعة' : 'Combined offset') + (first ? ' · ' + first : '') + (references.length > 1 ? ' (+' + (references.length - 1) + ')' : '');
+}
+
+function statementDescription(transaction: AccountTransaction, ar: boolean): string {
+    if (transaction.type !== 'offset') return transactionDescription(transaction, ar);
+    const amount = toNumber(transaction.amount).toLocaleString('en', { maximumFractionDigits: 4 }) + ' ' + transaction.currency;
+    const sales = transaction.offset_sale_numbers?.length ?? 0;
+    const purchases = transaction.offset_purchase_numbers?.length ?? 0;
+    return ar
+        ? 'مقاصة بقيمة ' + amount + ' · ' + sales + ' فاتورة بيع · ' + purchases + ' فاتورة شراء · بدون تغيير الرصيد'
+        : 'Offset ' + amount + ' · ' + sales + ' sales invoices · ' + purchases + ' purchase invoices · No net balance change';
+}
+
+function OffsetDetails({ transaction, ar }: { transaction: AccountTransaction; ar: boolean }) {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+        if (!open) return;
+        const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+        document.addEventListener('keydown', closeOnEscape);
+        return () => document.removeEventListener('keydown', closeOnEscape);
+    }, [open]);
+    if (transaction.type !== 'offset') return null;
+    const groups = [
+        { label: ar ? 'قيود المقاصة' : 'Offset entries', values: transaction.reference.split(' / ').filter(Boolean) },
+        { label: ar ? 'فواتير البيع' : 'Sales invoices', values: transaction.offset_sale_numbers ?? [] },
+        { label: ar ? 'فواتير الشراء' : 'Purchase invoices', values: transaction.offset_purchase_numbers ?? [] },
+    ];
+    return <>
+        <button type="button" className="mt-1 text-[10px] font-semibold text-[var(--ac-accent)] hover:underline print:hidden" onClick={() => setOpen(true)}>{ar ? 'عرض تفاصيل المقاصة' : 'View offset details'}</button>
+        {open && <ModalPortal>
+            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3 print:hidden" onClick={() => setOpen(false)}>
+                <section role="dialog" aria-modal="true" aria-label={ar ? 'تفاصيل المقاصة' : 'Offset details'} dir={ar ? 'rtl' : 'ltr'} className="flex max-h-[85dvh] w-full max-w-3xl flex-col rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text)] shadow-xl" onClick={event => event.stopPropagation()}>
+                    <header className="flex items-start justify-between gap-3 border-b border-[var(--ac-line)] p-4">
+                        <div className="min-w-0"><h3 className="font-bold">{ar ? 'تفاصيل المقاصة المجمّعة' : 'Combined offset details'}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{transaction.date} · {statementDescription(transaction, ar)}</p></div>
+                        <button type="button" autoFocus aria-label={ar ? 'إغلاق' : 'Close'} onClick={() => setOpen(false)} className="rounded-lg border border-[var(--ac-line)] p-2"><X size={16}/></button>
+                    </header>
+                    <div className="min-h-0 overflow-y-auto p-4">
+                        {groups.map(group => <section key={group.label} className="mb-4"><h4 className="mb-2 text-sm font-semibold">{group.label} ({group.values.length})</h4><div className="grid grid-cols-2 gap-1 sm:grid-cols-3 md:grid-cols-4">{group.values.map((value, index) => <span key={value + index} dir="ltr" className="rounded-md border border-[var(--ac-line)] px-2 py-1 text-center text-xs tabular-nums break-all">{value}</span>)}</div>{!group.values.length && <p className="text-xs">—</p>}</section>)}
+                    </div>
+                    <footer className="flex justify-end border-t border-[var(--ac-line)] p-3"><button type="button" className="rounded-lg border border-[var(--ac-line)] px-4 py-2 text-xs font-semibold" onClick={() => setOpen(false)}>{ar ? 'إغلاق' : 'Close'}</button></footer>
+                </section>
+            </div>
+        </ModalPortal>}
+    </>;
+}
+
 function paymentMethodLabel(
     value: string | null,
     ar: boolean,
@@ -2054,11 +2105,11 @@ export default function PartyAccount({
                                                                         href={transaction.url}
                                                                         className="font-bold text-[var(--ac-accent)] hover:underline"
                                                                     >
-                                                                        {transaction.reference}
+                                                                        {statementReference(transaction, ar)}
                                                                     </Link>
                                                                 ) : (
                                                                     <span className="font-bold text-[var(--ac-text)]">
-                                                                        {transaction.reference}
+                                                                        {statementReference(transaction, ar)}
                                                                     </span>
                                                                 )}
                                                                 <span className="rounded-full border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] px-2 py-1 text-[8px] font-semibold text-[var(--ac-text-muted)]">
@@ -2067,8 +2118,8 @@ export default function PartyAccount({
                                                             </div>
                                                             <p className="mt-1 truncate text-[9px] text-[var(--ac-text-muted)]">
                                                                 {transaction.date}
-                                                                {transaction.description
-                                                                    ? ' · ' + transaction.description
+                                                                {statementDescription(transaction, ar)
+                                                                    ? ' · ' + statementDescription(transaction, ar)
                                                                     : ''}
                                                             </p>
                                                         </div>
@@ -3400,8 +3451,7 @@ function TransactionRow({
                         className="inline-flex items-center gap-1 font-bold text-[var(--ac-accent)] hover:underline"
                     >
                         {
-                            transaction
-                                .reference
+                            statementReference(transaction, ar)
                         }
                         <ArrowUpRight
                             size={
@@ -3412,8 +3462,7 @@ function TransactionRow({
                 ) : (
                     <span className="font-semibold text-[var(--ac-text-soft)]">
                         {
-                            transaction
-                                .reference
+                            statementReference(transaction, ar)
                         }
                     </span>
                 )}
@@ -3445,11 +3494,13 @@ function TransactionRow({
 
             <td className="max-w-[320px] px-4 py-3 text-[var(--ac-text-soft)]">
                 <div className="break-words">
-                    {transactionDescription(
+                    {statementDescription(
                         transaction,
                         ar,
                     )}
                 </div>
+
+                <OffsetDetails transaction={transaction} ar={ar} />
 
                 {onDiscount && (
                     <button
@@ -3596,8 +3647,7 @@ function TransactionCard({
                             className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[var(--ac-accent)]"
                         >
                             {
-                                transaction
-                                    .reference
+                                statementReference(transaction, ar)
                             }
                             <ArrowUpRight
                                 size={
@@ -3608,8 +3658,7 @@ function TransactionCard({
                     ) : (
                         <strong className="mt-1 block text-xs text-[var(--ac-text)]">
                             {
-                                transaction
-                                    .reference
+                                statementReference(transaction, ar)
                             }
                         </strong>
                     )}
@@ -3624,11 +3673,13 @@ function TransactionCard({
             </div>
 
             <p className="mt-2 text-[10px] leading-5 text-[var(--ac-text-soft)]">
-                {transactionDescription(
+                {statementDescription(
                     transaction,
                     ar,
                 )}
             </p>
+
+            <OffsetDetails transaction={transaction} ar={ar} />
 
             {(transaction.items?.length ?? 0) > 0 && (
                 <div className="mt-2 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] p-2">
@@ -4522,8 +4573,7 @@ function PrintStatement({
 
                                     <td className="px-2 py-2">
                                         {
-                                            transaction
-                                                .reference
+                                            statementReference(transaction, ar)
                                         }
                                     </td>
 
@@ -4535,7 +4585,7 @@ function PrintStatement({
                                     </td>
 
                                     <td className="px-2 py-2">
-                                        {transactionDescription(
+                                        {statementDescription(
                                             transaction,
                                             ar,
                                         )}
