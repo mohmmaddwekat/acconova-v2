@@ -560,6 +560,47 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseCount('cash_movements', 7);
     }
 
+    public function test_supplier_payment_methods_do_not_reduce_physical_cash_unless_paid_in_cash(): void
+    {
+        $organization = $this->signIn();
+        $date = now()->toDateString();
+        $make = function (string $number, string $direction, string $method, int $amount, ?string $status = null) use ($organization, $date): int {
+            return DB::table('cash_movements')->insertGetId([
+                'organization_id' => $organization->id, 'number' => $number,
+                'direction' => $direction, 'status' => 'posted',
+                'category' => $direction === 'incoming' ? 'customer_receipt' : 'supplier_payment',
+                'amount' => $amount, 'currency' => 'ILS', 'method' => $method, 'movement_date' => $date,
+                'check_status' => $status, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        };
+        $make('CASH-IN', 'incoming', 'cash', 10000);
+        $make('CASH-OUT', 'outgoing', 'cash', 1000);
+        $make('OTHER-OUT', 'outgoing', 'other', 2000);
+        $make('CHECK-OUT', 'outgoing', 'check', 3000, 'cleared');
+        $make('PENDING-OUT', 'outgoing', 'check', 4000, 'pending');
+        $make('RETURNED-OUT', 'outgoing', 'check', 5000, 'bounced');
+        $path = '/api/reports/cash-box?from='.$date.'&to='.$date;
+        $physical = $this->getJson($path)->assertOk()->json('data.physical');
+        $this->assertEquals(10000, $physical['incoming']);
+        $this->assertEquals(1000, $physical['outgoing']);
+        $this->assertEquals(9000, $physical['net']);
+
+        $receipt = $make('LEGACY-RECEIPT', 'incoming', 'other', 700);
+        $payment = $make('LEGACY-PAYMENT', 'outgoing', 'cash', 700);
+        $this->assertEquals(8300, $this->getJson($path)->assertOk()->json('data.physical.net'));
+        $this->postJson('/api/reports/cash-box/physical-pair', [
+            'receipt_id' => $receipt, 'payment_id' => $payment, 'confirmed' => true,
+        ])->assertOk();
+        $physical = $this->getJson($path)->assertOk()->json('data.physical');
+        $this->assertEquals(9000, $physical['net']);
+        $this->assertEquals(700, $physical['excluded_cash_out']);
+        $this->assertDatabaseHas('cash_movements', ['id' => $payment, 'method' => 'cash', 'amount' => 700]);
+        $this->postJson('/api/reports/cash-box/physical/'.$receipt, [
+            'destination' => 'unclassified', 'confirmed' => true,
+        ])->assertOk();
+        $this->assertEquals(8300, $this->getJson($path)->assertOk()->json('data.physical.net'));
+    }
+
     public function test_savings_group_actual_contributions_and_payouts_affect_cash_not_profit(): void
     {
         $organization = $this->signIn();

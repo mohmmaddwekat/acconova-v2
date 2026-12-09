@@ -164,10 +164,12 @@ class PhysicalCashService
             if (! $receipt || ! $payment || abs((float) $receipt->amount - (float) $payment->amount) > 0.00005 || $payment->movement_date < $receipt->movement_date || in_array($receipt->check_status, ['bounced', 'cancelled'], true) || in_array($payment->check_status, ['bounced', 'cancelled'], true)) {
                 throw ValidationException::withMessages(['pair' => ['السندان غير متطابقين أو أحدهما مرتجع.']]);
             }
+
             $linked = $this->linked($this->records($organization, $currency));
             if (isset($linked[$receiptId]) || isset($linked[$paymentId]) || DB::table('cash_settlement_confirmations')->where('organization_id', $organization)->whereIn('cash_movement_id', [$receiptId, $paymentId])->whereNull('voided_at')->exists()) {
                 throw ValidationException::withMessages(['pair' => ['أحد السندين مرتبط أو مصنف مسبقاً.']]);
             }
+
             foreach ([[$receipt, $paymentId], [$payment, $receiptId]] as [$row, $other]) {
                 DB::table('cash_settlement_confirmations')->insert([
                     'organization_id' => $organization, 'cash_movement_id' => $row->id, 'paired_movement_id' => $other,
@@ -197,9 +199,11 @@ class PhysicalCashService
 
                 return;
             }
+
             if ($row->method === 'cash') {
                 throw ValidationException::withMessages(['movement' => ['السند النقدي لا يستبعد إلا بربط شيك مؤكد.']]);
             }
+
             if ($data['destination'] !== 'unclassified') {
                 $linked = $this->linked($this->records($organization, $currency));
                 if (isset($linked[$movement]) || ($row->method === 'check' && $row->check_status !== 'cleared')) {
