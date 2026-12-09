@@ -171,6 +171,7 @@ class CashBoxAuditService
             'cross_count' => $crossCount, 'cross' => $cross,
             'drafts' => $drafts, 'other_currencies' => $otherCurrencies,
             'pending_in' => $summary['pending_in'], 'pending_out' => $summary['pending_out'],
+            'cheques' => app(ChequeCashAuditService::class)->forRange((int) $organization, $currency, $start, $end),
         ];
     }
 

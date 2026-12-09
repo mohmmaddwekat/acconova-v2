@@ -499,6 +499,38 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseCount('cash_movements', 4);
     }
 
+    public function test_cash_audit_flags_endorsed_cheque_status_mismatch_without_changing_balance(): void
+    {
+        $organization = $this->signIn();
+        $date = now()->toDateString();
+        $make = function (string $number, string $direction, int $amount, string $status, string $check, ?int $link = null) use ($organization, $date): int {
+            return DB::table('cash_movements')->insertGetId([
+                'organization_id' => $organization->id, 'number' => $number,
+                'direction' => $direction, 'status' => 'posted',
+                'category' => $direction === 'incoming' ? 'customer_receipt' : 'supplier_payment',
+                'amount' => $amount, 'currency' => 'ILS', 'method' => 'check', 'movement_date' => $date,
+                'check_number' => $check, 'check_bank' => 'Test bank', 'check_due_date' => $date,
+                'check_status' => $status, 'method_details' => $link ? json_encode(['endorsed_movement_id' => $link]) : null,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        };
+        $receipt = $make('CHEQUE-IN', 'incoming', 500, 'cleared', '123');
+        $make('CHEQUE-OUT', 'outgoing', 500, 'pending', '123', $receipt);
+        $make('CHEQUE-LEGACY-IN', 'incoming', 200, 'cleared', '456');
+        $make('CHEQUE-LEGACY-OUT', 'outgoing', 200, 'cleared', '456');
+        $make('CHEQUE-UNLINKED', 'incoming', 100, 'cleared', '789');
+
+        $audit = $this->getJson('/api/reports/cash-box/audit?from='.$date.'&to='.$date)->assertOk()->json('data');
+        $this->assertEquals(600, $audit['net']);
+        $this->assertEquals(500, $audit['cheques']['positive']);
+        $this->assertEquals(1, $audit['cheques']['pair_count']);
+        $this->assertSame('linked', $audit['cheques']['pairs'][0]['match']);
+        $this->assertEquals(100, $audit['cheques']['unlinked_total']);
+        $this->assertEquals(1, $audit['cheques']['unlinked_count']);
+        $this->assertDatabaseCount('cash_movements', 5);
+        $this->assertDatabaseHas('cash_movements', ['number' => 'CHEQUE-OUT', 'check_status' => 'pending']);
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([
