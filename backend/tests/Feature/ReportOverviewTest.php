@@ -549,6 +549,39 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseCount('cash_movements', 7);
     }
 
+    public function test_savings_group_actual_contributions_and_payouts_affect_cash_not_profit(): void
+    {
+        $organization = $this->signIn();
+        $date = now()->toDateString();
+        $group = $this->postJson('/api/finance/savings-groups', [
+            'name' => 'Factory savings', 'starts_on' => $date, 'ends_on' => $date,
+            'installment' => 5000, 'installments' => 6, 'expected_payout' => 30000,
+        ])->assertOk()->json('data.id');
+        $payload = ['group_id' => $group, 'kind' => 'contribution', 'amount' => 5000,
+            'occurred_on' => $date, 'method' => 'cash', 'confirmed' => true];
+        $first = $this->postJson('/api/finance/savings-groups/entries', $payload)->assertOk()->json('data.id');
+        $this->postJson('/api/finance/savings-groups/entries', $payload)->assertUnprocessable();
+        $this->postJson('/api/finance/savings-groups/entries', [...$payload, 'reference' => 'second'])->assertOk();
+        $this->assertDatabaseHas('ledger_entries', ['organization_id' => $organization->id, 'source_type' => 'savings_group', 'source_id' => $first, 'event' => 'posted']);
+        $query = '?from='.$date.'&to='.$date;
+        $audit = $this->getJson('/api/reports/cash-box/audit'.$query)->assertOk()->json('data');
+        $this->assertEquals(-10000, $audit['net']);
+        $this->assertEquals(0, $audit['monthly_difference']);
+        $this->assertEquals(10000, $audit['months'][0]['savings_out']);
+        $groupData = $this->getJson('/api/finance/savings-groups')->assertOk()->json('data.groups.0');
+        $this->assertEquals(10000, $groupData['paid']);
+        $this->assertEquals(20000, $groupData['remaining']);
+        $this->postJson('/api/finance/savings-groups/entries', [...$payload, 'kind' => 'payout', 'amount' => 30000])->assertOk();
+        $this->assertEquals(20000, $this->getJson('/api/reports/cash-box/audit'.$query)->assertOk()->json('data.net'));
+        $this->assertEquals(-20000, $this->getJson('/api/finance/savings-groups')->assertOk()->json('data.groups.0.position'));
+        $this->deleteJson('/api/finance/savings-groups/entries/'.$first)->assertOk();
+        $this->assertEquals(25000, $this->getJson('/api/reports/cash-box/audit'.$query)->assertOk()->json('data.net'));
+        $this->assertDatabaseHas('finance_savings_entries', ['id' => $first, 'voided_by' => auth()->id()]);
+        $this->assertDatabaseCount('cash_movements', 0);
+        $this->assertDatabaseMissing('ledger_lines', ['account_code' => '5100']);
+        $this->assertDatabaseMissing('ledger_lines', ['account_code' => '4100']);
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([

@@ -31,7 +31,7 @@ export default function CashBox() {
         electronic_wallet: text('محفظة إلكترونية', 'Electronic wallet'), direct_debit: text('خصم مباشر', 'Direct debit'),
         other: text('أخرى', 'Other'), staff_unspecified: text('دفعات موظفين — طريقة غير محددة', 'Staff payments — method unspecified'),
     };
-    const category = (key: string) => key === 'staff_disbursement' ? text('دفعات وسلف الموظفين', 'Staff payments and advances') : cashCategoryLabel(key, ar);
+    const category = (key: string) => key === 'savings_contribution' ? text('أقساط الجمعيات المالية','Savings group contributions') : key === 'savings_payout' ? text('استلام الجمعيات المالية','Savings group payouts') : key === 'staff_disbursement' ? text('دفعات وسلف الموظفين', 'Staff payments and advances') : cashCategoryLabel(key, ar);
     const method = (key: string) => methodNames[key] ?? key;
     const amount = (v: number) => formatAmount(v) + ' ' + (d?.currency ?? '');
     const summaries = d ? [
@@ -60,7 +60,7 @@ export default function CashBox() {
         <h2 className="mb-3 font-bold">{title}</h2>
         <div className="overflow-x-auto"><table className="w-full min-w-[360px] text-xs">
             <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]"><tr>{[text('البند', 'Item'), text('مقبوض', 'In'), text('مدفوع', 'Out'), text('الصافي', 'Net')].map(h => <th key={h} className="p-2 text-start">{h}</th>)}</tr></thead>
-            <tbody>{rows.map(r => <tr key={r.key} className="border-t border-[var(--ac-line)]"><td className="p-2"><button type="button" className="text-[var(--ac-accent)] underline" onClick={() => setFilter({[dimension]: r.key})}>{label(r.key)}</button></td>{[r.incoming, r.outgoing, r.net].map((v, i) => <td key={i} dir="ltr" className="p-2 text-end tabular-nums"><button type="button" disabled={v === 0} className="underline decoration-dotted disabled:no-underline" onClick={() => setFilter({[dimension]: r.key, ...(i === 0 ? {side: 'incoming'} : i === 1 ? {side: 'outgoing'} : {})})}>{formatAmount(v)}</button></td>)}</tr>)}
+            <tbody>{rows.map(r => <tr key={r.key} className="border-t border-[var(--ac-line)]"><td className="p-2">{dimension === 'category' && r.key.startsWith('savings_') ? <Link className="text-[var(--ac-accent)] underline" href="/app/finance/savings-groups">{label(r.key)}</Link> : <button type="button" className="text-[var(--ac-accent)] underline" onClick={() => setFilter({[dimension]: r.key})}>{label(r.key)}</button>}</td>{[r.incoming, r.outgoing, r.net].map((v, i) => <td key={i} dir="ltr" className="p-2 text-end tabular-nums"><button type="button" disabled={v === 0 || (dimension === 'category' && r.key.startsWith('savings_'))} className="underline decoration-dotted disabled:no-underline" onClick={() => setFilter({[dimension]: r.key, ...(i === 0 ? {side: 'incoming'} : i === 1 ? {side: 'outgoing'} : {})})}>{formatAmount(v)}</button></td>)}</tr>)}
                 {!rows.length && <tr><td colSpan={4} className="p-4 text-center text-[var(--ac-text-muted)]">{text('لا توجد حركات', 'No movements')}</td></tr>}
             </tbody>
         </table></div>
@@ -106,6 +106,11 @@ export default function CashBox() {
                     <div><span className="text-xs">{text('إجمالي وارد الشركاء', 'Partner inflows')}</span><b dir="ltr" className="block">{amount(d.categories.filter(r => r.key.startsWith('partner_')).reduce((sum,r) => sum + r.incoming, 0))}</b></div>
                     <div><span className="text-xs">{text('إجمالي مدفوع للشركاء', 'Partner outflows')}</span><b dir="ltr" className="block">{amount(d.categories.filter(r => r.key.startsWith('partner_')).reduce((sum,r) => sum + r.outgoing, 0))}</b></div>
                 </div>
+            </section>
+            <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                <div className="flex flex-wrap justify-between gap-2"><h2 className="font-bold">{text('الجمعيات المالية','Savings groups')}</h2><Link className="text-sm font-semibold text-[var(--ac-accent)]" href="/app/finance/savings-groups">{text('إدارة الجمعيات والأقساط','Manage savings groups')}</Link></div>
+                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('الأقساط المدفوعة والاستلام الفعلي داخل إجمالي الصندوق بالفعل، وليست مصروفاً أو ربحاً تشغيلياً.','Actual contributions and payouts are already included in the cash totals, not operating expense or profit.')}</p>
+                <div className="mt-3 grid grid-cols-2 gap-3"><div><span className="text-xs">{text('الأقساط المدفوعة','Paid contributions')}</span><b dir="ltr" className="block">{amount(d.categories.find(r=>r.key==='savings_contribution')?.outgoing??0)}</b></div><div><span className="text-xs">{text('المبالغ المستلمة','Payouts received')}</span><b dir="ltr" className="block">{amount(d.categories.find(r=>r.key==='savings_payout')?.incoming??0)}</b></div></div>
             </section>
             {d.electricity && <ElectricityExpenses data={d.electricity} ar={ar} />}
             <div id="cash-box-review">

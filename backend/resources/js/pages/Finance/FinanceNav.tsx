@@ -22,7 +22,8 @@ type FinanceDestination =
     | 'payments'
     | 'petty'
     | 'taxes'
-    | 'partners';
+    | 'partners'
+    | 'savings';
 
 export function FinanceNav({
     lookups,
@@ -45,6 +46,9 @@ export function FinanceNav({
         || lookups.permissions.cash_receive;
 
     const items = [
+        lookups.permissions.cash_view
+            ? { key: 'savings' as const, href: '/app/finance/savings-groups', label: text('الجمعيات المالية', 'Savings groups'), icon: Coins }
+            : null,
         lookups.permissions.cash_view
             ? { key: 'partners' as const, href: '/app/finance/partners', label: text('الشركاء والأرباح', 'Partners & profits'), icon: HandCoins }
             : null,

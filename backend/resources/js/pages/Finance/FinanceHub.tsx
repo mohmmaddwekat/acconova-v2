@@ -37,6 +37,7 @@ export function FinanceHub({
         ar ? arabic : english;
 
     const cards: HubCard[] = [
+        { title: text('الجمعيات المالية', 'Savings groups'), description: text('الأقساط المدفوعة والاستلام وربط الصندوق.', 'Actual contributions, payouts and cash box.'), href: '/app/finance/savings-groups', icon: HandCoins, visible: lookups.permissions.cash_view },
         {
             title: text('الشركاء والأرباح', 'Partners & profits'),
             description: text('رأس المال وتوزيع الأرباح والمسحوبات وكشف حساب كل شريك.', 'Capital, approved distributions, drawings and partner statements.'),
