@@ -11,6 +11,7 @@ use App\Services\Reports\CashBoxAuditService;
 use App\Services\Reports\CashBoxReportService;
 use App\Services\Reports\ElectricityExpenseReportService;
 use App\Services\Reports\IncomeStatementService;
+use App\Services\Reports\PhysicalCashService;
 use App\Services\Reports\SalesReportService;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -96,7 +97,7 @@ class ReportOverviewController extends Controller
         abort_if($to->gt($today), 422, 'The cash report cannot include future dates.');
 
         $data = $cash->forRange($from, $to);
-        $physical = app(\App\Services\Reports\PhysicalCashService::class)->forRange((int) app(TenantContext::class)->id(), $data['currency'], $data['from'], $data['to'], $data['opening_date'], $data['methods']);
+        $physical = app(PhysicalCashService::class)->forRange((int) app(TenantContext::class)->id(), $data['currency'], $data['from'], $data['to'], $data['opening_date'], $data['methods']);
 
         return response()->json(['data' => [
             'physical' => $physical,
@@ -114,13 +115,30 @@ class ReportOverviewController extends Controller
         FinanceAuthorization::authorize($request->user(), 'finance.cash.correct');
         $data = $request->validate([
             'destination' => ['required', 'in:cash,noncash,unclassified'],
-            'settled_on' => ['required_unless:destination,unclassified','nullable','date_format:Y-m-d','before_or_equal:today'],
-            'notes' => ['nullable','string','max:1000'],
-            'confirmed' => ['required','accepted'],
+            'settled_on' => ['required_unless:destination,unclassified', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'confirmed' => ['required', 'accepted'],
         ]);
         $tenant = app(TenantContext::class);
         $currency = strtoupper((string) ($tenant->organization()->preferences['currency'] ?? 'ILS'));
-        app(\App\Services\Reports\PhysicalCashService::class)->confirm((int) $tenant->id(), $currency, $movement, $data, (int) $request->user()->id);
+        app(PhysicalCashService::class)->confirm((int) $tenant->id(), $currency, $movement, $data, (int) $request->user()->id);
+
+        return response()->json(['data' => ['saved' => true]]);
+    }
+
+    public function confirmCashEndorsement(Request $request): JsonResponse
+    {
+        $this->authorizeReports($request);
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.correct');
+        $data = $request->validate([
+            'receipt_id' => ['required', 'integer', 'min:1'],
+            'payment_id' => ['required', 'integer', 'min:1'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        $tenant = app(TenantContext::class);
+        $currency = strtoupper((string) ($tenant->organization()->preferences['currency'] ?? 'ILS'));
+        app(PhysicalCashService::class)->confirmPair((int) $tenant->id(), $currency, (int) $data['receipt_id'], (int) $data['payment_id'], (int) $request->user()->id);
+
         return response()->json(['data' => ['saved' => true]]);
     }
 

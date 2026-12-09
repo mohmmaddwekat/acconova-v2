@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Finance;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Staff\StaffController;
 use App\Models\CashMovement;
+use App\Models\FinancePartnerEntry;
+use App\Models\FinanceSavingsEntry;
 use App\Models\FinancialDocument;
 use App\Models\FinancialDocumentLine;
 use App\Models\Party;
@@ -12,10 +14,12 @@ use App\Models\ProductionRun;
 use App\Models\StaffEntry;
 use App\Models\StaffMember;
 use App\Services\Finance\FinanceAuthorization;
+use App\Services\Finance\PartnerCashEntries;
 use App\Services\Finance\QuickEntryService;
 use App\Services\Finance\SettlementDiscountService;
 use App\Services\Parties\PartyBalanceSummary;
 use App\Support\ProductionRunAccess;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -106,7 +110,7 @@ class QuickEntryController extends Controller
         if (in_array($data['type'], ['partner', 'savings', 'tax'], true)) {
             FinanceAuthorization::authorize($user, 'finance.cash.view');
             FinanceAuthorization::authorize($user, 'finance.cash.pay');
-            $organization = app(\App\Tenancy\TenantContext::class)->id();
+            $organization = app(TenantContext::class)->id();
             if ($data['type'] === 'tax') {
                 $rows = CashMovement::query()->where('direction', 'outgoing')->whereIn('status', ['posted', 'draft'])
                     ->whereNull('reversal_of_id')->whereIn('category', ['tax_payment', 'government_fee'])
@@ -117,6 +121,7 @@ class QuickEntryController extends Controller
                 $rows = DB::table($table)->where('organization_id', $organization)->whereNull('voided_at')
                     ->where($target, $data['party_id'] ?? null)->whereDate('occurred_on', $data['date'])->get();
             }
+
             return response()->json(['data' => $rows->map(fn ($row) => [
                 'number' => $row->number ?? ('#'.$row->id), 'amount' => (string) $row->amount,
                 'method' => $row->method, 'check_number' => $row->check_number ?? null,
@@ -375,8 +380,8 @@ class QuickEntryController extends Controller
         ];
 
         if (FinanceAuthorization::allows($request->user(), 'finance.cash.view')) {
-            $sources['partner'] = [\App\Models\FinancePartnerEntry::query()->whereNull('voided_at')->whereIn('kind', [...\App\Services\Finance\PartnerCashEntries::INCOMING, ...\App\Services\Finance\PartnerCashEntries::OUTGOING]), 'occurred_on', 'kind'];
-            $sources['savings'] = [\App\Models\FinanceSavingsEntry::query()->whereNull('voided_at'), 'occurred_on', 'kind'];
+            $sources['partner'] = [FinancePartnerEntry::query()->whereNull('voided_at')->whereIn('kind', [...PartnerCashEntries::INCOMING, ...PartnerCashEntries::OUTGOING]), 'occurred_on', 'kind'];
+            $sources['savings'] = [FinanceSavingsEntry::query()->whereNull('voided_at'), 'occurred_on', 'kind'];
             $sources['tax'] = [CashMovement::query()->where('direction', 'outgoing')->where('status', 'posted')->whereNull('reversal_of_id')->whereIn('category', ['tax_payment', 'government_fee']), 'movement_date', 'number'];
         }
 

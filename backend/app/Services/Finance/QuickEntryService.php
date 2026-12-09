@@ -3,10 +3,13 @@
 namespace App\Services\Finance;
 
 use App\Exceptions\SafeValidationException;
+use App\Http\Controllers\Finance\FinancePartnerController;
+use App\Http\Controllers\Finance\FinanceSavingsController;
 use App\Http\Controllers\Finance\PettyExpenseController;
 use App\Http\Controllers\Staff\StaffController;
 use App\Models\CashMovement;
 use App\Models\FinancialDocument;
+use App\Models\GovernmentObligation;
 use App\Models\Party;
 use App\Models\Product;
 use App\Models\StaffEntry;
@@ -21,6 +24,7 @@ use App\Services\Staff\StaffBulkAttendanceService;
 use App\Support\InventoryQuantity as Decimal;
 use App\Support\ProductionRunAccess;
 use App\Tenancy\TenantContext;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
@@ -368,10 +372,11 @@ class QuickEntryService
             } elseif (! empty($row['reference'])) {
                 $payload['notes'] = trim($row['reference'].' '.($payload['notes'] ?? ''));
             }
-            $request = \Illuminate\Http\Request::create('/', 'POST', $payload);
+            $request = Request::create('/', 'POST', $payload);
             $request->setUserResolver(fn () => $user);
-            $controller = $partner ? app(\App\Http\Controllers\Finance\FinancePartnerController::class) : app(\App\Http\Controllers\Finance\FinanceSavingsController::class);
+            $controller = $partner ? app(FinancePartnerController::class) : app(FinanceSavingsController::class);
             $response = $controller->saveEntry($request, app(AccountingPeriodService::class));
+
             return ['movement_id' => $response->getData(true)['data']['id']];
         }
 
@@ -382,7 +387,7 @@ class QuickEntryService
             throw ValidationException::withMessages(['method' => ['طريقة الدفع غير مفعلة.']]);
         }
         if ($target) {
-            $obligation = \App\Models\GovernmentObligation::query()->lockForUpdate()->find($target);
+            $obligation = GovernmentObligation::query()->lockForUpdate()->find($target);
             if (! $obligation || $obligation->currency !== $this->currency() || ! in_array($obligation->status, ['open', 'partial'], true) || $amount > (float) $obligation->balance_due) {
                 throw ValidationException::withMessages(['party_id' => ['المستحق غير متاح أو المبلغ أكبر من الرصيد.']]);
             }

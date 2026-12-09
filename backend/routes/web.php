@@ -1406,6 +1406,7 @@ Route::prefix(
         Route::get('reports/overview', [ReportOverviewController::class, 'overview']);
         Route::get('reports/cash-box', [ReportOverviewController::class, 'cashBox']);
         Route::get('reports/cash-box/audit', [ReportOverviewController::class, 'cashBoxAudit']);
+        Route::post('reports/cash-box/physical-pair', [ReportOverviewController::class, 'confirmCashEndorsement']);
         Route::post('reports/cash-box/physical/{movement}', [ReportOverviewController::class, 'confirmPhysicalCash'])->whereNumber('movement');
         Route::get('reports/cash-box/review', [CashBoxReviewController::class, 'index']);
         Route::post('reports/cash-box/review/convert-batch', [CashBoxReviewController::class, 'convertBatch']);

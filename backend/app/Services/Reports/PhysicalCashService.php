@@ -11,13 +11,13 @@ class PhysicalCashService
     {
         return DB::table('cash_movements')->where('organization_id', $organization)
             ->where('currency', $currency)->where('status', 'posted')->whereNull('reversal_of_id')
-            ->whereIn('method', ['check', 'other']);
+            ->whereIn('method', ['check', 'other', 'cash']);
     }
 
     private function records(int $organization, string $currency)
     {
         return $this->movements($organization, $currency)->get([
-            'id','number','direction','method','amount','movement_date','check_status','method_details','reference','notes',
+            'id', 'number', 'direction', 'method', 'amount', 'movement_date', 'check_status', 'method_details', 'reference', 'notes', 'category',
         ]);
     }
 
@@ -49,7 +49,11 @@ class PhysicalCashService
         $cash = collect($methods)->firstWhere('key', 'cash') ?? ['incoming' => 0, 'outgoing' => 0];
         $staff = collect($methods)->firstWhere('key', 'staff_unspecified')['outgoing'] ?? 0;
         $confirmedIn = $confirmedOut = $linkedIn = $linkedOut = $returnedIn = $returnedOut = 0.0;
-        $unreviewedIn = $unreviewedOut = 0.0;
+        $unreviewedIn = $unreviewedOut = $excludedCash = 0.0;
+        $pairs = [];
+        $pairCount = 0;
+        $byId = $records->keyBy('id');
+        $payments = $records->where('direction', 'outgoing')->where('category', 'supplier_payment')->groupBy(fn ($r) => number_format((float) $r->amount, 4, '.', ''));
         $rows = [];
         $count = 0;
         foreach ($records as $row) {
@@ -61,20 +65,68 @@ class PhysicalCashService
             $amount = (float) $row->amount;
             $incoming = $row->direction === 'incoming';
             $isLinked = isset($linked[$row->id]);
-            $returned = $row->method === 'check' && in_array($row->check_status, ['bounced','cancelled'], true);
+            // A confirmed pair is valid only while both original posted movements still exist.
+            $paired = $mark?->paired_movement_id ? $byId->get($mark->paired_movement_id) : null;
+            $pairValid = $paired && (int) ($marks->get($paired->id)?->paired_movement_id ?? 0) === (int) $row->id;
+            if ($row->method === 'cash') {
+                if ($inPeriod && ! $incoming && $pairValid) {
+                    $excludedCash += $amount;
+                }
+
+                continue;
+            }
+            if ($pairValid) {
+                $isLinked = true;
+            }
+            if ($inPeriod && $incoming && ! $isLinked && ! $mark && $row->category === 'customer_receipt' && ($row->method === 'other' || ! in_array($row->check_status, ['bounced', 'cancelled'], true))) {
+                $matches = [];
+                foreach ($payments->get(number_format($amount, 4, '.', ''), collect()) as $payment) {
+                    $paymentDate = substr((string) $payment->movement_date, 0, 10);
+                    if ($paymentDate < $date || $paymentDate > $to || isset($linked[$payment->id]) || $marks->has($payment->id) || in_array($payment->check_status, ['bounced', 'cancelled'], true)) {
+                        continue;
+                    }
+                    $matches[] = ['id' => (int) $payment->id, 'number' => $payment->number, 'date' => $paymentDate, 'method' => $payment->method];
+                    if (count($matches) >= 5) {
+                        break;
+                    }
+                }
+                if ($matches !== []) {
+                    $pairCount++;
+                    if (count($pairs) < 100) {
+                        $pairs[] = ['receipt_id' => (int) $row->id, 'number' => $row->number, 'date' => $date, 'amount' => $amount, 'method' => $row->method, 'payments' => $matches];
+                    }
+                }
+            }
+            $returned = $row->method === 'check' && in_array($row->check_status, ['bounced', 'cancelled'], true);
             $eligible = ! $isLinked && ($row->method === 'other' || $row->check_status === 'cleared');
             if ($eligible && $mark && $mark->destination === 'cash' && $markInPeriod) {
-                if ($incoming) $confirmedIn += $amount; else $confirmedOut += $amount;
+                if ($incoming) {
+                    $confirmedIn += $amount;
+                } else {
+                    $confirmedOut += $amount;
+                }
             }
             if ($inPeriod) {
                 if ($isLinked) {
-                    if ($incoming) $linkedIn += $amount; else $linkedOut += $amount;
+                    if ($incoming) {
+                        $linkedIn += $amount;
+                    } else {
+                        $linkedOut += $amount;
+                    }
                 }
                 if ($returned) {
-                    if ($incoming) $returnedIn += $amount; else $returnedOut += $amount;
+                    if ($incoming) {
+                        $returnedIn += $amount;
+                    } else {
+                        $returnedOut += $amount;
+                    }
                 }
                 if ($eligible && ! $mark) {
-                    if ($incoming) $unreviewedIn += $amount; else $unreviewedOut += $amount;
+                    if ($incoming) {
+                        $unreviewedIn += $amount;
+                    } else {
+                        $unreviewedOut += $amount;
+                    }
                 }
             }
             if (($inPeriod || $markInPeriod || ($eligible && ! $mark && $date < $start)) && ($eligible || $mark)) {
@@ -87,10 +139,12 @@ class PhysicalCashService
                 ];
             }
         }
-        usort($rows, fn ($a,$b) => [$a['destination'] !== null, -$a['amount'], -$a['id']] <=> [$b['destination'] !== null, -$b['amount'], -$b['id']]);
+        usort($rows, fn ($a, $b) => [$a['destination'] !== null, -$a['amount'], -$a['id']] <=> [$b['destination'] !== null, -$b['amount'], -$b['id']]);
         $incoming = (float) $cash['incoming'] + $confirmedIn;
-        $outgoing = (float) $cash['outgoing'] + $confirmedOut;
+        $outgoing = (float) $cash['outgoing'] + $confirmedOut - $excludedCash;
+
         return [
+            'pair_count' => $pairCount, 'pairs' => $pairs, 'excluded_cash_out' => round($excludedCash, 2),
             'incoming' => round($incoming, 2), 'outgoing' => round($outgoing, 2), 'net' => round($incoming - $outgoing, 2),
             'staff_unspecified' => round((float) $staff, 2), 'net_if_staff_cash' => round($incoming - $outgoing - $staff, 2),
             'confirmed_in' => round($confirmedIn, 2), 'confirmed_out' => round($confirmedOut, 2),
@@ -101,6 +155,29 @@ class PhysicalCashService
         ];
     }
 
+    public function confirmPair(int $organization, string $currency, int $receiptId, int $paymentId, int $actor): void
+    {
+        DB::transaction(function () use ($organization, $currency, $receiptId, $paymentId, $actor): void {
+            DB::table('organizations')->where('id', $organization)->lockForUpdate()->first();
+            $receipt = $this->movements($organization, $currency)->where('id', $receiptId)->where('direction', 'incoming')->where('category', 'customer_receipt')->whereIn('method', ['check', 'other'])->lockForUpdate()->first();
+            $payment = $this->movements($organization, $currency)->where('id', $paymentId)->where('direction', 'outgoing')->where('category', 'supplier_payment')->lockForUpdate()->first();
+            if (! $receipt || ! $payment || abs((float) $receipt->amount - (float) $payment->amount) > 0.00005 || $payment->movement_date < $receipt->movement_date || in_array($receipt->check_status, ['bounced', 'cancelled'], true) || in_array($payment->check_status, ['bounced', 'cancelled'], true)) {
+                throw ValidationException::withMessages(['pair' => ['السندان غير متطابقين أو أحدهما مرتجع.']]);
+            }
+            $linked = $this->linked($this->records($organization, $currency));
+            if (isset($linked[$receiptId]) || isset($linked[$paymentId]) || DB::table('cash_settlement_confirmations')->where('organization_id', $organization)->whereIn('cash_movement_id', [$receiptId, $paymentId])->whereNull('voided_at')->exists()) {
+                throw ValidationException::withMessages(['pair' => ['أحد السندين مرتبط أو مصنف مسبقاً.']]);
+            }
+            foreach ([[$receipt, $paymentId], [$payment, $receiptId]] as [$row, $other]) {
+                DB::table('cash_settlement_confirmations')->insert([
+                    'organization_id' => $organization, 'cash_movement_id' => $row->id, 'paired_movement_id' => $other,
+                    'destination' => 'noncash', 'settled_on' => substr((string) $row->movement_date, 0, 10),
+                    'created_by' => $actor, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+        }, 3);
+    }
+
     public function confirm(int $organization, string $currency, int $movement, array $data, int $actor): void
     {
         DB::transaction(function () use ($organization, $currency, $movement, $data, $actor): void {
@@ -108,6 +185,20 @@ class PhysicalCashService
             $row = $this->movements($organization, $currency)->where('id', $movement)->lockForUpdate()->first();
             if (! $row) {
                 throw ValidationException::withMessages(['movement' => ['الحركة غير متاحة للمراجعة.']]);
+            }
+            $old = DB::table('cash_settlement_confirmations')->where('organization_id', $organization)->where('cash_movement_id', $movement)->whereNull('voided_at')->first();
+            if ($old?->paired_movement_id) {
+                if ($data['destination'] !== 'unclassified') {
+                    throw ValidationException::withMessages(['movement' => ['ألغ الربط السابق قبل تغيير التصنيف.']]);
+                }
+                DB::table('cash_settlement_confirmations')->where('organization_id', $organization)
+                    ->whereIn('cash_movement_id', [$movement, $old->paired_movement_id])
+                    ->whereNull('voided_at')->update(['voided_at' => now(), 'voided_by' => $actor, 'updated_at' => now()]);
+
+                return;
+            }
+            if ($row->method === 'cash') {
+                throw ValidationException::withMessages(['movement' => ['السند النقدي لا يستبعد إلا بربط شيك مؤكد.']]);
             }
             if ($data['destination'] !== 'unclassified') {
                 $linked = $this->linked($this->records($organization, $currency));

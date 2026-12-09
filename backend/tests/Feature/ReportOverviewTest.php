@@ -551,11 +551,11 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(0, $physical['net']);
         $this->assertEquals(500, $physical['endorsed_in']);
         $this->assertEquals(500, $physical['endorsed_out']);
-        $this->postJson('/api/reports/cash-box/physical/'.$receipt, ['destination'=>'cash','settled_on'=>$date,'confirmed'=>true])->assertUnprocessable();
-        $unlinked = DB::table('cash_movements')->where('number','CHEQUE-UNLINKED')->value('id');
-        $this->postJson('/api/reports/cash-box/physical/'.$unlinked, ['destination'=>'cash','settled_on'=>$date,'confirmed'=>true])->assertOk();
+        $this->postJson('/api/reports/cash-box/physical/'.$receipt, ['destination' => 'cash', 'settled_on' => $date, 'confirmed' => true])->assertUnprocessable();
+        $unlinked = DB::table('cash_movements')->where('number', 'CHEQUE-UNLINKED')->value('id');
+        $this->postJson('/api/reports/cash-box/physical/'.$unlinked, ['destination' => 'cash', 'settled_on' => $date, 'confirmed' => true])->assertOk();
         $this->assertEquals(100, $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)->assertOk()->json('data.physical.net'));
-        $this->postJson('/api/reports/cash-box/physical/'.$unlinked, ['destination'=>'noncash','settled_on'=>$date,'confirmed'=>true])->assertOk();
+        $this->postJson('/api/reports/cash-box/physical/'.$unlinked, ['destination' => 'noncash', 'settled_on' => $date, 'confirmed' => true])->assertOk();
         $this->assertEquals(0, $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)->assertOk()->json('data.physical.net'));
         $this->assertDatabaseCount('cash_movements', 7);
     }
