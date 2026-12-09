@@ -7,6 +7,7 @@ use App\Models\Party;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Parties\PartyBalanceOverview;
 use App\Services\Parties\PartyBalanceSummary;
+use App\Services\Reports\CashBoxAuditService;
 use App\Services\Reports\CashBoxReportService;
 use App\Services\Reports\ElectricityExpenseReportService;
 use App\Services\Reports\IncomeStatementService;
@@ -102,6 +103,16 @@ class ReportOverviewController extends Controller
             'today' => $cash->forRange($today, $today)['closing'],
             'as_of' => $today->toDateString(),
         ]]);
+    }
+
+    public function cashBoxAudit(Request $request, CashBoxAuditService $audit): JsonResponse
+    {
+        $this->authorizeReports($request);
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+        abort_if($to->gt(CarbonImmutable::today()) || $from->gt($to) || $from->diffInMonths($to) > 240, 422);
+
+        return response()->json(['data' => $audit->forRange($from, $to)]);
     }
 
     public function incomeStatement(Request $request, IncomeStatementService $statements): JsonResponse
