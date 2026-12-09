@@ -8,7 +8,7 @@ import { ReportShell } from '@/pages/Reports/ReportShell';
 import { useReport } from '@/pages/Reports/useReport';
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Banknote, ClipboardCheck, FileText, LayoutDashboard, List, Scale, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Banknote, ClipboardCheck, LayoutDashboard, List, Scale, Wallet } from 'lucide-react';
 import { CashBoxReview } from '@/pages/Reports/CashBoxReview';
 
 type Row = { key: string; incoming: number; outgoing: number; net: number };
@@ -157,7 +157,7 @@ export default function CashBox() {
                 {(tab==='statement'||tab==='adjustments')&&<div id="cash-box-review"><CashBoxReview key={tab} mode={tab} ar={ar} from={d.from} to={d.to} currency={d.currency} filter={filter} onClearFilter={()=>setFilter({})} onConverted={()=>setVersion(v=>v+1)}/></div>}
                 {tab==='audit'&&<CashBoxAudit ar={ar} from={d.from} to={d.to} version={version} onReview={()=>chooseTab('adjustments')}/>}
             </div>
-            <p className="mt-4 text-xs leading-5 text-[var(--ac-text-muted)]">{text('المبالغ حسب السجلات المعتمدة؛ ليست ربحاً محاسبياً. تُستبعد الشيكات المرتجعة والملغاة، ولا يُحذف أي سند من خلال تغيير العرض.','Amounts reflect posted records, not accounting profit. Returned and cancelled cheques are excluded. Switching views never deletes records.')}</p>
+            <p className="mt-4 text-xs leading-5 text-[var(--ac-text-muted)]">{text('المبالغ حسب السجلات المعتمدة؛ ليست ربحاً محاسبياً. تُستبعد الشيكات المرتجعة والملغاة.','Amounts reflect posted records, not accounting profit. Returned and cancelled cheques are excluded.')}</p>
         </>}
     </ReportShell>;
 }
