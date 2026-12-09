@@ -38,7 +38,7 @@ class LedgerReportService
     public function trialBalance(CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null): array
     {
         $rows = $this->lines($currency)
-            ->where('e.entry_date', '<=', $to->toDateString())
+            ->where('e.entry_date', '<', $to->addDay()->toDateString())
             ->groupBy('l.account_code')
             ->selectRaw('l.account_code as code')
             ->selectRaw('SUM(CASE WHEN e.entry_date < ? THEN l.debit - l.credit ELSE 0 END) as opening', [$from->toDateString()])
@@ -96,7 +96,8 @@ class LedgerReportService
             ->leftJoin('parties as p', 'p.id', '=', 'l.party_id')
             ->where('l.account_code', $account)
             ->when($category !== null, fn ($query) => $category === 'other' ? $query->where(fn ($inner) => $inner->whereNull('l.category')->orWhere('l.category', 'other')) : $query->where('l.category', $category))
-            ->whereBetween('e.entry_date', [$from->toDateString(), $to->toDateString()])
+            ->where('e.entry_date', '>=', $from->toDateString())
+            ->where('e.entry_date', '<', $to->addDay()->toDateString())
             ->orderBy('e.entry_date')
             ->orderBy('e.id')
             ->limit($limit)
@@ -136,7 +137,8 @@ class LedgerReportService
     public function incomeStatement(CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null): array
     {
         $rows = $this->lines($currency)
-            ->whereBetween('e.entry_date', [$from->toDateString(), $to->toDateString()])
+            ->where('e.entry_date', '>=', $from->toDateString())
+            ->where('e.entry_date', '<', $to->addDay()->toDateString())
             ->where(fn ($query) => $query->where('l.account_code', 'like', '4%')->orWhere('l.account_code', 'like', '5%'))
             ->groupBy('l.account_code', 'l.category')
             ->selectRaw('l.account_code as account, l.category as category, SUM(l.credit - l.debit) as net')
@@ -198,7 +200,7 @@ class LedgerReportService
     public function balanceSheet(CarbonImmutable $asOf, ?string $currency = null): array
     {
         $balances = $this->lines($currency)
-            ->where('e.entry_date', '<=', $asOf->toDateString())
+            ->where('e.entry_date', '<', $asOf->addDay()->toDateString())
             ->groupBy('l.account_code')
             ->selectRaw('l.account_code as code, SUM(l.debit - l.credit) as balance')
             ->pluck('balance', 'code');
@@ -236,7 +238,7 @@ class LedgerReportService
         // Partner current accounts can be debit (advances) or credit (profits payable).
         // Do not offset different partners or currencies against each other.
         $partnerBalances = $this->lines($currency)
-            ->where('e.entry_date', '<=', $asOf->toDateString())
+            ->where('e.entry_date', '<', $asOf->addDay()->toDateString())
             ->where('l.account_code', '2300')
             ->groupBy('l.category', 'e.currency')
             ->selectRaw('SUM(l.debit - l.credit) as balance')
@@ -311,7 +313,7 @@ class LedgerReportService
     {
         $ledger = $this->lines()
             ->where('l.account_code', $account)
-            ->where('e.entry_date', '<=', $asOf->toDateString())
+            ->where('e.entry_date', '<', $asOf->addDay()->toDateString())
             ->groupBy('l.party_id')
             ->selectRaw('l.party_id, SUM(l.debit - l.credit) as balance')
             ->pluck('balance', 'party_id')
