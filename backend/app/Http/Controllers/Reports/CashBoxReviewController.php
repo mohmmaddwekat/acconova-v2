@@ -10,9 +10,11 @@ use App\Services\Finance\AccountingPeriodService;
 use App\Services\Finance\CashMovementService;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Finance\PartnerCashEntries;
+use App\Services\Finance\SavingsCashEntries;
 use App\Services\Governance\ApprovalWorkflowService;
 use App\Services\Parties\PartyAdjustmentService;
 use App\Services\Reports\CashBoxReportService;
+use App\Services\Reports\RecordedSettlementScope;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -36,15 +38,14 @@ class CashBoxReviewController extends Controller
         $start = $summary['opening_date'] && $summary['opening_date'] > $summary['from']
             ? $summary['opening_date'] : $summary['from'];
 
-        $movements = DB::table('cash_movements as c')
+        $movements = RecordedSettlementScope::apply(DB::table('cash_movements as c')
             ->leftJoin('parties as p', fn ($join) => $join->on('p.id', '=', 'c.party_id')->on('p.organization_id', '=', 'c.organization_id'))
             ->where('c.organization_id', $organization)
             ->where('c.currency', $currency)
             ->where('c.status', 'posted')
             ->whereNull('c.reversal_of_id')
             ->whereDate('c.movement_date', '>=', $start)
-            ->whereDate('c.movement_date', '<=', $summary['to'])
-            ->where(fn ($query) => $query->where('c.method', '!=', 'check')->orWhere(fn ($check) => $check->where('c.method', 'check')->where('c.check_status', 'cleared')))
+            ->whereDate('c.movement_date', '<=', $summary['to']), 'c.')
             ->selectRaw("c.id, date(c.movement_date) as movement_day, 'cash' as source, c.number, coalesce(nullif(p.company_name, ''), p.name) as party_name, c.category, c.method, c.notes, case when c.direction = 'incoming' then c.amount else 0 end as incoming, case when c.direction = 'outgoing' then c.amount else 0 end as outgoing");
         $staff = DB::table('staff_entries as s')
             ->join('staff_members as m', 'm.id', '=', 's.staff_member_id')
@@ -63,7 +64,13 @@ class CashBoxReviewController extends Controller
             ->whereDate('pe.occurred_on', '<=', $summary['to'])
             ->selectRaw("pe.id, date(pe.occurred_on) as movement_day, 'partner' as source, null as number, fp.name as party_name, case pe.kind when 'capital_deposit' then 'partner_capital_deposit' when 'capital_return' then 'partner_capital_return' when 'profit_payment' then 'partner_profit_payment' when 'draw_return' then 'partner_draw_return' else 'partner_draw' end as category, pe.method, pe.notes, ".PartnerCashEntries::incomingSql().' as incoming, '.PartnerCashEntries::outgoingSql().' as outgoing');
 
-        $statement = DB::query()->fromSub($movements->unionAll($staff)->unionAll($partners), 'movements')
+        $savings = SavingsCashEntries::query((int) $organization, $currency)
+            ->join('finance_savings_groups as sg', fn ($join) => $join->on('sg.id', '=', 'se.group_id')->on('sg.organization_id', '=', 'se.organization_id'))
+            ->whereDate('se.occurred_on', '>=', $start)
+            ->whereDate('se.occurred_on', '<=', $summary['to'])
+            ->selectRaw("se.id, date(se.occurred_on) as movement_day, 'savings' as source, null as number, sg.name as party_name, case se.kind when 'contribution' then 'savings_contribution' else 'savings_payout' end as category, se.method, se.notes, ".SavingsCashEntries::incomingSql().' as incoming, '.SavingsCashEntries::outgoingSql().' as outgoing');
+
+        $statement = DB::query()->fromSub($movements->unionAll($staff)->unionAll($partners)->unionAll($savings), 'movements')
             ->select('movements.*')
             ->selectRaw('round(? + sum(incoming - outgoing) over (order by movement_day, source, id rows unbounded preceding), 2) as running_balance', [$summary['opening'] + $summary['opening_in_period']]);
         $query = DB::query()->fromSub($statement, 'statement');

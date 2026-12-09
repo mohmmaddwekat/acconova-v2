@@ -29,7 +29,7 @@ export default function CashBox() {
     const d = report.data;
     const methodNames: Record<string, string> = {
         cash: text('نقداً', 'Cash'), bank_transfer: text('حوالة بنكية', 'Bank transfer'),
-        check: text('شيكات مصروفة', 'Cleared cheques'), card: text('بطاقة', 'Card'),
+        check: text('شيكات معتمدة (معلقة ومصروفة)', 'Posted cheques (pending and cleared)'), card: text('بطاقة', 'Card'),
         electronic_wallet: text('محفظة إلكترونية', 'Electronic wallet'), direct_debit: text('خصم مباشر', 'Direct debit'),
         other: text('أخرى', 'Other'), staff_unspecified: text('دفعات موظفين — طريقة غير محددة', 'Staff payments — method unspecified'),
     };
@@ -43,8 +43,8 @@ export default function CashBox() {
         [text('المدفوعات', 'Payments'), -d.outgoing],
         [text('صافي الحركة', 'Net movement'), d.net],
         [text('رصيد نهاية الفترة', 'Closing balance'), d.closing],
-        [text('شيكات واردة معلقة مسجلة حتى نهاية الفترة', 'Pending incoming cheques recorded through period end'), d.pending_in],
-        [text('شيكات صادرة معلقة مسجلة حتى نهاية الفترة', 'Pending outgoing cheques recorded through period end'), d.pending_out],
+        [text('شيكات واردة معلقة (مشمولة بالإجمالي)', 'Pending incoming cheques (included in total)'), d.pending_in],
+        [text('شيكات صادرة معلقة (مخصومة من الإجمالي)', 'Pending outgoing cheques (deducted from total)'), d.pending_out],
     ] as const : [];
     const exportCsv = () => {
         if (!d) return;
@@ -63,7 +63,7 @@ export default function CashBox() {
         <h2 className="mb-3 font-bold">{title}</h2>
         <div className="overflow-x-auto"><table className="w-full min-w-[360px] text-xs">
             <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]"><tr>{[text('البند', 'Item'), text('مقبوض', 'In'), text('مدفوع', 'Out'), text('الصافي', 'Net')].map(h => <th key={h} className="p-2 text-start">{h}</th>)}</tr></thead>
-            <tbody>{rows.map(r => <tr key={r.key} className="border-t border-[var(--ac-line)]"><td className="p-2">{dimension === 'category' && r.key.startsWith('savings_') ? <Link className="text-[var(--ac-accent)] underline" href="/app/finance/savings-groups">{label(r.key)}</Link> : <button type="button" className="text-[var(--ac-accent)] underline" onClick={() => setFilter({[dimension]: r.key})}>{label(r.key)}</button>}</td>{[r.incoming, r.outgoing, r.net].map((v, i) => <td key={i} dir="ltr" className="p-2 text-end tabular-nums"><button type="button" disabled={v === 0 || (dimension === 'category' && r.key.startsWith('savings_'))} className="underline decoration-dotted disabled:no-underline" onClick={() => setFilter({[dimension]: r.key, ...(i === 0 ? {side: 'incoming'} : i === 1 ? {side: 'outgoing'} : {})})}>{formatAmount(v)}</button></td>)}</tr>)}
+            <tbody>{rows.map(r => <tr key={r.key} className="border-t border-[var(--ac-line)]"><td className="p-2">{dimension === 'category' && r.key.startsWith('savings_') ? <Link className="text-[var(--ac-accent)] underline" href="/app/finance/savings-groups">{label(r.key)}</Link> : <button type="button" className="text-[var(--ac-accent)] underline" onClick={() => setFilter({[dimension]: r.key})}>{label(r.key)}</button>}</td>{[r.incoming, r.outgoing, r.net].map((v, i) => <td key={i} dir="ltr" className="p-2 text-end tabular-nums"><button type="button" disabled={v === 0} className="underline decoration-dotted disabled:no-underline" onClick={() => setFilter({[dimension]: r.key, ...(i === 0 ? {side: 'incoming'} : i === 1 ? {side: 'outgoing'} : {})})}>{formatAmount(v)}</button></td>)}</tr>)}
                 {!rows.length && <tr><td colSpan={4} className="p-4 text-center text-[var(--ac-text-muted)]">{text('لا توجد حركات', 'No movements')}</td></tr>}
             </tbody>
         </table></div>
@@ -72,7 +72,7 @@ export default function CashBox() {
         {d && <>
             {d.physical && <PhysicalCash key={d.from+'|'+d.to} data={d.physical} ar={ar} amount={amount} canManage={!!d.can_confirm_physical} from={d.from} to={d.to} today={d.as_of} onSaved={()=>setVersion(v=>v+1)}/>}
             <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5">
-                <p className="text-sm font-semibold text-[var(--ac-text)]">{text('صافي التسويات المسجلة (كل طرق الدفع المعتمدة) — ليس النقد الفعلي', 'Recorded settlement net (all settled methods) — not physical cash')}</p>
+                <p className="text-sm font-semibold text-[var(--ac-text)]">{text('الرصيد الإجمالي: المقبوضات ناقص المدفوعات المعتمدة', 'Total recorded receipts minus payments')}</p>
                 <p dir="ltr" className="mt-1 text-xs text-[var(--ac-text-muted)]">{d.from} — {d.to}</p>
                 <b dir="ltr" className="mt-2 block text-3xl tabular-nums text-[var(--ac-accent)]">{amount(d.net)}</b>
                 <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('المقبوضات ناقص المدفوعات خلال هذه الفترة؛ بدون ترحيل رصيد الأشهر السابقة. ليس الربح المحاسبي أو النقد الموجود فعلياً.', 'Receipts minus payments within these dates, without prior balances. Not accounting profit or physical cash on hand.')}</p>
@@ -97,7 +97,7 @@ export default function CashBox() {
             <section className="mt-3 grid grid-cols-2 gap-3">{summaries.slice(-2).map(([label, value]) => <div key={label} className="rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(value)}</b></div>)}</section>
             <section className="mt-4 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
                 <h2 className="font-bold">{text('فصل النقد عن الشيكات وطرق الدفع الأخرى','Separate cash from cheques and other methods')}</h2>
-                <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{text('الصادر من «أخرى» والشيكات المصروفة مخصوم أصلاً من إجمالي الصندوق؛ الشيكات المعلقة لا تدخل الإجمالي. الجدول التالي تفصيل للصافي وليس خصماً جديداً.','Outgoing Other and cleared cheques are already deducted from the cash-box total. Pending cheques are excluded. This is a breakdown, not a second deduction.')}</p>
+                <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{text('كل دفعة معتمدة تخصم من الرصيد الإجمالي، سواء نقداً أو شيكاً معلقاً أو مصروفاً أو «أخرى». الوارد يحتسب بنفس القاعدة. المرتجع والملغى مستبعدان. النقد الفعلي منفصل أعلى التقرير.','All posted payments reduce the total, including cash, pending or cleared cheques and Other. Receipts follow the same rule. Returned and cancelled cheques are excluded. Physical cash is separate.')}</p>
                 <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[360px] text-xs"><thead className="bg-[var(--ac-surface-soft)]"><tr>{[text('الطريقة','Method'),text('وارد','In'),text('صادر مخصوم','Out deducted'),text('الصافي','Net')].map(h=><th key={h} className="p-2 text-start">{h}</th>)}</tr></thead><tbody>{['cash','check','other','staff_unspecified'].map(key=>{const r=d.methods.find(m=>m.key===key);return <tr key={key} className="border-t border-[var(--ac-line)]"><td className="p-2">{method(key)}</td>{[r?.incoming??0,r?.outgoing??0,r?.net??0].map((v,i)=><td key={i} dir="ltr" className="p-2 text-end tabular-nums">{formatAmount(v)}</td>)}</tr>;})}</tbody></table></div>
                 <div className="mt-3 rounded-xl bg-[var(--ac-surface-soft)] p-3"><p className="text-xs font-semibold">{text('صافي السندات المسجلة نقداً قبل مراجعة التجيير','Cash-coded net before endorsement review')}</p><b dir="ltr" className="mt-1 block text-xl tabular-nums">{amount(d.methods.filter(r=>r.key==='cash'||r.key==='staff_unspecified').reduce((sum,r)=>sum+r.net,0))}</b><p className="mt-1 text-xs">{text('هذا الرقم قبل تصنيف الشيكات وتصحيح التجيير، وبافتراض أن دفعات الموظفين نقدية. اعتمد قسم النقد الفعلي أعلى التقرير للمراجعة.','Before cheque classification and endorsement corrections; assumes staff payments were cash. Use the physical cash section above for reconciliation.')}</p></div>
             </section>
@@ -124,7 +124,7 @@ export default function CashBox() {
                 <h2 className="font-bold text-[var(--ac-text)]">{text('ملاحظات للتأكد من الرصيد', 'How to verify the balance')}</h2>
                 <p>{d.opening_date ? text('تاريخ الرصيد التأسيسي للنقد والبنوك: ', 'Cash/bank initial balance date: ') + d.opening_date : text('لم يسجل رصيد تأسيسي؛ الحساب يفترض صفر قبل أول حركة. أدخل الرصيد الفعلي إن كان موجوداً.', 'No initial balance is registered; zero is assumed before the first movement. Enter the actual balance if applicable.')}</p>
                 {d.opening_date && d.from < d.opening_date && <p>{text('الفترة تبدأ قبل الرصيد التأسيسي؛ الحركات السابقة له غير محتسبة.', 'The period begins before the initial balance; earlier movements are not included.')}</p>}
-                <p>{text('الحركات الملغاة والمصححة القديمة والشيكات غير المصروفة مستبعدة. حالة الشيك الحالية تطبق على تاريخ تسجيله؛ الرصيد التاريخي تقديري لعدم توفر تاريخ صرف مستقل هنا.', 'Voided or superseded movements and uncleared cheques are excluded. Current cheque status is applied to its recorded date; historical balances are estimates without a separate clearing date here.')}</p>
+                <p>{text('الحركات الملغاة والمصححة القديمة والشيكات المرتجعة أو الملغاة مستبعدة. الشيكات المعلقة والمصروفة تدخل التسويات من تاريخ تسجيلها؛ لا تعتبر نقداً فعلياً دون تحقق.', 'Voided or superseded movements and returned or cancelled cheques are excluded. Pending and cleared cheques enter recorded settlements on their movement date, not physical cash without confirmation.')}</p>
                 <p>{text('دفعات وسلف الموظفين تخصم من سجلات الموظفين؛ لا تسجل نفس الدفعة كمصروف نقدي مرة ثانية. طريقة دفع الموظف غير محددة، لذلك لا يمكن استنتاج النقد الفعلي وحده من هذا الإجمالي.', 'Staff payments and advances are deducted from staff records; do not record the same payment again as a cash expense. Staff payment method is unspecified, so physical cash alone cannot be inferred from this total.')}</p>
                 <Link href="/app/reports/balance-sheet" className="font-semibold text-[var(--ac-accent)]">{text('مراجعة الأرصدة الافتتاحية والميزانية', 'Review opening balances and balance sheet')}</Link>
             </section>

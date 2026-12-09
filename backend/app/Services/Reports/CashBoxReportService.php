@@ -30,9 +30,8 @@ class CashBoxReportService
             ->when($openingDate, fn ($q) => $q->whereDate('movement_date', '>=', $openingDate))
             ->whereDate('movement_date', '<=', $end);
 
-        // Unsettled cheques are instruments, not money in the cash box.
-        $settled = (clone $movements)->where(fn ($q) => $q->where('method', '!=', 'check')
-            ->orWhere(fn ($check) => $check->where('method', 'check')->where('check_status', 'cleared')));
+        // Recorded settlements include pending instruments symmetrically, not just cleared cheques.
+        $settled = RecordedSettlementScope::apply(clone $movements);
         $before = (float) (clone $settled)->whereDate('movement_date', '<', $start)
             ->selectRaw("coalesce(sum(case when direction = 'incoming' then amount else -amount end), 0) as net")->value('net');
 
@@ -120,7 +119,7 @@ class CashBoxReportService
         }
 
         // Current cheque status is available, but no historical clearing-date ledger is assumed.
-        $pending = (clone $movements)->where('method', 'check')->where('check_status', 'pending')
+        $pending = (clone $movements)->where('method', 'check')->where(fn ($q) => $q->where('check_status', 'pending')->orWhereNull('check_status'))
             ->selectRaw('direction, sum(amount) as amount')->groupBy('direction')->pluck('amount', 'direction');
 
         $startBalance = $before - $staffBefore + $partnerBefore + $savingsBefore + ($openingDate && $openingDate < $start ? $openingAmount : 0);

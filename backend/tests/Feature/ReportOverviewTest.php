@@ -175,7 +175,7 @@ class ReportOverviewTest extends TestCase
         $this->assertCount(0, $this->getJson('/api/reports/aging?side=supplier')->assertOk()->json('data.rows'));
     }
 
-    public function test_cash_box_distinguishes_opening_movements_and_uncleared_cheques(): void
+    public function test_cash_box_includes_pending_cheques_in_recorded_settlements_not_physical_cash(): void
     {
         $organization = $this->signIn();
         $from = now()->subDays(10)->toDateString();
@@ -212,19 +212,20 @@ class ReportOverviewTest extends TestCase
 
         $data = $this->getJson('/api/reports/cash-box?from='.$from.'&to='.$to)->assertOk()->json('data');
         $this->assertEquals(1000, $data['opening']);
-        $this->assertEquals(600, $data['incoming']);
+        $this->assertEquals(1300, $data['incoming']);
         $this->assertEquals(300, $data['outgoing']);
-        $this->assertEquals(1300, $data['closing']);
-        $this->assertEquals(1300, $data['today']);
+        $this->assertEquals(2000, $data['closing']);
+        $this->assertEquals(2000, $data['today']);
+        $this->assertEquals(400, $data['physical']['net_if_staff_cash']);
         $this->assertEquals(700, $data['pending_in']);
         $this->assertEquals(100, $data['staff_paid']);
 
         $review = $this->getJson('/api/reports/cash-box/review?from='.$from.'&to='.$to)
-            ->assertOk()->assertJsonPath('data.statement.total', 4)->json('data');
-        $this->assertEquals(1300, $review['statement']['data'][3]['running_balance']);
+            ->assertOk()->assertJsonPath('data.statement.total', 5)->json('data');
+        $this->assertEquals(2000, $review['statement']['data'][4]['running_balance']);
         $filtered = $this->getJson('/api/reports/cash-box/review?from='.$from.'&to='.$to.'&method=staff_unspecified')
             ->assertOk()->assertJsonPath('data.statement.total', 1)->json('data');
-        $this->assertEquals(1300, $filtered['statement']['data'][0]['running_balance']);
+        $this->assertEquals(2000, $filtered['statement']['data'][0]['running_balance']);
     }
 
     public function test_cash_box_recalculates_selected_period_and_keeps_today_separate(): void
@@ -521,7 +522,7 @@ class ReportOverviewTest extends TestCase
         $make('CHEQUE-UNLINKED', 'incoming', 100, 'cleared', '789');
 
         $audit = $this->getJson('/api/reports/cash-box/audit?from='.$date.'&to='.$date)->assertOk()->json('data');
-        $this->assertEquals(600, $audit['net']);
+        $this->assertEquals(100, $audit['net']);
         $this->assertEquals(500, $audit['cheques']['positive']);
         $this->assertEquals(1, $audit['cheques']['pair_count']);
         $this->assertSame('linked', $audit['cheques']['pairs'][0]['match']);
@@ -541,7 +542,7 @@ class ReportOverviewTest extends TestCase
         }
 
         $audit = $this->getJson('/api/reports/cash-box/audit?from='.$date.'&to='.$date)->assertOk()->json('data');
-        $this->assertEquals(780, $audit['net']);
+        $this->assertEquals(280, $audit['net']);
         $this->assertEquals(300, $audit['cheques']['other']['incoming']);
         $this->assertEquals(120, $audit['cheques']['other']['outgoing']);
         $this->assertEquals(180, $audit['cheques']['other']['net']);
@@ -584,6 +585,16 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(10000, $physical['incoming']);
         $this->assertEquals(1000, $physical['outgoing']);
         $this->assertEquals(9000, $physical['net']);
+        $summary = $this->getJson($path)->assertOk()->json('data');
+        $this->assertEquals(10000, $summary['incoming']);
+        $this->assertEquals(10000, $summary['outgoing']);
+        $this->assertEquals(0, $summary['net']);
+        $audit = $this->getJson('/api/reports/cash-box/audit?from='.$date.'&to='.$date)->assertOk()->json('data');
+        $this->assertEquals(0, $audit['net']);
+        $this->assertEquals(0, $audit['monthly_difference']);
+        $review = $this->getJson('/api/reports/cash-box/review?from='.$date.'&to='.$date)->assertOk()->json('data.statement');
+        $this->assertEquals(5, $review['total']);
+        $this->assertEquals(0, $review['data'][4]['running_balance']);
 
         $receipt = $make('LEGACY-RECEIPT', 'incoming', 'other', 700);
         $payment = $make('LEGACY-PAYMENT', 'outgoing', 'cash', 700);
@@ -620,6 +631,9 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(-10000, $audit['net']);
         $this->assertEquals(0, $audit['monthly_difference']);
         $this->assertEquals(10000, $audit['months'][0]['savings_out']);
+        $review = $this->getJson('/api/reports/cash-box/review'.$query)->assertOk()->json('data.statement');
+        $this->assertEquals(2, $review['total']);
+        $this->assertEquals(-10000, $review['data'][1]['running_balance']);
         $groupData = $this->getJson('/api/finance/savings-groups')->assertOk()->json('data.groups.0');
         $this->assertEquals(10000, $groupData['paid']);
         $this->assertEquals(20000, $groupData['remaining']);

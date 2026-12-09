@@ -31,8 +31,7 @@ class CashBoxAuditService
             ->whereDate('movement_date', '>=', $start)
             ->whereDate('movement_date', '<=', $end);
         $posted = (clone $cash)->where('status', 'posted');
-        $settled = (clone $posted)->where(fn ($q) => $q->where('method', '!=', 'check')
-            ->orWhere(fn ($check) => $check->where('method', 'check')->where('check_status', 'cleared')));
+        $settled = RecordedSettlementScope::apply(clone $posted);
         $staff = DB::table('staff_entries as s')
             ->join('staff_members as m', 'm.id', '=', 's.staff_member_id')
             ->where('s.organization_id', $organization)
@@ -122,7 +121,7 @@ class CashBoxAuditService
 
             return [
                 'date' => $group->day,
-                'party' => $party->company_name ?: ($party->name ?? '#'.$group->party_id),
+                'party' => ($party->company_name ?? null) ?: ($party->name ?? '#'.$group->party_id),
                 'direction' => $group->direction,
                 'category' => $group->category,
                 'method' => $group->method,
