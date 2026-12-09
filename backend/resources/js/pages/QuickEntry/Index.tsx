@@ -1,3 +1,4 @@
+import { QuickFinancialEntry } from './QuickFinancialEntry';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { PettyItemPicker, itemKey, type PettyItem } from '@/components/data/PettyItemPicker';
 import { Select } from '@/components/ui/Select';
@@ -2850,6 +2851,8 @@ export default function QuickEntry() {
                         <Save size={16} />{saving ? text('جارٍ الحفظ…', 'Saving…') : text(`حفظ الجاهز (${readyCount})`, `Save ready (${readyCount})`)}
                     </button>
                 </header>
+
+                {lookups && <QuickFinancialEntry ar={ar} today={today} lookups={lookups} onSaved={() => {loadLookups(); loadProgress();}} />}
 
                 {restored > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-sky-500/25 bg-sky-500/10 p-3 text-sm text-[var(--ac-text)]">
