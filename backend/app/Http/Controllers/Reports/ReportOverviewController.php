@@ -96,13 +96,32 @@ class ReportOverviewController extends Controller
         abort_if($to->gt($today), 422, 'The cash report cannot include future dates.');
 
         $data = $cash->forRange($from, $to);
+        $physical = app(\App\Services\Reports\PhysicalCashService::class)->forRange((int) app(TenantContext::class)->id(), $data['currency'], $data['from'], $data['to'], $data['opening_date'], $data['methods']);
 
         return response()->json(['data' => [
+            'physical' => $physical,
+            'can_confirm_physical' => FinanceAuthorization::allows($request->user(), 'finance.cash.correct'),
             ...$data,
             'electricity' => app(ElectricityExpenseReportService::class)->forRange($from, $to, $data['opening_date']),
             'today' => $cash->forRange($today, $today)['closing'],
             'as_of' => $today->toDateString(),
         ]]);
+    }
+
+    public function confirmPhysicalCash(Request $request, int $movement): JsonResponse
+    {
+        $this->authorizeReports($request);
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.correct');
+        $data = $request->validate([
+            'destination' => ['required', 'in:cash,noncash,unclassified'],
+            'settled_on' => ['required_unless:destination,unclassified','nullable','date_format:Y-m-d','before_or_equal:today'],
+            'notes' => ['nullable','string','max:1000'],
+            'confirmed' => ['required','accepted'],
+        ]);
+        $tenant = app(TenantContext::class);
+        $currency = strtoupper((string) ($tenant->organization()->preferences['currency'] ?? 'ILS'));
+        app(\App\Services\Reports\PhysicalCashService::class)->confirm((int) $tenant->id(), $currency, $movement, $data, (int) $request->user()->id);
+        return response()->json(['data' => ['saved' => true]]);
     }
 
     public function cashBoxAudit(Request $request, CashBoxAuditService $audit): JsonResponse

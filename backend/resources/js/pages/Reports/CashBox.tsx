@@ -1,3 +1,4 @@
+import { PhysicalCash, type PhysicalCashData } from '@/pages/Reports/PhysicalCash';
 import { CashBoxAudit } from '@/pages/Reports/CashBoxAudit';
 import { ElectricityExpenses, type ElectricityData } from '@/pages/Reports/ElectricityExpenses';
 import { useLocale } from '@/lib/i18n';
@@ -11,6 +12,7 @@ import { CashBoxReview } from '@/pages/Reports/CashBoxReview';
 
 type Row = { key: string; incoming: number; outgoing: number; net: number };
 type CashBox = {
+    physical?: PhysicalCashData; can_confirm_physical?: boolean;
     electricity?: ElectricityData;
     from: string; to: string; currency: string; as_of: string; today: number;
     opening_date: string | null; opening_in_period: number; opening: number;
@@ -50,6 +52,7 @@ export default function CashBox() {
             [text('من', 'From'), d.from, text('إلى', 'To'), d.to, d.currency],
             [text('الرصيد المسجل اليوم', 'Recorded balance today'), d.today, d.as_of],
             ...summaries.map(([label, value]) => [label, value]),
+            ...(d.physical ? [[text('صافي النقد المؤكد دون الموظفين','Confirmed cash net excluding staff'),d.physical.net],[text('صافي النقد إذا كانت دفعات الموظفين نقدية','Cash net if staff payments are cash'),d.physical.net_if_staff_cash]] : []),
             [text('التصنيف', 'Category'), text('المقبوض', 'In'), text('المدفوع', 'Out'), text('الصافي', 'Net')],
             ...d.categories.map(r => [category(r.key), r.incoming, r.outgoing, r.net]),
             [text('الطريقة', 'Method'), text('المقبوض', 'In'), text('المدفوع', 'Out'), text('الصافي', 'Net')],
@@ -67,8 +70,9 @@ export default function CashBox() {
     </section>;
     return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم قبضت ودفعت خلال الفترة؟ وما الرصيد المتراكم حسب الحركات المسجلة؟', 'How much came in and went out during the period, and what is the recorded cumulative balance?')} period={report.period} range={report.range} maxDate={periodRange('this_month').to} onChange={(period, range) => { setFilter({}); report.change(period, range); }} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
         {d && <>
+            {d.physical && <PhysicalCash key={d.from+'|'+d.to} data={d.physical} ar={ar} amount={amount} canManage={!!d.can_confirm_physical} from={d.from} to={d.to} today={d.as_of} onSaved={()=>setVersion(v=>v+1)}/>}
             <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5">
-                <p className="text-sm font-semibold text-[var(--ac-text)]">{text('صافي المقبوضات والمدفوعات خلال الفترة المختارة فقط', 'Net receipts and payments in the selected period only')}</p>
+                <p className="text-sm font-semibold text-[var(--ac-text)]">{text('صافي التسويات المسجلة (كل طرق الدفع المعتمدة) — ليس النقد الفعلي', 'Recorded settlement net (all settled methods) — not physical cash')}</p>
                 <p dir="ltr" className="mt-1 text-xs text-[var(--ac-text-muted)]">{d.from} — {d.to}</p>
                 <b dir="ltr" className="mt-2 block text-3xl tabular-nums text-[var(--ac-accent)]">{amount(d.net)}</b>
                 <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('المقبوضات ناقص المدفوعات خلال هذه الفترة؛ بدون ترحيل رصيد الأشهر السابقة. ليس الربح المحاسبي أو النقد الموجود فعلياً.', 'Receipts minus payments within these dates, without prior balances. Not accounting profit or physical cash on hand.')}</p>

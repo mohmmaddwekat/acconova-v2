@@ -547,6 +547,17 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(180, $audit['cheques']['other']['net']);
         $this->assertEquals(2, $audit['cheques']['other']['count']);
         $this->assertDatabaseCount('cash_movements', 7);
+        $physical = $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)->assertOk()->json('data.physical');
+        $this->assertEquals(0, $physical['net']);
+        $this->assertEquals(500, $physical['endorsed_in']);
+        $this->assertEquals(500, $physical['endorsed_out']);
+        $this->postJson('/api/reports/cash-box/physical/'.$receipt, ['destination'=>'cash','settled_on'=>$date,'confirmed'=>true])->assertUnprocessable();
+        $unlinked = DB::table('cash_movements')->where('number','CHEQUE-UNLINKED')->value('id');
+        $this->postJson('/api/reports/cash-box/physical/'.$unlinked, ['destination'=>'cash','settled_on'=>$date,'confirmed'=>true])->assertOk();
+        $this->assertEquals(100, $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)->assertOk()->json('data.physical.net'));
+        $this->postJson('/api/reports/cash-box/physical/'.$unlinked, ['destination'=>'noncash','settled_on'=>$date,'confirmed'=>true])->assertOk();
+        $this->assertEquals(0, $this->getJson('/api/reports/cash-box?from='.$date.'&to='.$date)->assertOk()->json('data.physical.net'));
+        $this->assertDatabaseCount('cash_movements', 7);
     }
 
     public function test_savings_group_actual_contributions_and_payouts_affect_cash_not_profit(): void
