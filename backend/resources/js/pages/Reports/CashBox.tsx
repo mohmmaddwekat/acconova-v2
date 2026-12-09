@@ -1,3 +1,4 @@
+import { CashBoxAudit } from '@/pages/Reports/CashBoxAudit';
 import { ElectricityExpenses, type ElectricityData } from '@/pages/Reports/ElectricityExpenses';
 import { useLocale } from '@/lib/i18n';
 import { cashCategoryLabel, downloadCsv } from '@/pages/Finance/shared';
@@ -90,6 +91,7 @@ export default function CashBox() {
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-3"><span className="text-xs text-[var(--ac-text-muted)]">{text('الرصيد التراكمي المسجل اليوم (لا يتغير بتغيير الفترة)', 'Recorded cumulative balance today (independent of selected period)')} · {d.as_of}</span><b dir="ltr" className="tabular-nums">{amount(d.today)}</b></div>
             </section>
             <section className="mt-3 grid grid-cols-2 gap-3">{summaries.slice(-2).map(([label, value]) => <div key={label} className="rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(value)}</b></div>)}</section>
+            <CashBoxAudit ar={ar} from={d.from} to={d.to} version={version} />
             <div className="mt-4 grid gap-4 xl:grid-cols-2">{table(text('تفصيل المقبوضات والمدفوعات حسب التصنيف', 'Receipts and payments by category'), d.categories, category, 'category')}{table(text('الحركة حسب طريقة الدفع', 'Movement by payment method'), d.methods, method, 'method')}</div>
             <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">{text('حركات الشركاء ورأس المال', 'Partner and capital movements')}</h2><Link className="text-sm font-semibold text-[var(--ac-accent)]" href="/app/finance/partners">{text('إدارة الشركاء والأرباح', 'Manage partners & profits')}</Link></div>
@@ -100,7 +102,9 @@ export default function CashBox() {
                 </div>
             </section>
             {d.electricity && <ElectricityExpenses data={d.electricity} ar={ar} />}
+            <div id="cash-box-review">
             <CashBoxReview ar={ar} from={d.from} to={d.to} currency={d.currency} today={d.today} filter={filter} onClearFilter={() => setFilter({})} onConverted={() => setVersion(v => v + 1)} />
+            </div>
             <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-xs leading-6 text-[var(--ac-text-muted)]">
                 <h2 className="font-bold text-[var(--ac-text)]">{text('ملاحظات للتأكد من الرصيد', 'How to verify the balance')}</h2>
                 <p>{d.opening_date ? text('تاريخ الرصيد التأسيسي للنقد والبنوك: ', 'Cash/bank initial balance date: ') + d.opening_date : text('لم يسجل رصيد تأسيسي؛ الحساب يفترض صفر قبل أول حركة. أدخل الرصيد الفعلي إن كان موجوداً.', 'No initial balance is registered; zero is assumed before the first movement. Enter the actual balance if applicable.')}</p>

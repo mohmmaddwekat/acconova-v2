@@ -466,6 +466,39 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseCount('cash_movements', 9);
     }
 
+    public function test_cash_audit_reconciles_months_and_flags_candidates_without_mutating_records(): void
+    {
+        $organization = $this->signIn();
+        $party = DB::table('parties')->insertGetId([
+            'organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Audit customer', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $rows = [
+            ['2026-01-10', 'incoming', 'customer_receipt', 100, 'posted'],
+            ['2026-01-10', 'incoming', 'customer_receipt', 100, 'posted'],
+            ['2026-02-10', 'outgoing', 'operating_expense', 250, 'posted'],
+            ['2026-02-10', 'outgoing', 'operating_expense', 60, 'draft'],
+        ];
+        foreach ($rows as $index => [$date, $direction, $category, $amount, $status]) {
+            DB::table('cash_movements')->insert([
+                'organization_id' => $organization->id, 'party_id' => $index < 2 ? $party : null,
+                'number' => 'AUDIT-'.$index, 'direction' => $direction, 'category' => $category, 'status' => $status,
+                'amount' => $amount, 'currency' => 'ILS', 'method' => 'cash', 'movement_date' => $date,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $audit = $this->getJson('/api/reports/cash-box/audit?from=2026-01-01&to=2026-02-28')->assertOk()->json('data');
+        $this->assertEquals(200, $audit['months'][0]['closing']);
+        $this->assertEquals(200, $audit['months'][1]['opening']);
+        $this->assertEquals(-50, $audit['closing']);
+        $this->assertEquals(0, $audit['monthly_difference']);
+        $this->assertSame('2026-02', $audit['first_negative_month']);
+        $this->assertEquals(1, $audit['duplicate_count']);
+        $this->assertEquals(2, $audit['duplicates'][0]['count']);
+        $this->assertEquals(60, $audit['drafts'][0]['amount']);
+        $this->assertDatabaseCount('cash_movements', 4);
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([
