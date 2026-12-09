@@ -13,13 +13,12 @@ const inputClass = 'min-w-0 rounded-lg border border-[var(--ac-line)] bg-[var(--
 const buttonClass = 'rounded-lg border border-[var(--ac-line)] px-3 py-2 text-sm font-semibold disabled:opacity-40';
 const panelClass = 'mt-4 min-w-0 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4';
 
-export function CashBoxReview({ ar, from, to, currency, today, onConverted, filter, onClearFilter }: {
-    ar: boolean; from: string; to: string; currency: string; today: number; onConverted: () => void;
+export function CashBoxReview({ ar, from, to, currency, mode, onConverted, filter, onClearFilter }: {
+    ar: boolean; from: string; to: string; currency: string; mode: 'adjustments' | 'statement'; onConverted: () => void;
     filter: { category?: string; method?: string; side?: string }; onClearFilter: () => void;
 }) {
     const t = (a: string, e: string) => ar ? a : e;
     const money = (v: number | string) => formatAmount(Number(v)) + ' ' + currency;
-    const [actual, setActual] = useState('');
     const [page, setPage] = useState(1);
     const [adjustmentPage, setAdjustmentPage] = useState(1);
     const [review, setReview] = useState<Review | null>(null);
@@ -34,12 +33,10 @@ export function CashBoxReview({ ar, from, to, currency, today, onConverted, filt
     const [bulkOpen, setBulkOpen] = useState(false);
     const [method, setMethod] = useState('cash');
     const [busy, setBusy] = useState(false);
-    const [show, setShow] = useState<'adjustments' | 'statement'>('adjustments');
-    const category = (key: string) => key === 'staff_disbursement' ? t('دفعات وسلف الموظفين', 'Staff payments and advances') : cashCategoryLabel(key, ar);
+    const category = (key: string) => key === 'savings_contribution' ? t('قسط جمعية','Savings contribution') : key === 'savings_payout' ? t('استلام جمعية','Savings payout') : key === 'staff_disbursement' ? t('دفعات وسلف الموظفين', 'Staff payments and advances') : cashCategoryLabel(key, ar);
     const methodLabel = (key: string) => (({cash: t('نقداً', 'Cash'), bank_transfer: t('حوالة بنكية', 'Bank transfer'), check: t('شيك معتمد', 'Posted cheque'), staff_unspecified: t('دفعة موظف غير محددة', 'Unspecified staff payment'), other: t('أخرى', 'Other')} as Record<string, string>)[key] ?? key);
     const filterKey = JSON.stringify(filter);
     useEffect(() => { setPage(1); setAdjustmentPage(1); setChecked([]); setBulkOpen(false); setSelected(null); }, [from, to, filterKey]);
-    useEffect(() => { if (filterKey !== '{}') setShow('statement'); }, [filterKey]);
     useEffect(() => {
         const controller = new AbortController();
         const params = new URLSearchParams({from, to, page: String(page), adjustment_page: String(adjustmentPage)});
@@ -99,21 +96,11 @@ export function CashBoxReview({ ar, from, to, currency, today, onConverted, filt
         <div className="flex gap-2"><button className={buttonClass} disabled={p.current_page <= 1 || loading} onClick={() => change(p.current_page - 1)}>{t('السابق', 'Previous')}</button><button className={buttonClass} disabled={p.current_page >= p.last_page || loading} onClick={() => change(p.current_page + 1)}>{t('التالي', 'Next')}</button></div>
     </div>;
     return <section className={panelClass}>
-        <h2 className="text-lg font-bold">{t('مراجعة ومطابقة الصندوق', 'Cash review and reconciliation')}</h2>
-        <p className="mt-1 text-sm text-[var(--ac-text-muted)]">{t('راجع سبب الفرق قبل اعتماد الرصيد. لا يتم تغيير أي رقم تلقائياً.', 'Review discrepancies before trusting the balance. No amounts are changed automatically.')}</p>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-            <div className="rounded-xl border border-[var(--ac-line)] p-3"><p className="text-xs">{t('السيولة المسجلة اليوم (كل الطرق)', 'Recorded liquidity today (all methods)')}</p><b dir="ltr" className="mt-1 block text-lg">{money(today)}</b></div>
-            <label className="rounded-xl border border-[var(--ac-line)] p-3 text-xs">{t('السيولة الفعلية اليوم (النقد والبنوك معاً)', 'Actual total liquidity today (cash and banks combined)')}<input className={inputClass + ' mt-2 w-full'} type="number" min="0" step="0.01" value={actual} onChange={e => setActual(e.target.value)} placeholder="0.00" /></label>
-            <div className="rounded-xl border border-[var(--ac-line)] p-3"><p className="text-xs">{t('فرق غير مطابق', 'Unreconciled difference')}</p><b dir="ltr" className="mt-1 block text-lg">{actual.trim() !== '' && Number.isFinite(Number(actual)) && Number(actual) >= 0 ? money(today - Number(actual)) : '—'}</b></div>
-        </div>
-        <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('المقارنة مؤقتة ولا تنشئ قيداً؛ الرصيد الإجمالي يشمل الشيكات المعلقة وأخرى؛ للمقارنة بالنقد الفعلي استخدم قسم النقد الفعلي أعلى التقرير.', 'This comparison is temporary and creates no accounting entry; the recorded total includes pending cheques and Other; use the physical cash section above for cash reconciliation.')}</p>
-        <div className="mt-4 flex flex-wrap gap-2 print:hidden">
-            <button className={buttonClass + (show === 'adjustments' ? ' text-[var(--ac-accent)]' : '')} onClick={() => setShow('adjustments')}>{t('قيود الفروقات', 'Difference entries')}</button>
-            <button className={buttonClass + (show === 'statement' ? ' text-[var(--ac-accent)]' : '')} onClick={() => setShow('statement')}>{t('كشف حركة الصندوق', 'Cash statement')}</button>
-        </div>
+        <h2 className="text-lg font-bold">{mode==='statement'?t('كشف حركة الصندوق','Cash statement'):t('مراجعة قيود الفروقات','Review differences')}</h2>
+        <p className="mt-1 text-sm text-[var(--ac-text-muted)]">{mode==='statement'?t('جميع الحركات المعتمدة للفترة المحددة.','All posted movements for the selected period.'):t('حوّل الدفعات الفعلية غير المسجلة فقط، بعد التحقق من السند.','Convert only verified payments not already recorded.')}</p>
         {loading && <p className="mt-3 text-sm">{t('جارٍ تحميل السجلات...', 'Loading records...')}</p>}
         {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
-        {!loading && !error && review && (show === 'adjustments' ? <>
+        {!loading && !error && review && (mode === 'adjustments' ? <>
             <div className="mt-3 grid gap-2 sm:grid-cols-2"><div className="rounded-xl border border-[var(--ac-line)] p-3"><p className="text-xs">{t('قيود قد تكون دفعات لموردين', 'Possible supplier payments')}</p><b dir="ltr">{money(review.possible_outgoing)}</b></div><div className="rounded-xl border border-[var(--ac-line)] p-3"><p className="text-xs">{t('قيود قد تكون قبوضات عملاء', 'Possible customer receipts')}</p><b dir="ltr">{money(review.possible_incoming)}</b></div></div>
             <p className="my-3 text-xs text-[var(--ac-text-muted)]">{t('هذه احتمالات وليست دفعات مؤكدة. حوّل فقط ما دفعته أو قبضته بالفعل. المقاصات والخصومات المرتبطة بالفواتير لا تُحوّل هنا.', 'These are candidates, not confirmed payments. Convert only actual payments or receipts. Offsets and invoice-linked discounts cannot be converted here.')}</p>
             <div className="mb-3 rounded-xl border border-[var(--ac-line)] p-3 print:hidden">

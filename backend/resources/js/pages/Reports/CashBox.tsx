@@ -8,6 +8,7 @@ import { ReportShell } from '@/pages/Reports/ReportShell';
 import { useReport } from '@/pages/Reports/useReport';
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
+import { ArrowDownLeft, ArrowUpRight, Banknote, ClipboardCheck, FileText, LayoutDashboard, List, Scale, Wallet } from 'lucide-react';
 import { CashBoxReview } from '@/pages/Reports/CashBoxReview';
 
 type Row = { key: string; incoming: number; outgoing: number; net: number };
@@ -20,13 +21,27 @@ type CashBox = {
     staff_paid: number; pending_in: number; pending_out: number; categories: Row[]; methods: Row[];
 };
 
+type CashTab = 'overview' | 'statement' | 'physical' | 'adjustments' | 'audit';
+
+const tabs: CashTab[] = ['overview', 'statement', 'physical', 'adjustments', 'audit'];
+const panel = 'min-w-0 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 sm:p-5';
+const signColor = (value: number) => value < 0 ? 'text-red-600 dark:text-red-400' : value > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-[var(--ac-text)]';
+
 export default function CashBox() {
     const ar = useLocale() === 'ar';
     const text = (a: string, e: string) => ar ? a : e;
     const [version, setVersion] = useState(0);
+    const [tab, setTab] = useState<CashTab>(() => {
+        if (typeof window === 'undefined') return 'overview';
+        const requested = new URLSearchParams(window.location.search).get('tab');
+        return tabs.includes(requested as CashTab) ? requested as CashTab : 'overview';
+    });
     const [filter, setFilter] = useState<{ category?: string; method?: string; side?: string }>({});
     const report = useReport<CashBox>('/api/reports/cash-box?refresh=' + version, text('تعذر تحميل صندوق النقدية. اختر فترة صحيحة حتى اليوم وتحقق من صلاحية النقد.', 'Could not load cash box. Choose dates through today and verify cash permission.'), 'this_month');
     const d = report.data;
+    const [breakdown, setBreakdown] = useState<'category' | 'method'>('category');
+    const showStatement = (next: {category?: string; method?: string; side?: string} = {}) => { setFilter(next); setTab('statement'); };
+    const chooseTab = (next: CashTab) => { setFilter({}); setTab(next); };
     const methodNames: Record<string, string> = {
         cash: text('نقداً', 'Cash'), bank_transfer: text('حوالة بنكية', 'Bank transfer'),
         check: text('شيكات معتمدة (معلقة ومصروفة)', 'Posted cheques (pending and cleared)'), card: text('بطاقة', 'Card'),
@@ -59,75 +74,90 @@ export default function CashBox() {
             ...d.methods.map(r => [method(r.key), r.incoming, r.outgoing, r.net]),
         ]);
     };
-    const table = (title: string, rows: Row[], label: (key: string) => string, dimension: 'category' | 'method') => <section className="min-w-0 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
-        <h2 className="mb-3 font-bold">{title}</h2>
-        <div className="overflow-x-auto"><table className="w-full min-w-[360px] text-xs">
-            <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]"><tr>{[text('البند', 'Item'), text('مقبوض', 'In'), text('مدفوع', 'Out'), text('الصافي', 'Net')].map(h => <th key={h} className="p-2 text-start">{h}</th>)}</tr></thead>
-            <tbody>{rows.map(r => <tr key={r.key} className="border-t border-[var(--ac-line)]"><td className="p-2">{dimension === 'category' && r.key.startsWith('savings_') ? <Link className="text-[var(--ac-accent)] underline" href="/app/finance/savings-groups">{label(r.key)}</Link> : <button type="button" className="text-[var(--ac-accent)] underline" onClick={() => setFilter({[dimension]: r.key})}>{label(r.key)}</button>}</td>{[r.incoming, r.outgoing, r.net].map((v, i) => <td key={i} dir="ltr" className="p-2 text-end tabular-nums"><button type="button" disabled={v === 0} className="underline decoration-dotted disabled:no-underline" onClick={() => setFilter({[dimension]: r.key, ...(i === 0 ? {side: 'incoming'} : i === 1 ? {side: 'outgoing'} : {})})}>{formatAmount(v)}</button></td>)}</tr>)}
-                {!rows.length && <tr><td colSpan={4} className="p-4 text-center text-[var(--ac-text-muted)]">{text('لا توجد حركات', 'No movements')}</td></tr>}
-            </tbody>
-        </table></div>
-    </section>;
-    return <ReportShell ar={ar} title={text('صندوق النقدية', 'Cash box')} question={text('كم قبضت ودفعت خلال الفترة؟ وما الرصيد المتراكم حسب الحركات المسجلة؟', 'How much came in and went out during the period, and what is the recorded cumulative balance?')} period={report.period} range={report.range} maxDate={periodRange('this_month').to} onChange={(period, range) => { setFilter({}); report.change(period, range); }} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
+    const navigation = [
+        { key: 'overview', label: text('نظرة عامة', 'Overview'), icon: LayoutDashboard },
+        { key: 'statement', label: text('كشف الحركات', 'Statement'), icon: List },
+        { key: 'physical', label: text('النقد والشيكات', 'Cash & cheques'), icon: Banknote },
+        { key: 'adjustments', label: text('قيود الفروقات', 'Adjustments'), icon: Scale },
+        { key: 'audit', label: text('التدقيق', 'Audit'), icon: ClipboardCheck },
+    ] as const;
+    const table = (rows: Row[], label: (key: string) => string, dimension: 'category' | 'method') => <div className="overflow-x-auto">
+        <table className="w-full min-w-[400px] text-xs sm:text-sm">
+            <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]"><tr>{[text('البند', 'Item'), text('مقبوض', 'In'), text('مدفوع', 'Out'), text('الصافي', 'Net')].map((h,i) => <th key={h} className={'px-3 py-3 font-medium ' + (i ? 'text-end' : 'text-start')}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map(r => <tr key={r.key} className="border-t border-[var(--ac-line)] hover:bg-[var(--ac-surface-soft)]">
+                <td className="px-3 py-3"><button type="button" className="text-start font-medium text-[var(--ac-accent)]" onClick={() => showStatement({[dimension]:r.key})}>{label(r.key)}</button></td>
+                {[r.incoming,r.outgoing,r.net].map((v,i)=><td key={i} dir="ltr" className={'whitespace-nowrap px-3 py-3 text-end tabular-nums '+(i===2?signColor(v):'')}><button type="button" disabled={v===0} className="hover:underline disabled:no-underline" onClick={()=>showStatement({[dimension]:r.key,...(i===0?{side:'incoming'}:i===1?{side:'outgoing'}:{})})}>{formatAmount(v)}</button></td>)}
+            </tr>)}
+            {!rows.length && <tr><td colSpan={4} className="p-6 text-center text-[var(--ac-text-muted)]">{text('لا توجد حركات', 'No movements')}</td></tr>}</tbody>
+            {d && <tfoot className="border-t border-[var(--ac-line)] bg-[var(--ac-surface-soft)] font-semibold"><tr><td className="px-3 py-3">{text('الإجمالي','Total')}</td>{[d.incoming,d.outgoing,d.net].map((v,i)=><td key={i} dir="ltr" className="whitespace-nowrap px-3 py-3 text-end tabular-nums">{formatAmount(v)}</td>)}</tr></tfoot>}
+        </table>
+    </div>;
+    return <ReportShell ar={ar} title={text('صندوق النقدية','Cash box')} question={text('تابع المقبوضات والمدفوعات، ورصيد النقد، وراجع الحركات في مكان واحد.','Track receipts, payments and cash, and review movements in one place.')} period={report.period} range={report.range} maxDate={periodRange('this_month').to} onChange={(period, range) => {setFilter({}); report.change(period,range);}} onExport={exportCsv} exportDisabled={!d} loading={report.loading} error={report.error} hasData={!!d}>
         {d && <>
-            {d.physical && <PhysicalCash key={d.from+'|'+d.to} data={d.physical} ar={ar} amount={amount} canManage={!!d.can_confirm_physical} from={d.from} to={d.to} today={d.as_of} onSaved={()=>setVersion(v=>v+1)}/>}
-            <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5">
-                <p className="text-sm font-semibold text-[var(--ac-text)]">{text('الرصيد الإجمالي: المقبوضات ناقص المدفوعات المعتمدة', 'Total recorded receipts minus payments')}</p>
-                <p dir="ltr" className="mt-1 text-xs text-[var(--ac-text-muted)]">{d.from} — {d.to}</p>
-                <b dir="ltr" className="mt-2 block text-3xl tabular-nums text-[var(--ac-accent)]">{amount(d.net)}</b>
-                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('المقبوضات ناقص المدفوعات خلال هذه الفترة؛ بدون ترحيل رصيد الأشهر السابقة. ليس الربح المحاسبي أو النقد الموجود فعلياً.', 'Receipts minus payments within these dates, without prior balances. Not accounting profit or physical cash on hand.')}</p>
-                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--ac-line)] pt-3">
-                    <div><p className="text-xs text-[var(--ac-text-muted)]">{text('إجمالي المقبوضات خلال الفترة', 'Receipts in period')}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(d.incoming)}</b></div>
-                    <div><p className="text-xs text-[var(--ac-text-muted)]">{text('إجمالي المدفوعات خلال الفترة', 'Payments in period')}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(d.outgoing)}</b></div>
-                </div>
-            </section>
-            <section className="mt-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
-                <h2 className="font-bold">{text('الرصيد التراكمي للتسويات — ليس رصيد النقد', 'Cumulative settlement balance — not physical cash')}</h2>
-                <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <nav aria-label={text('أقسام صندوق النقدية','Cash box sections')} className="mt-5 flex flex-wrap gap-1 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-1.5 print:hidden">
+                {navigation.map(({key,label,icon:Icon})=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>chooseTab(key)} className={'inline-flex min-h-10 flex-1 basis-auto items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition sm:flex-none sm:text-sm '+(tab===key?'bg-[var(--ac-accent-solid)] text-white':'text-[var(--ac-text-muted)] hover:bg-[var(--ac-surface-soft)] hover:text-[var(--ac-text)]')}><Icon size={16} className="shrink-0"/>{label}</button>)}
+            </nav>
+
+            <div className={tab==='overview'?'mt-4 space-y-4':'hidden print:block print:space-y-4'}>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     {([
-                        [text('رصيد مرحّل من قبل الفترة', 'Balance brought forward'), d.opening],
-                        [text('رصيد تأسيسي داخل الفترة', 'Initial balance in period'), d.opening_in_period],
-                        [text('صافي حركة الفترة', 'Net movement in period'), d.net],
-                        [text('الرصيد المتراكم حتى نهاية الفترة', 'Cumulative balance at period end'), d.closing],
-                    ] as const).map(([label, value], index) => <div key={label} className="rounded-[12px] bg-[var(--ac-surface-soft)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className={'mt-1 block text-lg tabular-nums' + (index === 3 ? ' text-[var(--ac-accent)]' : '')}>{amount(value)}</b></div>)}
+                        {label:text('مقبوضات الفترة','Period receipts'),value:d.incoming,Icon:ArrowDownLeft,kind:'in',hint:text('جميع طرق الدفع المعتمدة','All posted methods')},
+                        {label:text('مدفوعات الفترة','Period payments'),value:d.outgoing,Icon:ArrowUpRight,kind:'out',hint:text('تشمل الموظفين والشركاء والجمعيات','Includes staff, partners and savings')},
+                        {label:text('صافي حركة الفترة','Period net'),value:d.net,Icon:Wallet,kind:'net',hint:text('المقبوضات ناقص المدفوعات','Receipts less payments')},
+                        {label:text('صافي النقد المقدّر','Estimated cash net'),value:d.physical?.net_if_staff_cash,Icon:Banknote,kind:'cash',hint:text('بافتراض دفع الموظفين نقداً','Assuming staff paid in cash')},
+                    ]).map(({label,value,Icon,kind,hint})=><button type="button" key={kind} onClick={()=>kind==='cash'?chooseTab('physical'):showStatement(kind==='in'?{side:'incoming'}:kind==='out'?{side:'outgoing'}:{})} disabled={value===undefined} className={panel+' text-start transition hover:border-[var(--ac-accent)] disabled:opacity-60'}>
+                        <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-[var(--ac-text-muted)]">{label}</span><span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ac-accent-soft)] text-[var(--ac-accent-strong)]"><Icon size={18}/></span></div>
+                        <b dir="ltr" className={'mt-3 block text-xl font-bold tabular-nums sm:text-2xl '+(kind==='net'||kind==='cash'?signColor(value??0):'text-[var(--ac-text)]')}>{value===undefined?'—':amount(value)}</b>
+                        <p className="mt-2 text-xs leading-5 text-[var(--ac-text-muted)]">{hint}</p>
+                    </button>)}
                 </div>
-                <p className="mt-3 text-xs text-[var(--ac-text-muted)]">{text('الرصيد المرحّل + الرصيد التأسيسي + صافي حركة الفترة = الرصيد المتراكم. الفترات التي تنتهي بنفس اليوم لها نفس الرصيد المتراكم حتى لو اختلفت المقبوضات والمدفوعات. يشمل جميع طرق الدفع وليس جرد الصندوق الفعلي.', 'Brought-forward balance + initial balance + period net = cumulative balance. Periods ending on the same day have the same cumulative balance even if receipts and payments differ. Includes all payment methods, not a physical cash count.')}</p>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-3"><span className="text-xs text-[var(--ac-text-muted)]">{text('الرصيد التراكمي المسجل اليوم (لا يتغير بتغيير الفترة)', 'Recorded cumulative balance today (independent of selected period)')} · {d.as_of}</span><b dir="ltr" className="tabular-nums">{amount(d.today)}</b></div>
-            </section>
-            <section className="mt-3 grid grid-cols-2 gap-3">{summaries.slice(-2).map(([label, value]) => <div key={label} className="rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b dir="ltr" className="mt-1 block text-lg tabular-nums">{amount(value)}</b></div>)}</section>
-            <section className="mt-4 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
-                <h2 className="font-bold">{text('فصل النقد عن الشيكات وطرق الدفع الأخرى','Separate cash from cheques and other methods')}</h2>
-                <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{text('كل دفعة معتمدة تخصم من الرصيد الإجمالي، سواء نقداً أو شيكاً معلقاً أو مصروفاً أو «أخرى». الوارد يحتسب بنفس القاعدة. المرتجع والملغى مستبعدان. النقد الفعلي منفصل أعلى التقرير.','All posted payments reduce the total, including cash, pending or cleared cheques and Other. Receipts follow the same rule. Returned and cancelled cheques are excluded. Physical cash is separate.')}</p>
-                <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[360px] text-xs"><thead className="bg-[var(--ac-surface-soft)]"><tr>{[text('الطريقة','Method'),text('وارد','In'),text('صادر مخصوم','Out deducted'),text('الصافي','Net')].map(h=><th key={h} className="p-2 text-start">{h}</th>)}</tr></thead><tbody>{['cash','check','other','staff_unspecified'].map(key=>{const r=d.methods.find(m=>m.key===key);return <tr key={key} className="border-t border-[var(--ac-line)]"><td className="p-2">{method(key)}</td>{[r?.incoming??0,r?.outgoing??0,r?.net??0].map((v,i)=><td key={i} dir="ltr" className="p-2 text-end tabular-nums">{formatAmount(v)}</td>)}</tr>;})}</tbody></table></div>
-                <div className="mt-3 rounded-xl bg-[var(--ac-surface-soft)] p-3"><p className="text-xs font-semibold">{text('صافي السندات المسجلة نقداً قبل مراجعة التجيير','Cash-coded net before endorsement review')}</p><b dir="ltr" className="mt-1 block text-xl tabular-nums">{amount(d.methods.filter(r=>r.key==='cash'||r.key==='staff_unspecified').reduce((sum,r)=>sum+r.net,0))}</b><p className="mt-1 text-xs">{text('هذا الرقم قبل تصنيف الشيكات وتصحيح التجيير، وبافتراض أن دفعات الموظفين نقدية. اعتمد قسم النقد الفعلي أعلى التقرير للمراجعة.','Before cheque classification and endorsement corrections; assumes staff payments were cash. Use the physical cash section above for reconciliation.')}</p></div>
-            </section>
-            <CashBoxAudit ar={ar} from={d.from} to={d.to} version={version} />
-            <div className="mt-4 grid gap-4 xl:grid-cols-2">{table(text('تفصيل المقبوضات والمدفوعات حسب التصنيف', 'Receipts and payments by category'), d.categories, category, 'category')}{table(text('الحركة حسب طريقة الدفع', 'Movement by payment method'), d.methods, method, 'method')}</div>
-            <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">{text('حركات الشركاء ورأس المال', 'Partner and capital movements')}</h2><Link className="text-sm font-semibold text-[var(--ac-accent)]" href="/app/finance/partners">{text('إدارة الشركاء والأرباح', 'Manage partners & profits')}</Link></div>
-                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('تظهر الدفعات والإيداعات الفعلية في الإجمالي تلقائياً. اعتماد حصة أرباح لا يحرّك النقد. لا تسجل حركة الشريك مرة ثانية في المقبوضات أو النثريات.', 'Actual partner cash movements are already included in totals. Profit allocation does not move cash. Do not record partner movements again as receipts or expenses.')}</p>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                    <div><span className="text-xs">{text('إجمالي وارد الشركاء', 'Partner inflows')}</span><b dir="ltr" className="block">{amount(d.categories.filter(r => r.key.startsWith('partner_')).reduce((sum,r) => sum + r.incoming, 0))}</b></div>
-                    <div><span className="text-xs">{text('إجمالي مدفوع للشركاء', 'Partner outflows')}</span><b dir="ltr" className="block">{amount(d.categories.filter(r => r.key.startsWith('partner_')).reduce((sum,r) => sum + r.outgoing, 0))}</b></div>
+
+                <div className="grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+                    <section className={panel}>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div><h2 className="font-semibold">{text('الرصيد المتراكم حتى نهاية الفترة','Cumulative balance at period end')}</h2><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{text('رصيد التسويات المسجلة، وليس جرد النقد','Recorded settlements, not cash on hand')}</p></div>
+                            <b dir="ltr" className={'text-2xl tabular-nums sm:text-3xl '+signColor(d.closing)}>{amount(d.closing)}</b>
+                        </div>
+                        <div className="mt-4 divide-y divide-[var(--ac-line)]">
+                            {([[text('رصيد مرحّل من الفترات السابقة','Brought forward'),d.opening],[text('رصيد تأسيسي داخل الفترة','Initial balance in period'),d.opening_in_period],[text('صافي الفترة','Period net'),d.net]] as const).map(([label,value])=><div key={label} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"><span className="text-[var(--ac-text-muted)]">{label}</span><bdi className={'font-semibold tabular-nums '+signColor(value)}>{amount(value)}</bdi></div>)}
+                            {d.to!==d.as_of&&<div className="flex flex-wrap justify-between gap-2 pt-3 text-xs"><span>{text('الرصيد المسجل اليوم','Recorded balance today')} · {d.as_of}</span><bdi>{amount(d.today)}</bdi></div>}
+                        </div>
+                        {!d.opening_date&&<p className="mt-3 rounded-xl bg-[var(--ac-surface-soft)] p-3 text-xs leading-5 text-[var(--ac-text-muted)]">{text('لا يوجد رصيد تأسيسي مسجل؛ يفترض النظام صفر قبل أول حركة.','No initial balance recorded; zero is assumed before the first movement.')} <Link href="/app/reports/balance-sheet" className="font-semibold text-[var(--ac-accent)]">{text('مراجعة الأرصدة','Review balances')}</Link></p>}
+                        {d.opening_date&&d.from<d.opening_date&&<p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('الحركات السابقة للرصيد التأسيسي غير محتسبة:','Movements before the initial balance are excluded:')} {d.opening_date}</p>}
+                    </section>
+                    <section className={panel}>
+                        <h2 className="font-semibold">{text('ملخص الشيكات والمراجعة','Cheques & review')}</h2>
+                        <div className="mt-3 space-y-2">
+                            <div className="flex flex-wrap justify-between gap-2 rounded-xl bg-[var(--ac-surface-soft)] p-3 text-sm"><span>{text('شيكات واردة معلقة','Pending incoming')}</span><bdi className="font-semibold">{amount(d.pending_in)}</bdi></div>
+                            <div className="flex flex-wrap justify-between gap-2 rounded-xl bg-[var(--ac-surface-soft)] p-3 text-sm"><span>{text('شيكات صادرة معلقة','Pending outgoing')}</span><bdi className="font-semibold">{amount(d.pending_out)}</bdi></div>
+                        </div>
+                        <p className="mt-2 text-xs leading-5 text-[var(--ac-text-muted)]">{text('مشمولة في الرصيد الإجمالي، ولا تدخل النقد الفعلي.','Included in total settlements, not physical cash.')}</p>
+                        {d.physical&&<button type="button" onClick={()=>chooseTab('physical')} className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--ac-line)] px-3 py-3 text-sm font-medium text-[var(--ac-accent)] print:hidden"><span>{text('مراجعة الشيكات وأخرى','Review cheques & Other')}</span><b>{d.physical.review_count}</b></button>}
+                        <button type="button" onClick={()=>chooseTab('audit')} className="mt-2 flex w-full items-center gap-2 rounded-xl border border-[var(--ac-line)] px-3 py-3 text-sm font-medium text-[var(--ac-accent)] print:hidden"><ClipboardCheck size={16}/>{text('فحص الرصيد شهرياً','Audit monthly balance')}</button>
+                    </section>
                 </div>
-            </section>
-            <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
-                <div className="flex flex-wrap justify-between gap-2"><h2 className="font-bold">{text('الجمعيات المالية','Savings groups')}</h2><Link className="text-sm font-semibold text-[var(--ac-accent)]" href="/app/finance/savings-groups">{text('إدارة الجمعيات والأقساط','Manage savings groups')}</Link></div>
-                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('الأقساط المدفوعة والاستلام الفعلي داخل إجمالي الصندوق بالفعل، وليست مصروفاً أو ربحاً تشغيلياً.','Actual contributions and payouts are already included in the cash totals, not operating expense or profit.')}</p>
-                <div className="mt-3 grid grid-cols-2 gap-3"><div><span className="text-xs">{text('الأقساط المدفوعة','Paid contributions')}</span><b dir="ltr" className="block">{amount(d.categories.find(r=>r.key==='savings_contribution')?.outgoing??0)}</b></div><div><span className="text-xs">{text('المبالغ المستلمة','Payouts received')}</span><b dir="ltr" className="block">{amount(d.categories.find(r=>r.key==='savings_payout')?.incoming??0)}</b></div></div>
-            </section>
-            {d.electricity && <ElectricityExpenses data={d.electricity} ar={ar} />}
-            <div id="cash-box-review">
-            <CashBoxReview ar={ar} from={d.from} to={d.to} currency={d.currency} today={d.today} filter={filter} onClearFilter={() => setFilter({})} onConverted={() => setVersion(v => v + 1)} />
+
+                <section className={panel}>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div><h2 className="font-semibold">{text('تفصيل حركة الفترة','Period breakdown')}</h2><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{text('اضغط على أي مبلغ لعرض سنداته.','Select an amount to view its records.')}</p></div>
+                        <div className="flex gap-1 rounded-xl bg-[var(--ac-surface-soft)] p-1 print:hidden">{(['category','method'] as const).map(key=><button type="button" key={key} aria-pressed={breakdown===key} onClick={()=>setBreakdown(key)} className={'rounded-lg px-3 py-2 text-xs font-semibold '+(breakdown===key?'bg-[var(--ac-surface)] text-[var(--ac-accent)] shadow-sm':'text-[var(--ac-text-muted)]')}>{key==='category'?text('حسب البند','By category'):text('حسب الطريقة','By method')}</button>)}</div>
+                    </div>
+                    {breakdown==='category'?table(d.categories,category,'category'):table(d.methods,method,'method')}
+                </section>
+                <div className="flex flex-wrap gap-2 text-xs print:hidden">
+                    <Link href="/app/finance/partners" className="inline-flex items-center gap-2 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 py-2.5 font-medium text-[var(--ac-accent)]"><Wallet size={15}/>{text('الشركاء ورأس المال','Partners & capital')}</Link>
+                    <Link href="/app/finance/savings-groups" className="inline-flex items-center gap-2 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 py-2.5 font-medium text-[var(--ac-accent)]"><Wallet size={15}/>{text('الجمعيات المالية','Savings groups')}</Link>
+                </div>
+                {d.electricity&&<details className={panel+' print:hidden'}><summary className="cursor-pointer text-sm font-semibold">{text('تفاصيل مصاريف الكهرباء','Electricity expense details')}</summary><ElectricityExpenses data={d.electricity} ar={ar}/></details>}
             </div>
-            <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-xs leading-6 text-[var(--ac-text-muted)]">
-                <h2 className="font-bold text-[var(--ac-text)]">{text('ملاحظات للتأكد من الرصيد', 'How to verify the balance')}</h2>
-                <p>{d.opening_date ? text('تاريخ الرصيد التأسيسي للنقد والبنوك: ', 'Cash/bank initial balance date: ') + d.opening_date : text('لم يسجل رصيد تأسيسي؛ الحساب يفترض صفر قبل أول حركة. أدخل الرصيد الفعلي إن كان موجوداً.', 'No initial balance is registered; zero is assumed before the first movement. Enter the actual balance if applicable.')}</p>
-                {d.opening_date && d.from < d.opening_date && <p>{text('الفترة تبدأ قبل الرصيد التأسيسي؛ الحركات السابقة له غير محتسبة.', 'The period begins before the initial balance; earlier movements are not included.')}</p>}
-                <p>{text('الحركات الملغاة والمصححة القديمة والشيكات المرتجعة أو الملغاة مستبعدة. الشيكات المعلقة والمصروفة تدخل التسويات من تاريخ تسجيلها؛ لا تعتبر نقداً فعلياً دون تحقق.', 'Voided or superseded movements and returned or cancelled cheques are excluded. Pending and cleared cheques enter recorded settlements on their movement date, not physical cash without confirmation.')}</p>
-                <p>{text('دفعات وسلف الموظفين تخصم من سجلات الموظفين؛ لا تسجل نفس الدفعة كمصروف نقدي مرة ثانية. طريقة دفع الموظف غير محددة، لذلك لا يمكن استنتاج النقد الفعلي وحده من هذا الإجمالي.', 'Staff payments and advances are deducted from staff records; do not record the same payment again as a cash expense. Staff payment method is unspecified, so physical cash alone cannot be inferred from this total.')}</p>
-                <Link href="/app/reports/balance-sheet" className="font-semibold text-[var(--ac-accent)]">{text('مراجعة الأرصدة الافتتاحية والميزانية', 'Review opening balances and balance sheet')}</Link>
-            </section>
+
+            <div className="min-w-0 print:hidden">
+                {tab==='physical'&&d.physical&&<PhysicalCash key={d.from+'|'+d.to} data={d.physical} ar={ar} amount={amount} canManage={!!d.can_confirm_physical} from={d.from} to={d.to} today={d.as_of} onSaved={()=>setVersion(v=>v+1)}/>}
+                {tab==='physical'&&!d.physical&&<p className={panel+' mt-4 text-sm'}>{text('تفاصيل النقد غير متاحة لهذه الفترة.','Cash details are unavailable for this period.')}</p>}
+                {(tab==='statement'||tab==='adjustments')&&<div id="cash-box-review"><CashBoxReview key={tab} mode={tab} ar={ar} from={d.from} to={d.to} currency={d.currency} filter={filter} onClearFilter={()=>setFilter({})} onConverted={()=>setVersion(v=>v+1)}/></div>}
+                {tab==='audit'&&<CashBoxAudit ar={ar} from={d.from} to={d.to} version={version} onReview={()=>chooseTab('adjustments')}/>}
+            </div>
+            <p className="mt-4 text-xs leading-5 text-[var(--ac-text-muted)]">{text('المبالغ حسب السجلات المعتمدة؛ ليست ربحاً محاسبياً. تُستبعد الشيكات المرتجعة والملغاة، ولا يُحذف أي سند من خلال تغيير العرض.','Amounts reflect posted records, not accounting profit. Returned and cancelled cheques are excluded. Switching views never deletes records.')}</p>
         </>}
     </ReportShell>;
 }
