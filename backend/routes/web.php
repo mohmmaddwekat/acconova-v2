@@ -23,6 +23,7 @@ use App\Http\Controllers\Finance\FinanceDocumentController;
 use App\Http\Controllers\Finance\FinanceImportController;
 use App\Http\Controllers\Finance\FinanceLookupController;
 use App\Http\Controllers\Finance\FinancePartnerController;
+use App\Http\Controllers\Finance\FinanceSavingsController;
 use App\Http\Controllers\Finance\InvoiceAutomationController;
 use App\Http\Controllers\Finance\MiscSaleController;
 use App\Http\Controllers\Finance\PaymentPlanController;
@@ -552,6 +553,7 @@ Route::middleware([
     )->name('app.finance.tax-invoice-prints');
 
     Route::get('/app/finance/partners', fn () => Inertia::render('Finance/Partners'))->name('app.finance.partners');
+    Route::get('/app/finance/savings-groups', fn () => Inertia::render('Finance/SavingsGroups'))->name('app.finance.savings-groups');
 
     Route::get(
         '/app/finance/offsets',
@@ -1588,6 +1590,12 @@ Route::prefix(
         Route::get('finance/cash-movements/cheques-on-hand', [CashMovementController::class, 'chequesOnHand']);
         Route::get('finance/misc-sales/summary', [MiscSaleController::class, 'summary']);
         Route::post('finance/misc-sales', [MiscSaleController::class, 'store']);
+        Route::get('finance/savings-groups', [FinanceSavingsController::class, 'index']);
+        Route::post('finance/savings-groups', [FinanceSavingsController::class, 'saveGroup']);
+        Route::patch('finance/savings-groups/{group}', [FinanceSavingsController::class, 'saveGroup'])->whereNumber('group');
+        Route::post('finance/savings-groups/entries', [FinanceSavingsController::class, 'saveEntry']);
+        Route::patch('finance/savings-groups/entries/{entry}', [FinanceSavingsController::class, 'saveEntry'])->whereNumber('entry');
+        Route::delete('finance/savings-groups/entries/{entry}', [FinanceSavingsController::class, 'voidEntry'])->whereNumber('entry');
         Route::get('finance/partners', [FinancePartnerController::class, 'index']);
         Route::get('finance/partners/profit', [FinancePartnerController::class, 'profit']);
         Route::post('finance/partners', [FinancePartnerController::class, 'savePartner']);

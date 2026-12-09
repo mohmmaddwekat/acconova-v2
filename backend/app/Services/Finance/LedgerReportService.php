@@ -253,6 +253,24 @@ class LedgerReportService
             $liabilities[] = ['code' => '2300', 'name' => 'أرباح وأرصدة مستحقة للشركاء', 'amount' => $partnerPayables];
         }
 
+        // Savings groups are receivables before payout, obligations afterwards.
+        // Separate each group's position rather than netting unrelated groups.
+        $savingsBalances = $this->lines($currency)
+            ->where('e.entry_date', '<', $asOf->addDay()->toDateString())
+            ->where('l.account_code', '1250')
+            ->groupBy('l.category', 'e.currency')
+            ->selectRaw('SUM(l.debit - l.credit) as balance')
+            ->get();
+        $savingsAssets = round((float) $savingsBalances->sum(fn ($row): float => max(0, (float) $row->balance)), 4);
+        $savingsLiabilities = round((float) $savingsBalances->sum(fn ($row): float => max(0, -(float) $row->balance)), 4);
+        $assets = array_values(array_filter($assets, fn (array $row): bool => $row['code'] !== '1250'));
+        if ($savingsAssets > 0) {
+            $assets[] = ['code' => '1250', 'name' => 'أرصدة الجمعيات المالية المستحقة لنا', 'amount' => $savingsAssets];
+        }
+        if ($savingsLiabilities > 0) {
+            $liabilities[] = ['code' => '1250', 'name' => 'التزامات الجمعيات المالية', 'amount' => $savingsLiabilities];
+        }
+
         $assetsTotal = round(array_sum(array_column($assets, 'amount')), 4);
         $liabilitiesTotal = round(array_sum(array_column($liabilities, 'amount')), 4);
         $equityTotal = round(array_sum(array_column($equity, 'amount')), 4);

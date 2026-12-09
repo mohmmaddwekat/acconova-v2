@@ -3,6 +3,7 @@
 namespace App\Services\Reports;
 
 use App\Services\Finance\PartnerCashEntries;
+use App\Services\Finance\SavingsCashEntries;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +56,11 @@ class CashBoxAuditService
             ->selectRaw('substr(pe.occurred_on, 1, 7) as month, sum('.PartnerCashEntries::incomingSql().') as incoming, sum('.PartnerCashEntries::outgoingSql().') as outgoing')
             ->groupBy('month')->get()->keyBy('month');
 
+        $savingsMonths = SavingsCashEntries::query((int) $organization, $currency)
+            ->whereDate('se.occurred_on', '>=', $start)->whereDate('se.occurred_on', '<=', $end)
+            ->selectRaw('substr(se.occurred_on, 1, 7) as month, sum('.SavingsCashEntries::incomingSql().') as incoming, sum('.SavingsCashEntries::outgoingSql().') as outgoing')
+            ->groupBy('month')->get()->keyBy('month');
+
         $balance = (float) $summary['opening'];
         $months = [];
         $firstNegative = null;
@@ -66,8 +72,11 @@ class CashBoxAuditService
             $p = $partnerMonths->get($key);
             $partnerIn = (float) ($p->incoming ?? 0);
             $partnerOut = (float) ($p->outgoing ?? 0);
-            $incoming = (float) ($c->incoming ?? 0) + $partnerIn;
-            $outgoing = (float) ($c->outgoing ?? 0) + $s + $partnerOut;
+            $savings = $savingsMonths->get($key);
+            $savingsIn = (float) ($savings->incoming ?? 0);
+            $savingsOut = (float) ($savings->outgoing ?? 0);
+            $incoming = (float) ($c->incoming ?? 0) + $partnerIn + $savingsIn;
+            $outgoing = (float) ($c->outgoing ?? 0) + $s + $partnerOut + $savingsOut;
             $net = $incoming - $outgoing;
             $initial = $key === $openingMonth ? (float) $summary['opening_in_period'] : 0.0;
             $opening = $balance;
@@ -85,6 +94,8 @@ class CashBoxAuditService
                 'outgoing' => round($outgoing, 2),
                 'staff' => round($s, 2),
                 'partner_out' => round($partnerOut, 2),
+                'savings_in' => round($savingsIn, 2),
+                'savings_out' => round($savingsOut, 2),
                 'net' => round($net, 2),
                 'closing' => round($balance, 2),
             ];

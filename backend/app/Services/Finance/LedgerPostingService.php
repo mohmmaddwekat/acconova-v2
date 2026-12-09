@@ -4,6 +4,7 @@ namespace App\Services\Finance;
 
 use App\Models\CashMovement;
 use App\Models\FinancePartnerEntry;
+use App\Models\FinanceSavingsEntry;
 use App\Models\FinancialDocument;
 use App\Models\LedgerEntry;
 use App\Models\PartyAdjustment;
@@ -44,6 +45,8 @@ class LedgerPostingService
 
     public const TYPE_PARTNER = 'partner';
 
+    public const TYPE_SAVINGS = 'savings_group';
+
     /** The cost of goods sold by an invoice, posted apart from the invoice itself. */
     public const TYPE_COGS = 'cogs';
 
@@ -70,6 +73,7 @@ class LedgerPostingService
             self::TYPE_SETTLEMENT => PartySettlement::class,
             self::TYPE_OPENING => PartyOpeningBalance::class,
             self::TYPE_PARTNER => FinancePartnerEntry::class,
+            self::TYPE_SAVINGS => FinanceSavingsEntry::class,
         ];
     }
 
@@ -336,6 +340,7 @@ class LedgerPostingService
             $source instanceof PartySettlement => $this->forSettlement($source),
             $source instanceof PartyOpeningBalance => $this->forOpening($source),
             $source instanceof FinancePartnerEntry => $this->forPartner($source),
+            $source instanceof FinanceSavingsEntry => $this->forSavings($source),
             default => throw new InvalidArgumentException('The ledger does not post '.$source::class.'.'),
         };
     }
@@ -571,6 +576,23 @@ class LedgerPostingService
         };
 
         return $this->entry($source->occurred_on->toDateString(), $source->currency, 'Partner #'.$source->partner_id.' / '.$source->kind.' #'.$source->id, $lines);
+    }
+
+    private function forSavings(FinanceSavingsEntry $source): ?array
+    {
+        $amount = $this->units($source->amount);
+        if ($source->voided_at !== null || $amount <= 0) {
+            return null;
+        }
+
+        $category = 'savings:'.$source->group_id;
+        $lines = match ($source->kind) {
+            'contribution' => [$this->line('1250', $amount, 0, null, $category), $this->line('1000', 0, $amount)],
+            'payout' => [$this->line('1000', $amount, 0), $this->line('1250', 0, $amount, null, $category)],
+            default => throw new InvalidArgumentException('Unknown savings movement '.$source->kind.'.'),
+        };
+
+        return $this->entry($source->occurred_on->toDateString(), $source->currency, 'Savings group #'.$source->group_id.' / '.$source->kind.' #'.$source->id, $lines);
     }
 
     private function forOpening(PartyOpeningBalance $opening): ?array

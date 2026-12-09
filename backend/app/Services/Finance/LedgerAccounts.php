@@ -8,6 +8,7 @@ final class LedgerAccounts
         '1000' => ['name' => 'النقد والبنوك', 'type' => 'asset'],
         '1100' => ['name' => 'ذمم العملاء', 'type' => 'asset'],
         '1200' => ['name' => 'المخزون', 'type' => 'asset'],
+        '1250' => ['name' => 'الحساب الجاري للجمعيات المالية', 'type' => 'asset'],
         '1300' => ['name' => 'ضريبة المدخلات', 'type' => 'asset'],
         '1500' => ['name' => 'الأصول الثابتة', 'type' => 'asset'],
         '2000' => ['name' => 'ذمم الموردين', 'type' => 'liability'],

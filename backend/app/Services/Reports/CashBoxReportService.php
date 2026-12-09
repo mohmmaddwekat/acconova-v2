@@ -4,6 +4,7 @@ namespace App\Services\Reports;
 
 use App\Services\Finance\AccountOpeningService;
 use App\Services\Finance\PartnerCashEntries;
+use App\Services\Finance\SavingsCashEntries;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,15 @@ class CashBoxReportService
             ->selectRaw('pe.kind, pe.method, sum('.PartnerCashEntries::incomingSql().') as incoming, sum('.PartnerCashEntries::outgoingSql().') as outgoing')
             ->groupBy('pe.kind', 'pe.method')->get();
 
+        $savings = SavingsCashEntries::query((int) $this->tenant->id(), $currency)
+            ->when($openingDate, fn ($q) => $q->whereDate('se.occurred_on', '>=', $openingDate))
+            ->whereDate('se.occurred_on', '<=', $end);
+        $savingsBefore = (float) (clone $savings)->whereDate('se.occurred_on', '<', $start)
+            ->selectRaw('coalesce(sum('.SavingsCashEntries::incomingSql().' - '.SavingsCashEntries::outgoingSql().'), 0) as net')->value('net');
+        $savingsRows = (clone $savings)->whereDate('se.occurred_on', '>=', $start)
+            ->selectRaw('se.kind, se.method, sum('.SavingsCashEntries::incomingSql().') as incoming, sum('.SavingsCashEntries::outgoingSql().') as outgoing')
+            ->groupBy('se.kind', 'se.method')->get();
+
         $rows = (clone $settled)->whereDate('movement_date', '>=', $start)
             ->selectRaw('direction, method, category, sum(amount) as amount')
             ->groupBy('direction', 'method', 'category')->get();
@@ -91,6 +101,18 @@ class CashBoxReportService
             $outgoing += (float) $row->outgoing;
         }
 
+        foreach ($savingsRows as $row) {
+            $category = 'savings_'.$row->kind;
+            $categories[$category] ??= ['incoming' => 0.0, 'outgoing' => 0.0];
+            $methods[$row->method] ??= ['incoming' => 0.0, 'outgoing' => 0.0];
+            foreach (['incoming', 'outgoing'] as $side) {
+                $categories[$category][$side] += (float) $row->{$side};
+                $methods[$row->method][$side] += (float) $row->{$side};
+            }
+            $incoming += (float) $row->incoming;
+            $outgoing += (float) $row->outgoing;
+        }
+
         if ($staffPaid != 0.0) {
             $categories['staff_disbursement'] = ['incoming' => 0.0, 'outgoing' => $staffPaid];
             $methods['staff_unspecified'] = ['incoming' => 0.0, 'outgoing' => $staffPaid];
@@ -101,7 +123,7 @@ class CashBoxReportService
         $pending = (clone $movements)->where('method', 'check')->where('check_status', 'pending')
             ->selectRaw('direction, sum(amount) as amount')->groupBy('direction')->pluck('amount', 'direction');
 
-        $startBalance = $before - $staffBefore + $partnerBefore + ($openingDate && $openingDate < $start ? $openingAmount : 0);
+        $startBalance = $before - $staffBefore + $partnerBefore + $savingsBefore + ($openingDate && $openingDate < $start ? $openingAmount : 0);
         $openingInPeriod = $openingDate && $openingDate >= $start && $openingDate <= $end ? $openingAmount : 0;
         $list = static function (array $groups): array {
             ksort($groups);
