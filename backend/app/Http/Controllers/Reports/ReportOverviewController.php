@@ -8,6 +8,7 @@ use App\Services\Finance\FinanceAuthorization;
 use App\Services\Parties\PartyBalanceOverview;
 use App\Services\Parties\PartyBalanceSummary;
 use App\Services\Reports\CashBoxReportService;
+use App\Services\Reports\ElectricityExpenseReportService;
 use App\Services\Reports\IncomeStatementService;
 use App\Services\Reports\SalesReportService;
 use App\Tenancy\TenantContext;
@@ -93,7 +94,14 @@ class ReportOverviewController extends Controller
         $today = CarbonImmutable::today();
         abort_if($to->gt($today), 422, 'The cash report cannot include future dates.');
 
-        return response()->json(['data' => [...$cash->forRange($from, $to), 'today' => $cash->forRange($today, $today)['closing'], 'as_of' => $today->toDateString()]]);
+        $data = $cash->forRange($from, $to);
+
+        return response()->json(['data' => [
+            ...$data,
+            'electricity' => app(ElectricityExpenseReportService::class)->forRange($from, $to, $data['opening_date']),
+            'today' => $cash->forRange($today, $today)['closing'],
+            'as_of' => $today->toDateString(),
+        ]]);
     }
 
     public function incomeStatement(Request $request, IncomeStatementService $statements): JsonResponse
@@ -135,6 +143,7 @@ class ReportOverviewController extends Controller
 
         if (FinanceAuthorization::allows($request->user(), 'finance.cash.view') && $to->lte(CarbonImmutable::today())) {
             $data['cash_position'] = app(CashBoxReportService::class)->forRange($from, $to);
+            $data['electricity'] = app(ElectricityExpenseReportService::class)->forRange($from, $to, $data['cash_position']['opening_date']);
         }
 
         return response()->json(['data' => $data]);
