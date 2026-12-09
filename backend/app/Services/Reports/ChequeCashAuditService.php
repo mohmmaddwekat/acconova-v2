@@ -100,7 +100,42 @@ class ChequeCashAuditService
         usort($pairs, fn (array $a, array $b): int => abs($b['net']) <=> abs($a['net']));
         usort($unlinked, fn (array $a, array $b): int => $b['amount'] <=> $a['amount']);
 
+        // "Other" is always included in the existing cash-box total, but historical
+        // imports can store cheques there without cheque metadata. Show both directions
+        // as recorded; never assume that all tenants use this method for cheques.
+        $other = DB::table('cash_movements')
+            ->where('organization_id', $organization)
+            ->where('currency', $currency)
+            ->where('method', 'other')
+            ->where('status', 'posted')
+            ->whereNull('reversal_of_id')
+            ->whereDate('movement_date', '>=', $start)
+            ->whereDate('movement_date', '<=', $end);
+        $otherTotals = (clone $other)->selectRaw('direction, count(*) as row_count, sum(amount) as total')
+            ->groupBy('direction')->get()->keyBy('direction');
+        $otherIncoming = (float) ($otherTotals->get('incoming')->total ?? 0);
+        $otherOutgoing = (float) ($otherTotals->get('outgoing')->total ?? 0);
+        $otherRows = (clone $other)->orderByDesc('amount')->orderByDesc('id')
+            ->limit(200)->get(['id', 'number', 'direction', 'movement_date', 'amount', 'category', 'reference', 'notes'])
+            ->map(fn ($row): array => [
+                'id' => (int) $row->id,
+                'number' => $row->number,
+                'direction' => $row->direction,
+                'date' => substr((string) $row->movement_date, 0, 10),
+                'amount' => (float) $row->amount,
+                'category' => $row->category,
+                'reference' => $row->reference,
+                'notes' => $row->notes,
+            ])->all();
+
         return [
+            'other' => [
+                'incoming' => round($otherIncoming, 4),
+                'outgoing' => round($otherOutgoing, 4),
+                'net' => round($otherIncoming - $otherOutgoing, 4),
+                'count' => (int) ($otherTotals->get('incoming')->row_count ?? 0) + (int) ($otherTotals->get('outgoing')->row_count ?? 0),
+                'rows' => $otherRows,
+            ],
             'pair_count' => $pairCount,
             'positive' => round($positive, 4),
             'negative' => round($negative, 4),

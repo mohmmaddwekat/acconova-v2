@@ -529,6 +529,24 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(1, $audit['cheques']['unlinked_count']);
         $this->assertDatabaseCount('cash_movements', 5);
         $this->assertDatabaseHas('cash_movements', ['number' => 'CHEQUE-OUT', 'check_status' => 'pending']);
+
+        foreach ([['incoming', 300], ['outgoing', 120]] as $index => [$direction, $amount]) {
+            DB::table('cash_movements')->insert([
+                'organization_id' => $organization->id, 'number' => 'OTHER-'.$index,
+                'direction' => $direction, 'status' => 'posted',
+                'category' => $direction === 'incoming' ? 'customer_receipt' : 'supplier_payment',
+                'amount' => $amount, 'currency' => 'ILS', 'method' => 'other', 'movement_date' => $date,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $audit = $this->getJson('/api/reports/cash-box/audit?from='.$date.'&to='.$date)->assertOk()->json('data');
+        $this->assertEquals(780, $audit['net']);
+        $this->assertEquals(300, $audit['cheques']['other']['incoming']);
+        $this->assertEquals(120, $audit['cheques']['other']['outgoing']);
+        $this->assertEquals(180, $audit['cheques']['other']['net']);
+        $this->assertEquals(2, $audit['cheques']['other']['count']);
+        $this->assertDatabaseCount('cash_movements', 7);
     }
 
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
