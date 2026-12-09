@@ -21,7 +21,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class CashBoxReviewController extends Controller
 {
@@ -159,7 +158,7 @@ class CashBoxReviewController extends Controller
         abort_unless($request->user()->can('view', $party), 403);
         $incoming = $entry->side === 'customer' && $entry->direction === 'we_owe';
         $outgoing = $entry->side === 'supplier' && $entry->direction === 'owed_to_us';
-        if ($entry->status !== PartyAdjustment::STATUS_POSTED || $entry->offset_group || $entry->financial_document_id || (! $incoming && ! $outgoing)) {
+        if ($entry->status !== PartyAdjustment::STATUS_POSTED || $entry->offset_group || $entry->financial_document_id || ($incoming === false && $outgoing === false)) {
             throw SafeValidationException::forField('adjustment', 'cash_review_not_convertible');
         }
 
@@ -184,7 +183,8 @@ class CashBoxReviewController extends Controller
             ->whereDate('movement_date', '<=', $entry->adjustment_date->copy()->addDays(3)->toDateString())
             ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])
             ->orderBy('movement_date')->orderBy('id')->get(['number', 'movement_date', 'status', 'method']);
-        if ($similar->isNotEmpty() && empty($data['acknowledge_similar'])) {
+        $acknowledged = (bool) ($data['acknowledge_similar'] ?? false);
+        if ($similar->isNotEmpty() && $acknowledged === false) {
             $references = $similar->take(5)->map(fn (CashMovement $movement): string => sprintf(
                 '%s (%s, %s, %s)',
                 $movement->number,
