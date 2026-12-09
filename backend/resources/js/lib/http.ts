@@ -39,6 +39,8 @@ export class ApiError extends Error {
 
     public readonly errors: Record<string, string[]>;
 
+    public readonly fieldErrorCodes: Record<string, string[]>;
+
     public readonly code: string | null;
 
     public readonly errorId: string | null;
@@ -58,6 +60,7 @@ export class ApiError extends Error {
 
         this.status = status;
         this.errors = safe.fieldErrors;
+        this.fieldErrorCodes = payload.error_codes ?? {};
         this.code = payload.code ?? null;
         this.errorId = payload.error_id ?? null;
     }

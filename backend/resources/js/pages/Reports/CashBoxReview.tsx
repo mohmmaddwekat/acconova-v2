@@ -1,5 +1,5 @@
-import { apiRequest } from '@/lib/http';
-import { cashCategoryLabel } from '@/pages/Finance/shared';
+import { ApiError, apiRequest } from '@/lib/http';
+import { apiErrorText, cashCategoryLabel } from '@/pages/Finance/shared';
 import { formatAmount } from '@/pages/Reports/periods';
 import { Link } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
@@ -26,6 +26,9 @@ export function CashBoxReview({ ar, from, to, currency, today, onConverted, filt
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [actionError, setActionError] = useState('');
+    const [similarWarning, setSimilarWarning] = useState(false);
+    const [confirmedDistinct, setConfirmedDistinct] = useState(false);
+    const [refreshVersion, setRefreshVersion] = useState(0);
     const [selected, setSelected] = useState<Adjustment | null>(null);
     const [checked, setChecked] = useState<Adjustment[]>([]);
     const [bulkOpen, setBulkOpen] = useState(false);
@@ -49,22 +52,26 @@ export function CashBoxReview({ ar, from, to, currency, today, onConverted, filt
             .finally(() => { if (!controller.signal.aborted) setLoading(false); });
         return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [from, to, page, adjustmentPage, filterKey]);
+    }, [from, to, page, adjustmentPage, filterKey, refreshVersion]);
 
     const eligible = (a: Adjustment) => !a.offset_group && !a.financial_document_id && (
         (a.side === 'supplier' && a.direction === 'owed_to_us' && review?.can_pay) ||
         (a.side === 'customer' && a.direction === 'we_owe' && review?.can_receive));
     const convert = async () => {
-        if (!selected || busy) return;
+        if (!selected || busy || (similarWarning && !confirmedDistinct)) return;
         setBusy(true); setActionError('');
         try {
             await apiRequest('/api/reports/cash-box/review/' + selected.id + '/convert', {
-                method: 'POST', body: JSON.stringify({method, amount: selected.amount, date: selected.adjustment_date, confirmed: true}),
+                method: 'POST', body: JSON.stringify({method, amount: selected.amount, date: selected.adjustment_date, confirmed: true, ...(similarWarning && confirmedDistinct ? {acknowledge_similar: true} : {})}),
             });
             setSelected(null);
+            setChecked(current => current.filter(a => a.id !== selected.id));
+            setRefreshVersion(v => v + 1);
             onConverted();
         } catch (e) {
-            setActionError(e instanceof Error ? e.message : t('تعذر التحويل', 'Conversion failed'));
+            setActionError(apiErrorText(e));
+            setSimilarWarning(e instanceof ApiError && (e.fieldErrorCodes.adjustment ?? []).includes('cash_review_similar_payment'));
+            setConfirmedDistinct(false);
         } finally { setBusy(false); }
     };
     const pageEligible = review?.adjustments.data.filter(eligible) ?? [];
@@ -81,9 +88,10 @@ export function CashBoxReview({ ar, from, to, currency, today, onConverted, filt
                 method: 'POST', body: JSON.stringify({method, confirmed: true, entries: checked.map(a => ({id: a.id, amount: a.amount, date: a.adjustment_date}))}),
             });
             setBulkOpen(false); setChecked([]);
+            setRefreshVersion(v => v + 1);
             onConverted();
         } catch (e) {
-            setActionError(e instanceof Error ? e.message : t('تعذر التحويل الجماعي؛ لم يتم اعتماد أي قيد من المجموعة.', 'Batch conversion failed; no entry in the batch was committed.'));
+            setActionError(apiErrorText(e) + ' ' + t('لم يتم تحويل أي قيد من هذه المجموعة.','No entry in this batch was converted.'));
         } finally { setBusy(false); }
     };
     const pagination = (p: Page<unknown>, change: (n: number) => void) => <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -118,7 +126,7 @@ export function CashBoxReview({ ar, from, to, currency, today, onConverted, filt
                 <p className="mt-2 text-sm">{t('قبوضات محددة: ','Selected receipts: ')}<b dir="ltr">{money(checkedIncoming)}</b> · {t('مدفوعات محددة: ','Selected payments: ')}<b dir="ltr">{money(checkedOutgoing)}</b></p>
             </div>
             <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-xs"><thead className="bg-[var(--ac-surface-soft)]"><tr><th className="p-2"><input type="checkbox" aria-label={t('تحديد الصفحة','Select page')} checked={allPageChecked} disabled={!pageEligible.length || busy || (!allPageChecked && checked.length >= 100)} onChange={togglePage}/></th>{[t('التاريخ / القيد','Date / entry'),t('الطرف','Party'),t('المبلغ','Amount'),t('السبب والملاحظات','Reason and notes'),t('الإجراء','Action')].map(h => <th key={h} className="p-2 text-start">{h}</th>)}</tr></thead><tbody>
-                {review.adjustments.data.map(a => <tr key={a.id} className="border-t border-[var(--ac-line)]"><td className="p-2">{eligible(a) && <input type="checkbox" aria-label={t("تحديد ","Select ") + a.number} checked={checked.some(c => c.id === a.id)} disabled={busy || (checked.length >= 100 && !checked.some(c => c.id === a.id))} onChange={() => toggle(a)}/>}</td><td className="p-2">{a.adjustment_date}<br/>{a.number}</td><td className="p-2"><Link href={'/app/parties/' + a.party_id} className="text-[var(--ac-accent)]">{a.party_name || '#' + a.party_id}</Link><br/>{a.side === 'supplier' ? t('مورد','Supplier') : t('عميل','Customer')}</td><td className="p-2" dir="ltr">{money(a.amount)}</td><td className="p-2 whitespace-pre-wrap">{a.reason}<br/>{a.notes}</td><td className="p-2">{eligible(a) ? <button className={buttonClass} onClick={() => {setSelected(a);setMethod('cash');setActionError('');}}>{a.side === 'supplier' ? t('تحويل إلى دفع','Convert to payment') : t('تحويل إلى قبض','Convert to receipt')}</button> : t('مراجعة فقط','Review only')}</td></tr>)}
+                {review.adjustments.data.map(a => <tr key={a.id} className="border-t border-[var(--ac-line)]"><td className="p-2">{eligible(a) && <input type="checkbox" aria-label={t("تحديد ","Select ") + a.number} checked={checked.some(c => c.id === a.id)} disabled={busy || (checked.length >= 100 && !checked.some(c => c.id === a.id))} onChange={() => toggle(a)}/>}</td><td className="p-2">{a.adjustment_date}<br/>{a.number}</td><td className="p-2"><Link href={'/app/parties/' + a.party_id} className="text-[var(--ac-accent)]">{a.party_name || '#' + a.party_id}</Link><br/>{a.side === 'supplier' ? t('مورد','Supplier') : t('عميل','Customer')}</td><td className="p-2" dir="ltr">{money(a.amount)}</td><td className="p-2 whitespace-pre-wrap">{a.reason}<br/>{a.notes}</td><td className="p-2">{eligible(a) ? <button className={buttonClass} onClick={() => {setSelected(a);setMethod('cash');setActionError('');setSimilarWarning(false);setConfirmedDistinct(false);}}>{a.side === 'supplier' ? t('تحويل إلى دفع','Convert to payment') : t('تحويل إلى قبض','Convert to receipt')}</button> : t('مراجعة فقط','Review only')}</td></tr>)}
                 {!review.adjustments.data.length && <tr><td colSpan={6} className="p-4 text-center">{t('لا توجد قيود فروقات في الفترة','No difference entries in the period')}</td></tr>}
             </tbody></table></div>{pagination(review.adjustments,setAdjustmentPage)}
         </> : <>
@@ -139,8 +147,9 @@ export function CashBoxReview({ ar, from, to, currency, today, onConverted, filt
             <h3 className="font-bold">{t('تأكيد تحويل قيد الفروقات','Confirm conversion')}</h3><p className="mt-2 text-sm">{selected.number} · {selected.party_name} · {money(selected.amount)} · {selected.adjustment_date}</p>
             <p className="mt-2 text-sm">{t('أؤكد أن المبلغ انتقل فعلياً ولم يسجل بسند آخر. سيتم إلغاء القيد القديم وإنشاء سند بنفس التاريخ والمبلغ.','I confirm money actually moved and is not recorded elsewhere. The old difference will be voided and a movement created for the same date and amount.')}</p>
             <label className="mt-3 block text-sm">{t('طريقة الدفع الفعلية','Actual payment method')}<select className={inputClass + ' mt-1 w-full'} value={method} onChange={e=>setMethod(e.target.value)} disabled={busy}><option value="cash">{t('نقداً','Cash')}</option><option value="bank_transfer">{t('حوالة بنكية','Bank transfer')}</option></select></label>
-            {actionError && <p role="alert" className="mt-2 text-sm text-red-600">{actionError}</p>}
-            <div className="mt-4 flex gap-2"><button className={buttonClass + ' text-[var(--ac-accent)]'} onClick={convert} disabled={busy}>{busy ? t('جارٍ الحفظ','Saving') : t('أؤكد التحويل','Confirm conversion')}</button><button className={buttonClass} disabled={busy} onClick={()=>setSelected(null)}>{t('إلغاء','Cancel')}</button></div>
+            {actionError && <p role="alert" className="mt-2 whitespace-pre-wrap text-sm text-red-600">{actionError}</p>}
+            {similarWarning && <label className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/40 p-3 text-xs"><input type="checkbox" checked={confirmedDistinct} disabled={busy} onChange={e=>setConfirmedDistinct(e.target.checked)}/>{t('راجعت السندات المذكورة وأؤكد أن هذه دفعة مختلفة انتقلت فعلياً ولم تسجل سابقاً.','I reviewed the listed movements and confirm this is a separate actual payment not previously recorded.')}</label>}
+            <div className="mt-4 flex gap-2"><button className={buttonClass + ' text-[var(--ac-accent)]'} onClick={convert} disabled={busy || (similarWarning && !confirmedDistinct)}>{busy ? t('جارٍ الحفظ','Saving') : t('أؤكد التحويل','Confirm conversion')}</button><button className={buttonClass} disabled={busy} onClick={()=>setSelected(null)}>{t('إلغاء','Cancel')}</button></div>
         </div></div>}
     </section>;
 }

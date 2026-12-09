@@ -302,6 +302,39 @@ class ReportOverviewTest extends TestCase
             ->assertJsonPath('data.adjustments.total', 0);
     }
 
+    public function test_cash_review_similar_payment_warns_with_reference_and_requires_distinct_confirmation(): void
+    {
+        $organization = $this->signIn();
+        $date = now()->subMonth()->toDateString();
+        $party = DB::table('parties')->insertGetId([
+            'organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Historical customer', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('party_roles')->insert(['party_id' => $party, 'role' => 'customer', 'created_at' => now(), 'updated_at' => now()]);
+        $adjustment = DB::table('party_adjustments')->insertGetId([
+            'organization_id' => $organization->id, 'party_id' => $party, 'number' => 'ADJ-HISTORIC', 'side' => 'customer',
+            'direction' => 'we_owe', 'amount' => 1000, 'currency' => 'ILS', 'adjustment_date' => $date,
+            'reason' => 'Old payment', 'status' => 'posted', 'created_by' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('cash_movements')->insert([
+            'organization_id' => $organization->id, 'party_id' => $party, 'number' => 'RCV-EXISTING',
+            'direction' => 'incoming', 'category' => 'customer_receipt', 'status' => 'posted', 'amount' => 1000,
+            'currency' => 'ILS', 'movement_date' => $date, 'method' => 'other', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $url = '/api/reports/cash-box/review/'.$adjustment.'/convert';
+        $payload = ['method' => 'cash', 'amount' => 1000, 'date' => $date, 'confirmed' => true];
+        $response = $this->postJson($url, $payload)->assertUnprocessable()
+            ->assertJsonPath('error_codes.adjustment.0', 'cash_review_similar_payment')
+            ->assertJsonPath('safe_errors.adjustment', true);
+        $this->assertStringContainsString('RCV-EXISTING', $response->json('errors.adjustment.0'));
+        $this->assertDatabaseHas('party_adjustments', ['id' => $adjustment, 'status' => 'posted']);
+        $this->assertDatabaseCount('cash_movements', 1);
+        $this->postJson($url, [...$payload, 'acknowledge_similar' => true])->assertOk();
+        $this->assertDatabaseHas('party_adjustments', ['id' => $adjustment, 'status' => 'voided']);
+        $this->assertDatabaseCount('cash_movements', 2);
+        $this->postJson($url, [...$payload, 'acknowledge_similar' => true])->assertUnprocessable();
+        $this->assertDatabaseCount('cash_movements', 2);
+    }
+
     public function test_cash_review_batch_is_atomic_and_converts_full_selected_amounts(): void
     {
         $organization = $this->signIn();

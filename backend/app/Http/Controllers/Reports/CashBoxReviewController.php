@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Reports;
 
+use App\Exceptions\SafeValidationException;
 use App\Http\Controllers\Controller;
 use App\Models\CashMovement;
 use App\Models\Party;
@@ -116,6 +117,7 @@ class CashBoxReviewController extends Controller
             'amount' => ['required', 'numeric', 'gt:0'],
             'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'confirmed' => ['required', 'accepted'],
+            'acknowledge_similar' => ['sometimes', 'accepted'],
         ]);
         $movement = DB::transaction(fn () => $this->convertEntry($request, $adjustment, $data, $adjustments, $cash, $periods, $approvals), 3);
 
@@ -158,26 +160,33 @@ class CashBoxReviewController extends Controller
         $incoming = $entry->side === 'customer' && $entry->direction === 'we_owe';
         $outgoing = $entry->side === 'supplier' && $entry->direction === 'owed_to_us';
         if ($entry->status !== PartyAdjustment::STATUS_POSTED || $entry->offset_group || $entry->financial_document_id || (! $incoming && ! $outgoing)) {
-            throw ValidationException::withMessages(['adjustment' => ['Only active, standalone debt-reducing differences can be converted.']]);
+            throw SafeValidationException::forField('adjustment', 'cash_review_not_convertible');
         }
 
         FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.sales.manage' : 'finance.purchases.manage');
         FinanceAuthorization::authorize($request->user(), $incoming ? 'finance.cash.receive' : 'finance.cash.pay');
         $date = $entry->adjustment_date->toDateString();
         if (abs((float) $entry->amount - (float) $data['amount']) > 0.00005 || $date !== $data['date']) {
-            throw ValidationException::withMessages(['adjustment' => ['The difference has changed; refresh the report.']]);
+            throw SafeValidationException::forField('adjustment', 'cash_review_changed');
+        }
+
+        if ($periods->isClosed($date)) {
+            throw SafeValidationException::forField('period', 'cash_review_period_closed', ['month' => substr($date, 0, 7)]);
         }
 
         $periods->assertOpen($date);
         $direction = $incoming ? 'incoming' : 'outgoing';
-        $duplicate = CashMovement::query()->where('party_id', $entry->party_id)
+        DB::table('organizations')->where('id', app(TenantContext::class)->id())->lockForUpdate()->first();
+        $similar = CashMovement::query()->where('party_id', $entry->party_id)
             ->where('currency', $entry->currency)->where('direction', $direction)
             ->whereIn('status', ['draft', 'posted'])->whereNull('reversal_of_id')
             ->whereDate('movement_date', '>=', $entry->adjustment_date->copy()->subDays(3)->toDateString())
             ->whereDate('movement_date', '<=', $entry->adjustment_date->copy()->addDays(3)->toDateString())
-            ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])->exists();
-        if ($duplicate) {
-            throw ValidationException::withMessages(['adjustment' => ['A similar payment already exists. Review it before converting.']]);
+            ->whereRaw('abs(amount - ?) <= 0.0001', [(float) $entry->amount])
+            ->orderBy('movement_date')->orderBy('id')->get(['number', 'movement_date', 'status', 'method']);
+        if ($similar->isNotEmpty() && empty($data['acknowledge_similar'])) {
+            $references = $similar->take(5)->map(fn (CashMovement $movement): string => $movement->number.' ('.$movement->movement_date->toDateString().', '.__('feedback.cash_review_method_'.$movement->method).', '.__('feedback.cash_review_status_'.$movement->status).')')->implode(' / ');
+            throw SafeValidationException::forField('adjustment', 'cash_review_similar_payment', ['number' => $entry->number, 'count' => $similar->count(), 'references' => $references]);
         }
 
         $reference = 'Converted '.$entry->number;
