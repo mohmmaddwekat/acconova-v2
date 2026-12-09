@@ -33,6 +33,7 @@ export function QuickFinancialEntry({ar,today,lookups,onSaved}: {ar:boolean; tod
     const [duplicates,setDuplicates]=useState<{id:number;number:string;status:string;movement_date:string}[]>([]);
     const [acknowledged,setAcknowledged]=useState(false);
     const [version,setVersion]=useState(0);
+    const [check,setCheck]=useState({number:'',bank:'',due:''});
     const kind=form?.kind;
     useEffect(()=>{
         if(kind!=='partner'&&kind!=='savings')return;
@@ -49,7 +50,7 @@ export function QuickFinancialEntry({ar,today,lookups,onSaved}: {ar:boolean; tod
     const open=(next:Kind)=>{
         if(saving.current||draft)return;
         setForm({kind:next,target:'',movement:next==='partner'?'profit_payment':next==='savings'?'contribution':'tax_payment',amount:'',date:today,method:'cash',reference:'',notes:''});
-        setConfirmed(false);setAcknowledged(false);setDuplicates([]);setError('');setNotice('');setLoadError('');
+        setConfirmed(false);setAcknowledged(false);setDuplicates([]);setError('');setNotice('');setLoadError('');setCheck({number:'',bank:'',due:''});
     };
     const patch=(changes:Partial<Form>)=>{
         setForm(current=>current?{...current,...changes}:current);
@@ -61,7 +62,6 @@ export function QuickFinancialEntry({ar,today,lookups,onSaved}: {ar:boolean; tod
     const obligations=lookups.government_obligations.filter(o=>['open','partial'].includes(o.status)&&Number(o.balance_due)>0&&o.currency===lookups.currency);
     const obligation=obligations.find(o=>String(o.id)===form?.target);
     const taxMethods=['cash','bank_transfer','check'].filter(m=>lookups.settings.payment_methods.includes(m));
-    const [check,setCheck]=useState({number:'',bank:'',due:''});
     const methodValid=form?.kind!=='tax'||taxMethods.includes(form.method);
     const submit=async()=>{
         if(!form||!confirmed||saving.current||!methodValid)return;
@@ -83,7 +83,7 @@ export function QuickFinancialEntry({ar,today,lookups,onSaved}: {ar:boolean; tod
             if(!existing){
                 if(form.method==='check'&&(!check.number||!check.due))throw new Error(t('أدخل رقم الشيك وتاريخ استحقاقه.','Enter cheque number and due date.'));
                 const query=new URLSearchParams({direction:'outgoing',amount:String(amount),movement_date:form.date,method:form.method,reference:form.reference});
-                const found=await apiRequest<{data:typeof duplicates}>('/api/finance/cash-movements/duplicate-check?'+query);
+                const found=await apiRequest<{data:typeof duplicates}>('/api/finance/cash-movements/duplicate-check',{method:'POST',body:JSON.stringify(Object.fromEntries(query))});
                 if(found.data.length&&!acknowledged){setDuplicates(found.data);setError(t('توجد سندات مشابهة. راجعها قبل الحفظ.','Review possible duplicates before saving.'));return;}
                 const payload={direction:'outgoing',category:form.movement,government_obligation_id:form.target?Number(form.target):null,amount,currency:lookups.currency,movement_date:form.date,method:form.method,reference:form.reference||null,notes:form.notes||null,...(form.method==='check'?{check_number:check.number,check_bank:check.bank||null,check_due_date:check.due}:{})};
                 const created=await apiRequest<{data:CashResult}>('/api/finance/cash-movements',{method:'POST',body:JSON.stringify(payload)});
