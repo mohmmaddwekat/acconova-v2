@@ -1,3 +1,4 @@
+import { ElectricityExpenses, type ElectricityData } from '@/pages/Reports/ElectricityExpenses';
 import { useLocale } from '@/lib/i18n';
 import { cashCategoryLabel, downloadCsv } from '@/pages/Finance/shared';
 import { formatAmount, periodRange } from '@/pages/Reports/periods';
@@ -9,6 +10,7 @@ import { CashBoxReview } from '@/pages/Reports/CashBoxReview';
 
 type Row = { key: string; incoming: number; outgoing: number; net: number };
 type CashBox = {
+    electricity?: ElectricityData;
     from: string; to: string; currency: string; as_of: string; today: number;
     opening_date: string | null; opening_in_period: number; opening: number;
     incoming: number; outgoing: number; net: number; closing: number;
@@ -97,6 +99,7 @@ export default function CashBox() {
                     <div><span className="text-xs">{text('إجمالي مدفوع للشركاء', 'Partner outflows')}</span><b dir="ltr" className="block">{amount(d.categories.filter(r => r.key.startsWith('partner_')).reduce((sum,r) => sum + r.outgoing, 0))}</b></div>
                 </div>
             </section>
+            {d.electricity && <ElectricityExpenses data={d.electricity} ar={ar} />}
             <CashBoxReview ar={ar} from={d.from} to={d.to} currency={d.currency} today={d.today} filter={filter} onClearFilter={() => setFilter({})} onConverted={() => setVersion(v => v + 1)} />
             <section className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-xs leading-6 text-[var(--ac-text-muted)]">
                 <h2 className="font-bold text-[var(--ac-text)]">{text('ملاحظات للتأكد من الرصيد', 'How to verify the balance')}</h2>

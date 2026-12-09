@@ -405,6 +405,54 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals($entries, DB::table('ledger_entries')->where('source_type', 'partner')->count());
     }
 
+    public function test_electricity_breakdown_uses_items_and_verified_legacy_components_without_changing_cash(): void
+    {
+        $organization = $this->signIn();
+        $date = now()->toDateString();
+        $rows = [
+            ['operating_expense', null, 'دفعة كهرباء', 100, 'posted'],
+            ['utilities', null, 'شحن كهرباء - مستورد من حسابات مصنع الامانة', 200, 'posted'],
+            ['operating_expense', 'كهرباء', null, 300, 'posted'],
+            ['operating_expense', null, 'مصاريف نثرية: كهرباء 75 | تنظيف 25', 100, 'posted'],
+            ['utilities', null, 'كهرباء وماء', 500, 'posted'],
+            ['operating_expense', null, 'مصاريف نثرية: كهرباء 10 | تنظيف 20', 100, 'posted'],
+            ['utilities', null, 'مياه', 400, 'posted'],
+            ['utilities', null, null, 50, 'posted'],
+            ['operating_expense', null, 'كهرباء', 900, 'draft'],
+        ];
+
+        foreach ($rows as $index => [$category, $item, $notes, $amount, $status]) {
+            DB::table('cash_movements')->insert([
+                'organization_id' => $organization->id,
+                'number' => 'EL-'.$index,
+                'direction' => 'outgoing',
+                'status' => $status,
+                'category' => $category,
+                'amount' => $amount,
+                'currency' => 'ILS',
+                'movement_date' => $date,
+                'method' => 'cash',
+                'cost_center' => $item,
+                'notes' => $notes,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $range = '?from='.$date.'&to='.$date;
+        $cash = $this->getJson('/api/reports/cash-box'.$range)->assertOk()->json('data');
+        $this->assertEquals(1750, $cash['outgoing']);
+        $this->assertEquals(675, $cash['electricity']['total']);
+        $this->assertEquals(4, $cash['electricity']['count']);
+        $this->assertEquals(650, $cash['electricity']['review_total']);
+        $this->assertEquals(3, $cash['electricity']['review_count']);
+        $this->assertEquals(75, collect($cash['electricity']['rows'])->firstWhere('number', 'EL-3')['amount']);
+        $income = $this->getJson('/api/reports/income-statement'.$range)->assertOk()->json('data');
+        $this->assertEquals(675, $income['electricity']['total']);
+        $this->assertEquals(1750, $income['totals']['expenses_total']);
+        $this->assertDatabaseCount('cash_movements', 9);
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([

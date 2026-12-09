@@ -1,3 +1,4 @@
+import { ElectricityExpenses, type ElectricityData } from '@/pages/Reports/ElectricityExpenses';
 import { useLocale } from '@/lib/i18n';
 import { cashCategoryLabel, downloadCsv } from '@/pages/Finance/shared';
 import { formatAmount } from '@/pages/Reports/periods';
@@ -19,6 +20,7 @@ type Month = {
 };
 
 type Statement = {
+    electricity?: ElectricityData;
     from: string;
     to: string;
     months: Record<string, Month>;
@@ -124,6 +126,8 @@ export default function IncomeStatement() {
                                 </div>
                             ))}
                         </section>
+
+                        {data.electricity && <ElectricityExpenses data={data.electricity} ar={ar} />}
 
                         <p className="mt-4 rounded-[16px] bg-[var(--ac-accent-soft)] p-4 text-sm leading-7 text-[var(--ac-text)]">
                             {totals.revenue === 0
