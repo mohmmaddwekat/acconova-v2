@@ -231,3 +231,56 @@ export function bindSystemTheme(
         );
     };
 }
+
+/**
+ * Apply only the colour theme to the page. Used by screens outside the
+ * workspace shell (the platform admin) that still have to follow the
+ * theme the user chose.
+ */
+export function applySavedTheme(): ProfilePreferences['theme'] {
+    const theme = (cachedProfilePreferences() ?? defaultProfilePreferences()).theme;
+
+    applyThemeOnly(theme);
+
+    return theme;
+}
+
+export function applyThemeOnly(theme: ProfilePreferences['theme']): void {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+        return;
+    }
+
+    const root = document.documentElement;
+
+    root.dataset.acTheme = theme;
+    root.dataset.acResolvedTheme = resolvedTheme(theme);
+    root.style.colorScheme = root.dataset.acResolvedTheme;
+}
+
+/** Save the chosen theme on this device and on the account, leaving every other preference as it was. */
+export function persistThemePreference(theme: ProfilePreferences['theme']): void {
+    applyThemeOnly(theme);
+
+    try {
+        localStorage.setItem(
+            storageKey,
+            JSON.stringify({
+                ...(cachedProfilePreferences() ?? defaultProfilePreferences()),
+                theme,
+            }),
+        );
+    } catch {
+        // The account copy below still saves it.
+    }
+
+    void apiRequest<{ settings: Partial<ProfilePreferences> | null }>('/api/profile/preferences')
+        .then(response => apiRequest('/api/profile/preferences', {
+            method: 'PUT',
+            body: JSON.stringify({
+                ...defaultProfilePreferences(),
+                ...response.settings,
+                theme,
+            }),
+        }))
+        .catch(() => undefined);
+}

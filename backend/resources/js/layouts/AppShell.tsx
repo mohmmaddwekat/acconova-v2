@@ -11,8 +11,8 @@ import {
 import { AiSidekick } from '@/components/ai/AiSidekick';
 import { GoogleImportSourceBar } from '@/components/imports/GoogleImportSourceBar';
 import { CommandRail } from '@/components/navigation/CommandRail';
+import { PlatformAnnouncementBar } from '@/components/navigation/PlatformAnnouncementBar';
 import { ContextBar } from '@/components/navigation/ContextBar';
-import { StaffSalaryAdjuster } from '@/components/staff/StaffSalaryAdjuster';
 import { useLocale } from '@/lib/i18n';
 import { apiRequest } from '@/lib/http';
 import { applyPendingRemount, useLivePending, useLiveWatcher } from '@/lib/live';
@@ -43,8 +43,6 @@ export function AppShell({ children }: PropsWithChildren) {
     const currentPath = page.url.split('?')[0];
     const supportsGoogleImportSource = currentPath.endsWith('/import')
         || currentPath === '/app/finance/bank-reconciliation';
-    const supportsStaffSalaryAdjuster = currentPath.startsWith('/app/staff')
-        && ! currentPath.endsWith('/import');
 
     /*
      * Global fallback form guard.
@@ -239,13 +237,14 @@ export function AppShell({ children }: PropsWithChildren) {
                         : 'md:ps-[84px]',
                 ].join(' ')}
             >
+                <PlatformAnnouncementBar />
+
                 <ContextBar
                     onOpenNavigation={() => setMobileNavigationOpen(true)}
                 />
 
                 <div className="min-w-0">
                     {supportsGoogleImportSource && <GoogleImportSourceBar />}
-                    {supportsStaffSalaryAdjuster && <StaffSalaryAdjuster />}
                     {children}
                 </div>
             </div>

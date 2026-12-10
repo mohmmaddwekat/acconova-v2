@@ -3,6 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\Organization;
+use App\Services\Platform\PlatformAccess;
+use App\Services\Platform\PlatformAdminCounts;
+use App\Services\Platform\PlatformAnnouncement;
 use App\Services\Tasks\TaskAccess;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Services\Workspace\WorkspacePermissions;
@@ -52,6 +55,17 @@ class HandleInertiaRequests extends Middleware
             'workspace' => fn (): array => $this->workspaceData(
                 $request,
             ),
+
+            'platformAccess' => fn (): ?array => $request->is('admin', 'admin/*') && $user?->isPlatformAdmin()
+                ? PlatformAccess::keysFor($user)
+                : null,
+
+            'platformAnnouncement' => fn (): ?array => $user ? PlatformAnnouncement::active() : null,
+
+            'platformCounts' => fn (): ?array => $request->is('admin', 'admin/*')
+                && $user?->isPlatformAdmin()
+                    ? app(PlatformAdminCounts::class)->snapshot()
+                    : null,
         ];
     }
 

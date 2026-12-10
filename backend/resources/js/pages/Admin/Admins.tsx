@@ -1,15 +1,18 @@
+import { AdminAccessDialog, sectionLabels } from '@/components/admin/AdminAccessDialog';
+import { AdminShell } from '@/layouts/AdminShell';
 import { apiRequest, ApiError } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
-import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft, ArrowRight, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { Head } from '@inertiajs/react';
+import { ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Select } from '@/components/ui/Select';
 
 type AdminRow = {
     id: number;
     name: string;
     email: string;
     platform_role: 'admin' | 'super_admin';
+    preset: string;
+    permissions: string[];
     last_login_at: string | null;
     created_at: string | null;
 };
@@ -24,12 +27,15 @@ type Props = {
     admins: AdminRow[];
     candidates: Candidate[];
     currentUserId: number;
+    canManageAccess: boolean;
+    sections: string[];
+    presets: Record<string, string[]>;
 };
 
-const panel = 'rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] shadow-[var(--ac-shadow-soft)]';
-const control = 'min-h-11 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] px-3 text-sm text-[var(--ac-text)] outline-none transition focus:border-[var(--ac-accent)] focus:ring-4 focus:ring-[var(--ac-accent-soft)]';
-const secondary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 text-sm font-bold text-[var(--ac-text)] transition hover:border-[var(--ac-accent)] hover:bg-[var(--ac-button-hover-bg)] disabled:cursor-not-allowed disabled:opacity-50';
-const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[var(--ac-accent-solid)] bg-[var(--ac-accent-solid)] px-4 text-sm font-bold text-[var(--ac-accent-solid-text)] transition hover:bg-[var(--ac-accent-hover)] disabled:cursor-not-allowed disabled:opacity-50';
+const panel = 'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900';
+const control = 'min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-100 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-sky-950';
+const secondary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold transition hover:border-sky-400 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800';
+const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50';
 
 function errorMessage(error: unknown, fallback: string): string {
     if (error instanceof ApiError) {
@@ -47,7 +53,7 @@ function dateLabel(value: string | null, locale: string): string {
     return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date);
 }
 
-export default function Admins({ admins: initialAdmins, candidates: initialCandidates, currentUserId }: Props) {
+export default function Admins({ admins: initialAdmins, candidates: initialCandidates, currentUserId, canManageAccess, sections, presets }: Props) {
     const locale = useLocale();
     const ar = locale === 'ar';
     const text = (arabic: string, english: string) => ar ? arabic : english;
@@ -63,6 +69,8 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
         () => candidates.find((candidate) => candidate.id === selectedUserId) ?? null,
         [candidates, selectedUserId],
     );
+
+    const [editingAccess, setEditingAccess] = useState<AdminRow | null>(null);
 
     async function addAdmin(): Promise<void> {
         if (!selectedCandidate || busy) return;
@@ -116,39 +124,21 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
         }
     }
 
-    const BackIcon = ar ? ArrowRight : ArrowLeft;
-
     return (
         <>
             <Head title={text('إدارة مسؤولي المنصة | AccoNova', 'Platform admins | AccoNova')} />
-            <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-[var(--ac-bg)] text-[var(--ac-text)]">
-                <header className="border-b border-[var(--ac-line)] bg-[#162235] text-white">
-                    <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-                        <div className="flex items-center gap-3">
-                            <span className="grid size-10 place-items-center rounded-xl bg-[var(--ac-accent-solid)] font-black">A</span>
-                            <div>
-                                <strong className="block">AccoNova</strong>
-                                <span className="text-xs text-slate-300">Platform Admin</span>
-                            </div>
-                        </div>
-                        <Link href="/admin" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 px-4 text-sm font-bold text-white transition hover:border-sky-400 hover:bg-white/10">
-                            <BackIcon size={16} />
-                            {text('العودة للوحة الإدارة', 'Back to admin')}
-                        </Link>
-                    </div>
-                </header>
-
-                <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+            <AdminShell active="admins">
+                <div className="mx-auto max-w-7xl space-y-5">
                     <section className={`${panel} overflow-hidden`}>
                         <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between lg:p-6">
                             <div className="flex items-start gap-3">
-                                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
+                                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
                                     <ShieldCheck size={24} />
                                 </span>
                                 <div>
-                                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--ac-accent)]">AccoNova Control Center</p>
+                                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-400">AccoNova Control Center</p>
                                     <h1 className="mt-1 text-2xl font-black sm:text-3xl">{text('مسؤولو المنصة', 'Platform admins')}</h1>
-                                    <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--ac-text-muted)]">
+                                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">
                                         {text(
                                             'أضف مستخدمًا موجودًا كـ Admin عادي. حساب Super Admin محمي ولا يمكن إنشاؤه أو حذفه من هذه الصفحة.',
                                             'Promote an existing user to regular Admin. Super Admin is protected and cannot be created or removed here.',
@@ -156,8 +146,8 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
                                     </p>
                                 </div>
                             </div>
-                            <div className="rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] px-4 py-3 text-center">
-                                <p className="text-xs text-[var(--ac-text-muted)]">{text('إجمالي المسؤولين', 'Total admins')}</p>
+                            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60 text-center">
+                                <p className="text-xs text-slate-500 dark:text-slate-400">{text('إجمالي المسؤولين', 'Total admins')}</p>
                                 <strong className="mt-1 block text-2xl">{admins.length}</strong>
                             </div>
                         </div>
@@ -168,16 +158,16 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
 
                     <section className={`${panel} p-5 lg:p-6`}>
                         <div className="mb-4 flex items-center gap-3">
-                            <UserPlus className="text-[var(--ac-accent)]" size={20} />
+                            <UserPlus className="text-sky-600 dark:text-sky-400" size={20} />
                             <div>
                                 <h2 className="font-extrabold">{text('إضافة Admin عادي', 'Add regular Admin')}</h2>
-                                <p className="mt-1 text-xs text-[var(--ac-text-muted)]">
+                                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                                     {text('اختر حساب مستخدم موجود. الصلاحية الممنوحة هي Admin فقط وليست Super Admin.', 'Choose an existing user account. Only regular Admin access is granted, never Super Admin.')}
                                 </p>
                             </div>
                         </div>
                         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-                            <Select
+                            <select
                                 value={selectedUserId}
                                 onChange={(event) => setSelectedUserId(event.target.value ? Number(event.target.value) : '')}
                                 className={control}
@@ -189,30 +179,30 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
                                         {candidate.name} — {candidate.email}
                                     </option>
                                 ))}
-                            </Select>
+                            </select>
                             <button type="button" className={primary} onClick={() => void addAdmin()} disabled={!selectedCandidate || busy}>
                                 <UserPlus size={16} />
                                 {busy ? text('جارٍ الإضافة...', 'Adding...') : text('إضافة كـ Admin', 'Add as Admin')}
                             </button>
                         </div>
                         {candidates.length === 0 && (
-                            <p className="mt-3 text-xs text-[var(--ac-text-muted)]">
+                            <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
                                 {text('لا يوجد مستخدمون عاديون متاحون حاليًا. أنشئ/سجّل حساب المستخدم أولًا ثم أضفه من هنا.', 'No normal users are available. Create/sign up the user account first, then promote it here.')}
                             </p>
                         )}
                     </section>
 
                     <section className={`${panel} overflow-hidden`}>
-                        <div className="flex items-center gap-3 border-b border-[var(--ac-line)] p-5 lg:px-6">
-                            <Users size={20} className="text-[var(--ac-accent)]" />
+                        <div className="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 p-5 lg:px-6">
+                            <Users size={20} className="text-sky-600 dark:text-sky-400" />
                             <h2 className="font-extrabold">{text('المسؤولون الحاليون', 'Current admins')}</h2>
                         </div>
-                        <div className="divide-y divide-[var(--ac-line)]">
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
                             {admins.map((admin) => {
                                 const superAdmin = admin.platform_role === 'super_admin';
                                 const self = admin.id === currentUserId;
                                 return (
-                                    <div key={admin.id} className="flex flex-col gap-4 p-5 transition hover:bg-[var(--ac-surface-soft)] sm:flex-row sm:items-center sm:justify-between lg:px-6">
+                                    <div key={admin.id} className="flex flex-col gap-4 p-5 transition hover:bg-slate-50 dark:hover:bg-slate-800/50 sm:flex-row sm:items-center sm:justify-between lg:px-6">
                                         <div className="min-w-0">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <strong className="truncate">{admin.name}</strong>
@@ -221,20 +211,23 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
                                                     : 'rounded-full border border-sky-400/40 bg-sky-400/10 px-2.5 py-1 text-[10px] font-black text-sky-500'}>
                                                     {superAdmin ? 'SUPER ADMIN' : 'ADMIN'}
                                                 </span>
-                                                {self && <span className="rounded-full border border-[var(--ac-line)] px-2.5 py-1 text-[10px] font-bold text-[var(--ac-text-muted)]">{text('أنت', 'You')}</span>}
+                                                {self && <span className="rounded-full border border-slate-200 dark:border-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">{text('أنت', 'You')}</span>}
                                             </div>
-                                            <p className="mt-1 truncate text-sm text-[var(--ac-text-muted)]">{admin.email}</p>
-                                            <p className="mt-2 text-[11px] text-[var(--ac-text-muted)]">
+                                            <p className="mt-1 truncate text-sm text-slate-500 dark:text-slate-400">{admin.email}</p>
+                                            {! superAdmin && <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{text('الوصول:', 'Access:')} {admin.preset === 'full' ? text('كامل', 'Full') : admin.permissions.map(key => sectionLabels[key] ? text(...sectionLabels[key]) : key).join('، ')}</p>}
+                                            <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
                                                 {text('آخر دخول:', 'Last login:')} {dateLabel(admin.last_login_at, locale)}
                                                 <span className="mx-2">•</span>
                                                 {text('أُنشئ:', 'Created:')} {dateLabel(admin.created_at, locale)}
                                             </p>
                                         </div>
                                         {superAdmin ? (
-                                            <span className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--ac-line)] px-4 text-xs font-bold text-[var(--ac-text-muted)]">
+                                            <span className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-4 text-xs font-bold text-slate-500 dark:text-slate-400">
                                                 <ShieldCheck size={15} /> {text('حساب محمي', 'Protected account')}
                                             </span>
                                         ) : (
+                                            <div className="flex flex-wrap gap-2">
+                                            {canManageAccess && <button type="button" className={secondary} onClick={() => setEditingAccess(admin)}><ShieldCheck size={15} /> {text('الصلاحيات', 'Access')}</button>}
                                             <button
                                                 type="button"
                                                 className={`${secondary} hover:!border-red-400 hover:!text-red-500`}
@@ -244,14 +237,16 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
                                                 <Trash2 size={15} />
                                                 {removingId === admin.id ? text('جارٍ الإزالة...', 'Removing...') : text('إزالة الصلاحية', 'Remove access')}
                                             </button>
+                                            </div>
                                         )}
                                     </div>
                                 );
                             })}
                         </div>
                     </section>
-                </main>
-            </div>
+                </div>
+                {editingAccess && <AdminAccessDialog adminId={editingAccess.id} adminName={editingAccess.name} preset={editingAccess.preset} permissions={editingAccess.permissions} sections={sections} presets={presets} onClose={() => setEditingAccess(null)} onSaved={saved => { setAdmins(current => current.map(row => row.id === saved.id ? { ...row, preset: saved.preset, permissions: saved.permissions } : row)); setEditingAccess(null); }} />}
+            </AdminShell>
         </>
     );
 }

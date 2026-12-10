@@ -1,4 +1,3 @@
-import { AdminManualPaymentReviewLauncher } from '@/components/billing/AdminManualPaymentReviewLauncher';
 import { ManualPaymentRequestLauncher } from '@/components/billing/ManualPaymentRequestLauncher';
 import { ToastProvider } from '@/components/feedback/ToastProvider';
 import { useLiveRemountKey } from '@/lib/live';
@@ -190,7 +189,6 @@ void createInertiaApp({
             <ToastProvider>
                 <App {...props} />
                 <ManualPaymentRequestLauncher />
-                <AdminManualPaymentReviewLauncher />
             </ToastProvider>,
         );
     },

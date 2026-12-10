@@ -107,9 +107,66 @@ function reasonText(reason: Reason, ar: boolean): string {
         case 'limit_basis': return 'السقف = متوسط المبيعات الشهرية × عدد الأشهر في السياسة.';
         case 'insufficient_history_invoices': return 'عدد الفواتير ' + value + ' فقط؛ السياسة تحتاج ' + threshold + '.';
         case 'insufficient_history_days': return 'مدة التعامل ' + value + ' يومًا؛ السياسة تحتاج ' + threshold + '.';
+        case 'pending_cheques': {
+            const count = reason.text.match(/^(\d+) pending cheque/)?.[1] ?? '';
+
+            return count + ' شيك/شيكات معلقة بمبلغ ' + value + ' تُحسب غير مسددة حتى تُصرف؛ الشيك بيدك ليس ضماناً للدفع.';
+        }
         case 'insufficient_paid_invoices': return 'لا توجد فاتورة مسددة بالكامل بعد، فسلوك السداد غير معروف.';
         default: return reason.text;
     }
+}
+
+const fallbackTerms: Record<string, string> = {
+    advance_payment: 'دفعة مقدمة',
+    cash_only: 'نقد فقط',
+    cheque_with_conditions: 'شيك بشروط',
+    credit: 'آجل',
+};
+
+/** Arabic wording for the recommendation sentence; falls back to the server's English text. */
+function summaryText(recommendation: Assessment['recommendation'], ar: boolean): string {
+    if (! ar) {
+        return recommendation.summary;
+    }
+
+    const advance = String(recommendation.advance_percent ?? '');
+
+    switch (recommendation.key) {
+        case 'stop_credit': return 'أوقف البيع بالآجل حتى يُسدَّد الرصيد المتأخر وتُعالَج الأسباب المذكورة.';
+        case 'cash_only': return 'سجل السداد ضعيف: بِع نقداً فقط.';
+        case 'cheque_with_conditions': return 'اقبل الشيكات بشروط فقط.';
+        case 'insufficient_data': return 'لا يوجد تاريخ تعامل كافٍ للتوصية بآجل. الشروط المقترحة حتى تتوفر بيانات أكثر: ' + (fallbackTerms[recommendation.fallback ?? ''] ?? recommendation.fallback ?? '') + '.';
+        case 'advance_payment': return /already used up/.test(recommendation.summary)
+            ? 'سقف الآجل مستهلك بالفعل: اطلب دفعة مقدمة ' + advance + '% قبل تسليم المزيد.'
+            : 'اطلب دفعة مقدمة ' + advance + '% قبل التسليم.';
+        case 'credit': return 'بِع بالآجل حتى ' + Number(recommendation.credit_limit ?? 0).toLocaleString() + ' لمدة ' + String(recommendation.credit_days ?? '') + ' يوماً.';
+        default: return recommendation.summary;
+    }
+}
+
+/** Arabic wording for one condition line; falls back to the server's English text. */
+function conditionText(condition: string, ar: boolean): string {
+    if (! ar) {
+        return condition;
+    }
+
+    const postdated = condition.match(/^Post-dated at most (\d+) days$/);
+    const pending = condition.match(/^Keep pending cheques at or below (.+)$/);
+
+    if (postdated) {
+        return 'شيكات مؤجلة بحد أقصى ' + postdated[1] + ' يوماً';
+    }
+
+    if (pending) {
+        return 'أبقِ الشيكات المعلقة عند ' + pending[1] + ' أو أقل';
+    }
+
+    return ({
+        'Verify the bank and account before accepting': 'تحقق من البنك والحساب قبل قبول الشيك',
+        'Collect the overdue balance first': 'حصّل الرصيد المتأخر أولاً',
+        'Review again after a full payment': 'راجع الحالة من جديد بعد سداد كامل',
+    } as Record<string, string>)[condition] ?? condition;
 }
 
 /**
@@ -240,11 +297,11 @@ export function PartyCreditPanel({ party, ar }: { party: Party; ar: boolean }) {
                         {data.recommendation.advance_percent && <span>{ar ? 'دفعة مقدمة ' : 'Advance '}<b>{data.recommendation.advance_percent}%</b></span>}
                     </div>
 
-                    <p className="text-[var(--ac-text-soft)]">{data.recommendation.summary}</p>
+                    <p className="text-[var(--ac-text-soft)]">{summaryText(data.recommendation, ar)}</p>
 
                     {data.recommendation.conditions.length > 0 && (
                         <ul className="list-disc space-y-0.5 ps-5 text-[var(--ac-text-soft)]">
-                            {data.recommendation.conditions.map((condition) => <li key={condition}>{condition}</li>)}
+                            {data.recommendation.conditions.map((condition) => <li key={condition}>{conditionText(condition, ar)}</li>)}
                         </ul>
                     )}
 

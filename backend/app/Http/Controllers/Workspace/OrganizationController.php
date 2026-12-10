@@ -13,6 +13,7 @@ use App\Http\Requests\StoreOrganizationRequest;
 use App\Http\Requests\UpdateOrganizationRequest;
 use App\Http\Resources\OrganizationResource;
 use App\Models\Organization;
+use App\Services\Platform\StaffCommissionService;
 use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -46,10 +47,16 @@ class OrganizationController extends Controller
     public function store(
         StoreOrganizationRequest $request,
         CreateOrganization $createOrganization,
+        StaffCommissionService $staffCommissions,
     ): JsonResponse {
         $organization = $createOrganization->execute(
             $request->user(),
             $request->validated(),
+        );
+
+        $staffCommissions->claimReferral(
+            $organization,
+            $request->cookie('ac_ref'),
         );
 
         $request->session()->put(

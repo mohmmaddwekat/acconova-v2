@@ -15,6 +15,7 @@ import {
     Pencil,
     ReceiptText,
     RefreshCw,
+    RotateCcw,
     ShieldCheck,
     Sparkles,
     UsersRound,
@@ -54,6 +55,10 @@ type BillingAddon = {
 
 type BillingOverview = {
     payments_available: boolean;
+    billing_source: string | null;
+    payment_preference: 'card' | 'manual';
+    payment_mode: 'card' | 'manual';
+    payment_switch_at: string | null;
     plans: BillingPlanOption[];
     subscription: null | {
         plan_key: string | null;
@@ -359,8 +364,70 @@ export function BillingPanel() {
         }
     }
 
+    async function choosePaymentMethod(method: 'card' | 'manual'): Promise<void> {
+        if (actionLoading || overview?.payment_preference === method) return;
+        setActionLoading('method');
+        setActionError('');
+
+        try {
+            await apiRequest('/api/billing/payment-method', {
+                method: 'PUT',
+                body: JSON.stringify({ method }),
+            });
+            await refreshOverview(false);
+            setSuccessMessage(method === 'manual'
+                ? text('تم اختيار الدفع اليدوي. إن كان لديك اشتراك بطاقة فعّال، سيوقف النظام تجديده تلقائياً، ويبقى اشتراكك شغالاً حتى نهاية مدته ثم تنتقل لليدوي.', 'Manual payment selected. If you have an active card subscription, the system stops its renewal automatically; it keeps running until its period ends, then manual payment takes over.')
+                : text('تم اختيار الدفع بالبطاقة (Stripe). إن كانت مدتك اليدوية سارية، تبقى شغالة حتى نهايتها ثم تنتقل للبطاقة.', 'Card payment (Stripe) selected. If a manual period is still running, card payment starts when it ends.'));
+        } catch (failure) {
+            setActionError(failure instanceof ApiError
+                ? failure.message
+                : text('تعذر تغيير طريقة الدفع.', 'Could not change the payment method.'));
+        } finally {
+            setActionLoading('');
+        }
+    }
+
+    async function toggleRenewal(): Promise<void> {
+        if (actionLoading || ! overview?.subscription) return;
+
+        const stopping = ! overview.subscription.cancel_at_period_end;
+
+        if (stopping && ! window.confirm(text(
+            'سيتوقف الاشتراك عند نهاية المدة الحالية ولن يُجدَّد. هل تريد المتابعة؟',
+            'The subscription will end at the close of the current period and will not renew. Continue?',
+        ))) {
+            return;
+        }
+
+        setActionLoading('renewal');
+        setActionError('');
+
+        try {
+            await apiRequest(stopping ? '/api/billing/growth/cancel' : '/api/billing/growth/resume-renewal', {
+                method: 'POST',
+                body: JSON.stringify(stopping ? { reason: 'other' } : {}),
+            });
+            await refreshOverview(false);
+            setSuccessMessage(stopping
+                ? text('تم إيقاف التجديد. يبقى اشتراكك فعّالاً حتى نهاية المدة.', 'Renewal stopped. Your subscription stays active until the period ends.')
+                : text('تم استئناف التجديد.', 'Renewal resumed.'));
+        } catch (failure) {
+            setActionError(failure instanceof ApiError
+                ? failure.message
+                : text('تعذر تحديث التجديد.', 'Could not update renewal.'));
+        } finally {
+            setActionLoading('');
+        }
+    }
+
     async function startCheckout(plan: BillingPlanOption): Promise<void> {
         if (actionLoading) return;
+
+        if (overview?.payment_mode === 'manual') {
+            window.dispatchEvent(new Event('acconova:open-manual-payment'));
+            return;
+        }
+
         setActionLoading(`checkout:${plan.key}`);
         setActionError('');
 
@@ -707,7 +774,9 @@ export function BillingPanel() {
                                             <span className="text-xs font-bold text-[var(--acs-text)]">{text('الإجمالي عند التجديد', 'Total at renewal')}</span>
                                             <strong className="text-lg font-extrabold text-[var(--acs-accent)]">{money(recurringTotal, recurringCurrency, locale)}</strong>
                                         </div>
-                                        <p className="mt-1 text-[11px] leading-4 text-[var(--acs-text-muted)]">{text('قد تختلف فاتورة اليوم بسبب الفرق النسبي الذي يحسبه Stripe.', 'Today’s invoice can differ because Stripe applies proration.')}</p>
+                                        <p className="mt-1 text-[11px] leading-4 text-[var(--acs-text-muted)]">{overview.payment_mode === 'manual'
+                                            ? text('الدفع يدوي: كل زيادة أو تجديد يُرسل كطلب دفع، ويُفعَّل بعد موافقة الأدمن.', 'Manual payment: every increase or renewal is sent as a payment request and activated after admin approval.')
+                                            : text('قد تختلف فاتورة اليوم بسبب الفرق النسبي الذي يحسبه Stripe.', 'Today’s invoice can differ because Stripe applies proration.')}</p>
                                     </div>
                                     <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                                         <button
@@ -727,6 +796,15 @@ export function BillingPanel() {
                                             {actionLoading === 'sync' ? <LoaderCircle size={13} className="animate-spin" /> : <RefreshCw size={13} />}
                                             {text('مزامنة', 'Sync')}
                                         </button>
+                                        <button
+                                            type="button"
+                                            className={outlineButton + ' sm:col-span-2 lg:col-span-1 xl:col-span-2'}
+                                            disabled={actionLoading !== ''}
+                                            onClick={() => void toggleRenewal()}
+                                        >
+                                            {actionLoading === 'renewal' ? <LoaderCircle size={13} className="animate-spin" /> : <RotateCcw size={13} />}
+                                            {overview.subscription?.cancel_at_period_end ? text('استئناف التجديد', 'Resume renewal') : text('إلغاء الاشتراك (إيقاف التجديد)', 'Cancel subscription (stop renewal)')}
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -736,7 +814,7 @@ export function BillingPanel() {
                     <section className="grid gap-3 md:grid-cols-3">
                         <ResourceCard
                             icon={UsersRound}
-                            label={text('الموظفون / المقاعد', 'Employees / seats')}
+                            label={text('المستخدمون والموظفون / المقاعد', 'Users and employees / seats')}
                             value={`${overview.usage.seats.used} / ${overview.usage.seats.limit ?? '∞'}`}
                             meta={text('المقاعد المستخدمة من الحد المتاح.', 'Seats used from the available limit.')}
                             usagePercent={seatsPercent}
@@ -780,9 +858,38 @@ export function BillingPanel() {
                                     </div>
                                 </div>
                             </div>
+                            <div className="px-5 pt-4">
+                                <div className="grid grid-cols-2 gap-1 rounded-[12px] border border-[var(--acs-line)] bg-[var(--acs-surface-soft)] p-1">
+                                    {(['card', 'manual'] as const).map(method => (
+                                        <button
+                                            key={method}
+                                            type="button"
+                                            disabled={actionLoading !== ''}
+                                            onClick={() => void choosePaymentMethod(method)}
+                                            className={[
+                                                'rounded-[9px] px-3 py-2 text-xs font-bold transition',
+                                                overview.payment_preference === method
+                                                    ? 'bg-[var(--acs-accent)] text-white shadow-sm'
+                                                    : 'text-[var(--acs-text-muted)] hover:text-[var(--acs-text)]',
+                                            ].join(' ')}
+                                        >
+                                            {method === 'card' ? text('بطاقة (Stripe)', 'Card (Stripe)') : text('يدوي (تحويل / نقدي)', 'Manual (transfer / cash)')}
+                                        </button>
+                                    ))}
+                                </div>
+                                <p className="mt-2 text-[11px] leading-4 text-[var(--acs-text-muted)]">{text('اختر مرة واحدة: الاشتراك والمقاعد والتخزين ورصيد AI كلها تتبع هذه الطريقة.', 'Choose once: the subscription, seats, storage and AI credits all follow this method.')}</p>
+                                {overview.payment_switch_at && (
+                                    <p className="mt-2 rounded-[10px] border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold leading-4 text-amber-600">
+                                        {text(
+                                            `ستنتقل إلى ${overview.payment_preference === 'manual' ? 'الدفع اليدوي' : 'الدفع بالبطاقة'} بتاريخ ${dateLabel(overview.payment_switch_at, locale)}. حتى ذلك الوقت تستمر الطريقة الحالية.`,
+                                            `Switches to ${overview.payment_preference === 'manual' ? 'manual payment' : 'card payment'} on ${dateLabel(overview.payment_switch_at, locale)}. The current method runs until then.`,
+                                        )}
+                                    </p>
+                                )}
+                            </div>
                             <div className="flex items-center justify-between gap-3 p-5">
                                 <div>
-                                    <strong className="text-[13px] text-[var(--acs-text)]">{overview.payment_method ? `${overview.payment_method.brand ?? text('بطاقة', 'Card')} •••• ${overview.payment_method.last4}` : text('لا توجد بطاقة محفوظة', 'No saved card')}</strong>
+                                    <strong className="text-[13px] text-[var(--acs-text)]">{overview.payment_mode === 'manual' ? text('دفع يدوي (تحويل بنكي / نقدي)', 'Manual payment (bank transfer / cash)') : overview.payment_method ? `${overview.payment_method.brand ?? text('بطاقة', 'Card')} •••• ${overview.payment_method.last4}` : text('لا توجد بطاقة محفوظة', 'No saved card')}</strong>
                                     {overview.payment_method?.expires_month && overview.payment_method.expires_year && (
                                         <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('تنتهي', 'Expires')} {overview.payment_method.expires_month}/{overview.payment_method.expires_year}</p>
                                     )}
@@ -791,10 +898,12 @@ export function BillingPanel() {
                                     type="button"
                                     className={outlineButton}
                                     disabled={actionLoading !== '' || ! overview.payments_available}
-                                    onClick={() => void openPaymentPortal()}
+                                    onClick={() => overview.payment_mode === 'manual'
+                                        ? window.dispatchEvent(new Event('acconova:open-manual-payment'))
+                                        : void openPaymentPortal()}
                                 >
                                     {actionLoading === 'payment' ? <LoaderCircle size={12} className="animate-spin" /> : <CreditCard size={12} />}
-                                    {text('تحديث وسيلة الدفع', 'Update payment')}
+                                    {overview.payment_mode === 'manual' ? text('إرسال طلب دفع', 'Send a payment request') : text('تحديث وسيلة الدفع', 'Update payment')}
                                 </button>
                             </div>
                         </article>
@@ -948,6 +1057,7 @@ export function BillingPanel() {
                         ? storageAddon
                         : null}
                 credits={overview.ai_credits}
+                manual={overview.payment_mode === 'manual'}
                 locale={locale}
                 onClose={() => setPurchaseKind(null)}
                 onCompleted={async message => {
@@ -963,6 +1073,7 @@ export function BillingPanel() {
                 currentInterval={overview.subscription?.interval ?? null}
                 usedSeats={overview.usage.seats.used}
                 currentSeatLimit={overview.usage.seats.limit}
+                manual={overview.payment_mode === 'manual'}
                 locale={locale}
                 onClose={() => setPlanDialogOpen(false)}
                 onCompleted={async message => {

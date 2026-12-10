@@ -103,7 +103,6 @@ class ReportOverviewController extends Controller
             'physical' => $physical,
             'can_confirm_physical' => FinanceAuthorization::allows($request->user(), 'finance.cash.correct'),
             ...$data,
-            'electricity' => app(ElectricityExpenseReportService::class)->forRange($from, $to, $data['opening_date']),
             'today' => $cash->forRange($today, $today)['closing'],
             'as_of' => $today->toDateString(),
         ]]);

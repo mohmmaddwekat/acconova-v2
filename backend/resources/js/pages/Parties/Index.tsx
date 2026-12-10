@@ -1001,6 +1001,21 @@ function PartiesWorkspace() {
     const parties =
         response?.data ?? [];
 
+    const detailPartyPosition = detailParty
+        ? parties.findIndex((item) => item.id === detailParty.id)
+        : -1;
+
+    const partySiblings = detailPartyPosition < 0
+        ? undefined
+        : {
+            previous: detailPartyPosition > 0
+                ? { onSelect: () => setDetailParty(parties[detailPartyPosition - 1]) }
+                : null,
+            next: detailPartyPosition < parties.length - 1
+                ? { onSelect: () => setDetailParty(parties[detailPartyPosition + 1]) }
+                : null,
+        };
+
     const total =
         response?.meta.total ??
         0;
@@ -1878,6 +1893,7 @@ function PartiesWorkspace() {
                 )}
 
                 <PartyDetailDrawer
+                    siblings={partySiblings}
                     open={
                         detailDrawerOpen
                         && detailParty !==

@@ -38,6 +38,7 @@ final class BillingManualPaymentRequestController extends Controller
             ? BillingManualPayment::query()
                 ->where('organization_id', $organization->id)
                 ->where('status', 'pending')
+                ->whereNull('addon_key')
                 ->latest('requested_at')
                 ->latest('id')
                 ->first()
@@ -96,6 +97,7 @@ final class BillingManualPaymentRequestController extends Controller
         $payment = BillingManualPayment::query()
             ->where('organization_id', $organization->id)
             ->where('status', 'pending')
+            ->whereNull('addon_key')
             ->latest('id')
             ->first();
 

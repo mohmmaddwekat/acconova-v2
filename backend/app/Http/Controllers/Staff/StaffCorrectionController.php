@@ -99,6 +99,7 @@ class StaffCorrectionController extends Controller
 
                 'notes' => [
                     'sometimes',
+                    'nullable',
                     'string',
                     'max:2000',
                 ],
@@ -231,9 +232,9 @@ class StaffCorrectionController extends Controller
                         );
                 }
 
-                $row->notes =
-                    $data['notes']
-                    ?? $row->notes;
+                if (array_key_exists('notes', $data)) {
+                    $row->notes = $data['notes'];
+                }
 
                 $row->save();
 

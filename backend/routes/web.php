@@ -70,6 +70,7 @@ use App\Services\Finance\FinanceAuthorization;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -141,9 +142,17 @@ Route::middleware(
 
     Route::get(
         '/register',
-        fn () => Inertia::render(
-            'Auth/Register',
-        ),
+        function (Request $request) {
+            $referral = strtoupper(trim((string) $request->query('ref', '')));
+
+            if (preg_match('/^[A-Z0-9]{4,24}$/', $referral) === 1) {
+                Cookie::queue('ac_ref', $referral, 60 * 24 * 30);
+            }
+
+            return Inertia::render(
+                'Auth/Register',
+            );
+        },
     )->name(
         'register',
     );

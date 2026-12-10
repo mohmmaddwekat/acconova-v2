@@ -22,6 +22,29 @@ import {
     type WorkspaceRecordKind,
 } from '@/lib/workspaceRecords';
 
+export type RecordSibling = { href?: string; onSelect?: () => void };
+
+export type RecordSiblings = {
+    previous: RecordSibling | null;
+    next: RecordSibling | null;
+};
+
+function goTo(target: RecordSibling | null): void {
+    if (! target) {
+        return;
+    }
+
+    if (target.onSelect) {
+        target.onSelect();
+
+        return;
+    }
+
+    if (target.href) {
+        router.visit(target.href);
+    }
+}
+
 export function RecordQuickActions({
     recordKey,
     kind,
@@ -29,6 +52,7 @@ export function RecordQuickActions({
     detail,
     href,
     ar,
+    siblings,
 }: {
     recordKey: string;
     kind: WorkspaceRecordKind;
@@ -36,6 +60,8 @@ export function RecordQuickActions({
     detail?: string | null;
     href: string;
     ar: boolean;
+    /** When given, the arrows follow this list order instead of the recently opened records. */
+    siblings?: RecordSiblings;
 }) {
     const organizationId =
         usePage<AppPageProps>()
@@ -52,15 +78,15 @@ export function RecordQuickActions({
             organizationId,
         );
 
-    const {
-        previous,
-        next,
-    } =
+    const history =
         useRecordNavigation(
             organizationId,
             kind,
             recordKey,
         );
+
+    const previous = siblings ? siblings.previous : history.previous;
+    const next = siblings ? siblings.next : history.next;
 
     const favorite =
         favorites.some(
@@ -101,11 +127,7 @@ export function RecordQuickActions({
             <button
                 type="button"
                 disabled={! previous}
-                onClick={() =>
-                    previous
-                        && router.visit(
-                            previous.href,
-                        )}
+                onClick={() => goTo(previous)}
                 title={ar
                     ? 'السجل السابق'
                     : 'Previous record'}
@@ -119,11 +141,7 @@ export function RecordQuickActions({
             <button
                 type="button"
                 disabled={! next}
-                onClick={() =>
-                    next
-                        && router.visit(
-                            next.href,
-                        )}
+                onClick={() => goTo(next)}
                 title={ar
                     ? 'السجل التالي'
                     : 'Next record'}

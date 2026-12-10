@@ -1,5 +1,7 @@
+import { PlatformSettingsForms, type PlatformSettingsData } from '@/components/admin/PlatformSettingsForms';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { apiRequest } from '@/lib/http';
+import { AdminShell } from '@/layouts/AdminShell';
 import { useLocale } from '@/lib/i18n';
 import { setLocale } from '@/lib/locale';
 import { Head, Link } from '@inertiajs/react';
@@ -139,6 +141,7 @@ type Props = {
     website: WebsiteRow[];
     contacts: ContactMessage[];
     system: SystemInfo;
+    settings: PlatformSettingsData | null;
 };
 
 const card = 'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900';
@@ -280,73 +283,11 @@ export default function PlatformAdmin(props: Props) {
     return (
         <>
             <Head title={`${title} | AccoNova Admin`} />
-            <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-                <div className="grid min-h-screen lg:grid-cols-[260px_1fr]">
-                    <aside className="border-e border-slate-200 bg-[#162235] text-white dark:border-slate-800">
-                        <div className="sticky top-0 flex min-h-screen flex-col p-4">
-                            <Link href="/" className="flex items-center gap-3 rounded-xl px-3 py-3">
-                                <span className="grid size-10 place-items-center rounded-xl bg-sky-500 font-black">A</span>
-                                <div>
-                                    <strong className="block">AccoNova</strong>
-                                    <span className="text-[11px] text-slate-300">Platform Admin</span>
-                                </div>
-                            </Link>
-
-                            <nav className="mt-6 space-y-1">
-                                {nav.map(([key, label, Icon]) => (
-                                    <Link
-                                        key={key}
-                                        href={key === 'overview' ? '/admin' : `/admin/${key}`}
-                                        className={[
-                                            'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition',
-                                            props.section === key
-                                                ? 'bg-sky-500 text-white shadow-lg shadow-sky-950/20'
-                                                : 'text-slate-300 hover:bg-white/10 hover:text-white',
-                                        ].join(' ')}
-                                    >
-                                        <Icon size={17} />
-                                        {label}
-                                    </Link>
-                                ))}
-                            </nav>
-
-                            <div className="mt-auto space-y-2 border-t border-white/10 pt-4">
-                                <p className="truncate px-3 text-[11px] text-slate-400">{props.adminEmail}</p>
-                                <button
-                                    type="button"
-                                    onClick={() => setLocale(ar ? 'en' : 'ar')}
-                                    className="w-full rounded-xl border border-white/15 px-3 py-2 text-start text-xs text-slate-200 hover:bg-white/10"
-                                >
-                                    {ar ? 'English' : 'العربية'}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={logout}
-                                    disabled={logoutBusy}
-                                    className="flex w-full items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-50"
-                                >
-                                    <LogOut size={14} />
-                                    {text('تسجيل الخروج', 'Sign out')}
-                                </button>
-                            </div>
-                        </div>
-                    </aside>
-
-                    <main className="min-w-0 p-4 sm:p-6 lg:p-8">
-                        <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600">AccoNova Control Center</p>
-                                <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{title}</h1>
-                            </div>
-                            <div className="flex gap-2">
-                                <a href="/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold shadow-sm dark:border-slate-700 dark:bg-slate-900">
-                                    <Globe2 size={14} /> {text('فتح الموقع', 'Open website')}
-                                </a>
-                                <Link href="/app" className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-white shadow-sm">
-                                    <ExternalLink size={14} /> {text('فتح التطبيق', 'Open app')}
-                                </Link>
-                            </div>
-                        </header>
+            <AdminShell active={props.section} adminEmail={props.adminEmail}>
+                <header className="mb-6">
+                    <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600 dark:text-sky-400">AccoNova Control Center</p>
+                    <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{title}</h1>
+                </header>
 
                         {props.section === 'overview' && (
                             <div className="space-y-6">
@@ -362,7 +303,7 @@ export default function PlatformAdmin(props: Props) {
                                         <div className="flex items-center justify-between gap-3">
                                             <div>
                                                 <h2 className="font-extrabold">{text('خريطة إدارة المنصة', 'Platform management map')}</h2>
-                                                <p className="mt-1 text-sm text-slate-500">{text('هذه هي المناطق التي تحتاجها لإدارة SaaS من التسجيل حتى الاشتراك والدعم.', 'These are the core surfaces for running the SaaS from signup through billing and support.')}</p>
+                                                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{text('هذه هي المناطق التي تحتاجها لإدارة SaaS من التسجيل حتى الاشتراك والدعم.', 'These are the core surfaces for running the SaaS from signup through billing and support.')}</p>
                                             </div>
                                             <Sparkles className="text-sky-500" size={20} />
                                         </div>
@@ -381,11 +322,11 @@ export default function PlatformAdmin(props: Props) {
                                             <Mail className="text-sky-500" size={19} />
                                             <div>
                                                 <h2 className="font-extrabold">{text('رسائل جديدة', 'New website enquiries')}</h2>
-                                                <p className="text-sm text-slate-500">{text('عملاء محتملون من صفحة التواصل.', 'Leads captured from the public contact page.')}</p>
+                                                <p className="text-sm text-slate-500 dark:text-slate-400">{text('عملاء محتملون من صفحة التواصل.', 'Leads captured from the public contact page.')}</p>
                                             </div>
                                         </div>
                                         <div className="mt-6 text-5xl font-black">{props.overview.new_contacts}</div>
-                                        <Link href="/admin/contacts" className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-sky-600">
+                                        <Link href="/admin/contacts" className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-sky-600 dark:text-sky-400">
                                             {text('فتح صندوق التواصل', 'Open contact inbox')} <ExternalLink size={14} />
                                         </Link>
                                     </section>
@@ -406,7 +347,7 @@ export default function PlatformAdmin(props: Props) {
                                     : <>
                                         <section className={`${card} p-4`}>
                                             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-                                                <div><h2 className="font-extrabold">{text('دعم أمان المستخدمين', 'User security support')}</h2><p className="mt-1 text-xs text-slate-500">{text('إصدار كلمة مؤقتة يتطلب كلمة مرور Platform Admin الحالية، يلغي جلسات المستخدم ويجبره على إنشاء كلمة جديدة عند أول دخول.', 'Issuing a temporary password requires your current Platform Admin password, revokes the user sessions and forces a new password on first login.')}</p></div>
+                                                <div><h2 className="font-extrabold">{text('دعم أمان المستخدمين', 'User security support')}</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{text('إصدار كلمة مؤقتة يتطلب كلمة مرور Platform Admin الحالية، يلغي جلسات المستخدم ويجبره على إنشاء كلمة جديدة عند أول دخول.', 'Issuing a temporary password requires your current Platform Admin password, revokes the user sessions and forces a new password on first login.')}</p></div>
                                                 <label className="w-full max-w-sm text-xs font-bold">{text('كلمة مرورك الحالية', 'Your current password')}<PasswordInput value={supportPassword} onChange={event => setSupportPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2.5 outline-none focus:border-sky-500 dark:border-slate-700" autoComplete="current-password" /></label>
                                             </div>
                                             {temporaryCredential && <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100"><div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{text('كلمة مؤقتة — تظهر مرة واحدة', 'Temporary password — shown once')}</strong><p className="mt-1 text-xs">{temporaryCredential.name} · {temporaryCredential.email} · {new Date(temporaryCredential.expiresAt).toLocaleString()}</p></div><button onClick={() => void navigator.clipboard.writeText(temporaryCredential.password)} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold dark:border-amber-700">{text('نسخ', 'Copy')}</button></div><code dir="ltr" className="mt-3 block break-all rounded-lg bg-white/70 p-3 font-bold dark:bg-black/20">{temporaryCredential.password}</code></div>}
@@ -424,14 +365,14 @@ export default function PlatformAdmin(props: Props) {
                                     <section key={plan.key} className={`${card} p-5 ${plan.recommended ? 'ring-2 ring-sky-400' : ''}`}>
                                         <div className="flex items-start justify-between gap-3">
                                             <div>
-                                                <p className="text-xs font-bold uppercase text-sky-600">{plan.key}</p>
+                                                <p className="text-xs font-bold uppercase text-sky-600 dark:text-sky-400">{plan.key}</p>
                                                 <h2 className="mt-1 text-xl font-black">{ar ? plan.name_ar : plan.name_en}</h2>
                                             </div>
-                                            {plan.recommended && <span className="rounded-full bg-sky-100 px-2.5 py-1 text-[10px] font-black text-sky-700">{text('موصى بها', 'Recommended')}</span>}
+                                            {plan.recommended && <span className="rounded-full bg-sky-100 dark:bg-sky-950 px-2.5 py-1 text-[10px] font-black text-sky-700 dark:text-sky-300">{text('موصى بها', 'Recommended')}</span>}
                                         </div>
                                         <div className="mt-5 flex items-end gap-2">
                                             <strong className="text-3xl font-black">{formatMoney(plan.monthly_minor, plan.currency, locale)}</strong>
-                                            <span className="pb-1 text-sm text-slate-500">/{text('شهر', 'month')}</span>
+                                            <span className="pb-1 text-sm text-slate-500 dark:text-slate-400">/{text('شهر', 'month')}</span>
                                         </div>
                                         <div className="mt-4 space-y-2 text-sm">
                                             <InfoRow label={text('المقاعد', 'Seats')} value={String(plan.seats ?? '—')} />
@@ -452,14 +393,14 @@ export default function PlatformAdmin(props: Props) {
                             <section className={`${card} overflow-hidden`}>
                                 <div className="border-b border-slate-200 p-5 dark:border-slate-700">
                                     <h2 className="font-extrabold">{text('جميع صفحات الموقع العامة', 'All public website pages')}</h2>
-                                    <p className="mt-1 text-sm text-slate-500">{text('افتح أي صفحة لمراجعة المحتوى والتصميم والترجمة.', 'Open any page to review its content, design and translation.')}</p>
+                                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{text('افتح أي صفحة لمراجعة المحتوى والتصميم والترجمة.', 'Open any page to review its content, design and translation.')}</p>
                                 </div>
                                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
                                     {props.website.map(item => (
                                         <div key={item.path} className="flex flex-wrap items-center justify-between gap-3 p-4">
                                             <div>
                                                 <strong>{item.name}</strong>
-                                                <p className="mt-1 text-xs text-slate-500">{item.purpose}</p>
+                                                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{item.purpose}</p>
                                             </div>
                                             <a href={item.path} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold dark:border-slate-700">
                                                 {item.path} <ExternalLink size={13} />
@@ -474,7 +415,7 @@ export default function PlatformAdmin(props: Props) {
                             <div className="space-y-4">
                                 <section className={`${card} p-5`}>
                                     <h2 className="font-extrabold">{text('اكتشاف محركات البحث وأدوات AI', 'Search & AI discovery')}</h2>
-                                    <p className="mt-1 text-sm text-slate-500">{text('الأسطح العامة التي تساعد Google ومحركات الإجابة والـAI على فهم AccoNova.', 'Public surfaces that help Google, answer engines and AI systems understand AccoNova.')}</p>
+                                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{text('الأسطح العامة التي تساعد Google ومحركات الإجابة والـAI على فهم AccoNova.', 'Public surfaces that help Google, answer engines and AI systems understand AccoNova.')}</p>
                                     <div className="mt-5 grid gap-3 sm:grid-cols-3">
                                         <SeoLink href="/sitemap.xml" label="sitemap.xml" />
                                         <SeoLink href="/robots.txt" label="robots.txt" />
@@ -488,7 +429,7 @@ export default function PlatformAdmin(props: Props) {
                                         <InfoRow label="HTTPS" value={props.system.https_ready ? text('جاهز', 'Ready') : text('غير جاهز', 'Not ready')} />
                                         <InfoRow label={text('صفحات SEO العامة', 'Public SEO pages')} value={String(props.website.length)} />
                                     </div>
-                                    <p className="mt-4 text-sm text-slate-500">{text('بعد وضع الدومين الحقيقي: اربط Google Search Console وBing Webmaster Tools وارفع sitemap.xml. هذه خطوة نشر خارج الكود ولا يمكن للوحة تنفيذها قبل وجود الدومين.', 'After the real domain is live, connect Google Search Console and Bing Webmaster Tools and submit sitemap.xml. That is a deployment/account step outside the codebase.')}</p>
+                                    <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">{text('بعد وضع الدومين الحقيقي: اربط Google Search Console وBing Webmaster Tools وارفع sitemap.xml. هذه خطوة نشر خارج الكود ولا يمكن للوحة تنفيذها قبل وجود الدومين.', 'After the real domain is live, connect Google Search Console and Bing Webmaster Tools and submit sitemap.xml. That is a deployment/account step outside the codebase.')}</p>
                                 </section>
                             </div>
                         )}
@@ -496,7 +437,7 @@ export default function PlatformAdmin(props: Props) {
                         {props.section === 'contacts' && (
                             <div className="space-y-4">
                                 {contacts.length === 0 ? (
-                                    <section className={`${card} p-8 text-center text-slate-500`}>{text('لا توجد رسائل بعد، أو تحتاج تشغيل migration أولًا.', 'No messages yet, or the contact-message migration still needs to run.')}</section>
+                                    <section className={`${card} p-8 text-center text-slate-500 dark:text-slate-400`}>{text('لا توجد رسائل بعد، أو تحتاج تشغيل migration أولًا.', 'No messages yet, or the contact-message migration still needs to run.')}</section>
                                 ) : contacts.map(message => (
                                     <section key={message.id} className={`${card} p-5`}>
                                         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -505,7 +446,7 @@ export default function PlatformAdmin(props: Props) {
                                                     <strong className="text-base">{message.subject}</strong>
                                                     <StatusBadge status={message.status} ar={ar} />
                                                 </div>
-                                                <p className="mt-1 text-sm text-slate-500">{message.name} · {message.email}{message.company ? ` · ${message.company}` : ''}</p>
+                                                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{message.name} · {message.email}{message.company ? ` · ${message.company}` : ''}</p>
                                                 <p className="mt-1 text-xs text-slate-400">{formatDate(message.created_at, locale)} · {message.locale.toUpperCase()}</p>
                                             </div>
                                             <div className="flex gap-2">
@@ -534,11 +475,13 @@ export default function PlatformAdmin(props: Props) {
                             </div>
                         )}
 
+                        {props.section === 'settings' && props.settings && <PlatformSettingsForms settings={props.settings} />}
+
                         {props.section === 'settings' && (
                             <div className="grid gap-4 lg:grid-cols-2">
                                 <section className={`${card} p-5`}>
                                     <h2 className="font-extrabold">{text('وصول Platform Admin', 'Platform Admin access')}</h2>
-                                    <p className="mt-2 text-sm text-slate-500">{text('في الإنتاج يجب تحديد حسابات الإدارة صراحةً. لا تعتمد على أدوار المؤسسات للوصول إلى إدارة المنصة كلها.', 'Production platform admins must be explicitly allowlisted. Workspace roles should not grant global SaaS administration.')}</p>
+                                    <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{text('في الإنتاج يجب تحديد حسابات الإدارة صراحةً. لا تعتمد على أدوار المؤسسات للوصول إلى إدارة المنصة كلها.', 'Production platform admins must be explicitly allowlisted. Workspace roles should not grant global SaaS administration.')}</p>
                                     <code className="mt-4 block rounded-xl bg-slate-950 p-4 text-xs text-slate-100">PLATFORM_ADMIN_EMAILS=you@example.com</code>
                                     <InfoRow label={text('عدد حسابات الإدارة المضبوطة', 'Configured admin emails')} value={String(props.system.admin_email_count ?? 0)} />
                                     <InfoRow label={text('تجاوز محلي للتطوير', 'Local development bypass')} value={props.system.local_admin_bypass ? text('مفعل', 'Enabled') : text('معطل', 'Disabled')} />
@@ -558,33 +501,31 @@ export default function PlatformAdmin(props: Props) {
                                 </section>
                             </div>
                         )}
-                    </main>
-                </div>
-            </div>
+            </AdminShell>
         </>
     );
 }
 
 function Metric({ icon: Icon, label, value, meta }: { icon: typeof Users; label: string; value: string; meta: string }) {
-    return <section className={`${card} p-5`}><div className="flex items-center justify-between"><span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Icon size={18} /></span><Activity size={15} className="text-slate-300" /></div><p className="mt-5 text-xs font-bold text-slate-500">{label}</p><strong className="mt-1 block text-3xl font-black">{value}</strong><p className="mt-2 text-xs text-slate-400">{meta}</p></section>;
+    return <section className={`${card} p-5`}><div className="flex items-center justify-between"><span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Icon size={18} /></span><Activity size={15} className="text-slate-300" /></div><p className="mt-5 text-xs font-bold text-slate-500 dark:text-slate-400">{label}</p><strong className="mt-1 block text-3xl font-black">{value}</strong><p className="mt-2 text-xs text-slate-400">{meta}</p></section>;
 }
 
 function OrganizationsTable({ rows, locale, ar }: { rows: OrganizationRow[]; locale: string; ar: boolean }) {
-    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[760px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المؤسسة' : 'Organization'}</th><th className="p-3 text-start">{ar ? 'الأعضاء' : 'Members'}</th><th className="p-3 text-start">{ar ? 'الباقة' : 'Plan'}</th><th className="p-3 text-start">{ar ? 'الاشتراك' : 'Subscription'}</th><th className="p-3 text-start">{ar ? 'أُنشئت' : 'Created'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500">{row.id}</td><td className="p-3 font-bold">{row.name}</td><td className="p-3">{row.members}</td><td className="p-3">{row.plan ?? '—'}</td><td className="p-3"><StatusBadge status={(row.subscription_status ?? 'none') as any} ar={ar} /></td><td className="p-3 text-slate-500">{formatDate(row.created_at, locale)}</td></tr>)}</tbody></table></section>;
+    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[760px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المؤسسة' : 'Organization'}</th><th className="p-3 text-start">{ar ? 'الأعضاء' : 'Members'}</th><th className="p-3 text-start">{ar ? 'الباقة' : 'Plan'}</th><th className="p-3 text-start">{ar ? 'الاشتراك' : 'Subscription'}</th><th className="p-3 text-start">{ar ? 'أُنشئت' : 'Created'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500 dark:text-slate-400">{row.id}</td><td className="p-3 font-bold">{row.name}</td><td className="p-3">{row.members}</td><td className="p-3">{row.plan ?? '—'}</td><td className="p-3"><StatusBadge status={(row.subscription_status ?? 'none') as any} ar={ar} /></td><td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(row.created_at, locale)}</td></tr>)}</tbody></table></section>;
 }
 
 function UsersTable({ rows, locale, ar, onReset, busyUser, canReset }: { rows: UserRow[]; locale: string; ar: boolean; onReset: (user: UserRow) => void; busyUser: number | null; canReset: boolean }) {
-    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[1040px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المستخدم' : 'User'}</th><th className="p-3 text-start">{ar ? 'التحقق' : 'Verified'}</th><th className="p-3 text-start">{ar ? 'العضويات' : 'Memberships'}</th><th className="p-3 text-start">{ar ? 'حالة الأمان' : 'Security'}</th><th className="p-3 text-start">{ar ? 'آخر دخول' : 'Last login'}</th><th className="p-3 text-start">{ar ? 'إجراء' : 'Action'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500">{row.id}</td><td className="p-3"><strong className="block">{row.name}</strong><span className="text-xs text-slate-500">{row.email}</span><span className="mt-1 block text-[10px] text-sky-600">{row.platform_role}</span></td><td className="p-3">{row.verified ? '✓' : '—'}</td><td className="p-3">{row.memberships}</td><td className="p-3">{row.must_change_password ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">{ar ? 'تغيير مطلوب' : 'Change required'}</span> : <span className="text-xs text-emerald-600">{ar ? 'طبيعي' : 'Normal'}</span>}</td><td className="p-3 text-slate-500">{formatDate(row.last_login_at, locale)}</td><td className="p-3"><button disabled={!canReset || busyUser === row.id} onClick={() => onReset(row)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-sky-400 disabled:opacity-40 dark:border-slate-700">{busyUser === row.id ? '…' : (ar ? 'كلمة مؤقتة' : 'Temp password')}</button></td></tr>)}</tbody></table></section>;
+    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[1040px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المستخدم' : 'User'}</th><th className="p-3 text-start">{ar ? 'التحقق' : 'Verified'}</th><th className="p-3 text-start">{ar ? 'العضويات' : 'Memberships'}</th><th className="p-3 text-start">{ar ? 'حالة الأمان' : 'Security'}</th><th className="p-3 text-start">{ar ? 'آخر دخول' : 'Last login'}</th><th className="p-3 text-start">{ar ? 'إجراء' : 'Action'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500 dark:text-slate-400">{row.id}</td><td className="p-3"><strong className="block">{row.name}</strong><span className="text-xs text-slate-500 dark:text-slate-400">{row.email}</span><span className="mt-1 block text-[10px] text-sky-600 dark:text-sky-400">{row.platform_role}</span></td><td className="p-3">{row.verified ? '✓' : '—'}</td><td className="p-3">{row.memberships}</td><td className="p-3">{row.must_change_password ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">{ar ? 'تغيير مطلوب' : 'Change required'}</span> : <span className="text-xs text-emerald-600">{ar ? 'طبيعي' : 'Normal'}</span>}</td><td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(row.last_login_at, locale)}</td><td className="p-3"><button disabled={!canReset || busyUser === row.id} onClick={() => onReset(row)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-sky-400 disabled:opacity-40 dark:border-slate-700">{busyUser === row.id ? '…' : (ar ? 'كلمة مؤقتة' : 'Temp password')}</button></td></tr>)}</tbody></table></section>;
 }
 
 function SubscriptionsTable({ rows, locale, ar }: { rows: SubscriptionRow[]; locale: string; ar: boolean }) {
-    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[980px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:bg-slate-800"><tr><th className="p-3 text-start">{ar ? 'المؤسسة' : 'Organization'}</th><th className="p-3 text-start">{ar ? 'الباقة' : 'Plan'}</th><th className="p-3 text-start">{ar ? 'الحالة' : 'Status'}</th><th className="p-3 text-start">{ar ? 'السعر' : 'Price'}</th><th className="p-3 text-start">{ar ? 'الدورة' : 'Interval'}</th><th className="p-3 text-start">{ar ? 'التجديد' : 'Renews'}</th><th className="p-3 text-start">{ar ? 'الدفع' : 'Payment'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 font-bold">{row.organization ?? `#${row.organization_id}`}</td><td className="p-3">{row.plan ?? '—'}</td><td className="p-3"><StatusBadge status={(row.status ?? 'none') as any} ar={ar} /></td><td className="p-3">{row.amount_minor !== null && row.currency ? formatMoney(row.amount_minor * row.quantity, row.currency, locale) : '—'}</td><td className="p-3">{row.interval ?? '—'}</td><td className="p-3 text-slate-500">{formatDate(row.renews_at, locale)}{row.cancel_at_period_end ? ` · ${ar ? 'سيلغى' : 'cancels'}` : ''}</td><td className="p-3">{row.payment_last4 ? `${row.payment_brand ?? 'card'} •••• ${row.payment_last4}` : '—'}</td></tr>)}</tbody></table></section>;
+    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[980px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-800"><tr><th className="p-3 text-start">{ar ? 'المؤسسة' : 'Organization'}</th><th className="p-3 text-start">{ar ? 'الباقة' : 'Plan'}</th><th className="p-3 text-start">{ar ? 'الحالة' : 'Status'}</th><th className="p-3 text-start">{ar ? 'السعر' : 'Price'}</th><th className="p-3 text-start">{ar ? 'الدورة' : 'Interval'}</th><th className="p-3 text-start">{ar ? 'التجديد' : 'Renews'}</th><th className="p-3 text-start">{ar ? 'الدفع' : 'Payment'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 font-bold">{row.organization ?? `#${row.organization_id}`}</td><td className="p-3">{row.plan ?? '—'}</td><td className="p-3"><StatusBadge status={(row.status ?? 'none') as any} ar={ar} /></td><td className="p-3">{row.amount_minor !== null && row.currency ? formatMoney(row.amount_minor * row.quantity, row.currency, locale) : '—'}</td><td className="p-3">{row.interval ?? '—'}</td><td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(row.renews_at, locale)}{row.cancel_at_period_end ? ` · ${ar ? 'سيلغى' : 'cancels'}` : ''}</td><td className="p-3">{row.payment_last4 ? `${row.payment_brand ?? 'card'} •••• ${row.payment_last4}` : '—'}</td></tr>)}</tbody></table></section>;
 }
 
 function StatusBadge({ status, ar }: { status: string; ar: boolean }) {
     const map: Record<string, [string, string, string]> = {
         active: ['نشط', 'Active', 'bg-emerald-100 text-emerald-700'],
-        trialing: ['تجريبي', 'Trialing', 'bg-sky-100 text-sky-700'],
+        trialing: ['تجريبي', 'Trialing', 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'],
         new: ['جديد', 'New', 'bg-amber-100 text-amber-700'],
         read: ['مقروء', 'Read', 'bg-slate-100 text-slate-700'],
         resolved: ['تمت المعالجة', 'Resolved', 'bg-emerald-100 text-emerald-700'],
@@ -601,11 +542,11 @@ function SystemChecklist({ rows, ar }: { rows: readonly (readonly [string, boole
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
-    return <div className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm last:border-0 dark:border-slate-800"><span className="text-slate-500">{label}</span><strong className="text-end">{value}</strong></div>;
+    return <div className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm last:border-0 dark:border-slate-800"><span className="text-slate-500 dark:text-slate-400">{label}</span><strong className="text-end">{value}</strong></div>;
 }
 
 function InfoBox({ label, value }: { label: string; value: string }) {
-    return <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700"><span className="text-xs text-slate-500">{label}</span><strong className="mt-1 block">{value}</strong></div>;
+    return <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700"><span className="text-xs text-slate-500 dark:text-slate-400">{label}</span><strong className="mt-1 block">{value}</strong></div>;
 }
 
 function SeoLink({ href, label }: { href: string; label: string }) {

@@ -489,11 +489,7 @@ class ReportOverviewTest extends TestCase
         $range = '?from='.$date.'&to='.$date;
         $cash = $this->getJson('/api/reports/cash-box'.$range)->assertOk()->json('data');
         $this->assertEquals(1750, $cash['outgoing']);
-        $this->assertEquals(675, $cash['electricity']['total']);
-        $this->assertEquals(4, $cash['electricity']['count']);
-        $this->assertEquals(650, $cash['electricity']['review_total']);
-        $this->assertEquals(3, $cash['electricity']['review_count']);
-        $this->assertEquals(75, collect($cash['electricity']['rows'])->firstWhere('number', 'EL-3')['amount']);
+        $this->assertArrayNotHasKey('electricity', $cash);
         $income = $this->getJson('/api/reports/income-statement'.$range)->assertOk()->json('data');
         $this->assertEquals(675, $income['electricity']['total']);
         $this->assertEquals(1750, $income['totals']['expenses_total']);

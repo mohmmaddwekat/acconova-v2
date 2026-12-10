@@ -92,10 +92,12 @@ export function BillingPurchaseDialog({
     kind,
     addon,
     credits,
+    manual = false,
     locale,
     onClose,
     onCompleted,
 }: {
+    manual?: boolean;
     open: boolean;
     kind: BillingPurchaseKind | null;
     addon: BillingPurchaseAddon | null;
@@ -180,7 +182,7 @@ export function BillingPurchaseDialog({
         ? text('إضافة رصيد AccoNova AI', 'Add AccoNova AI credits')
         : kind === 'storage'
             ? text('إدارة مساحة التخزين', 'Manage storage')
-            : text('إدارة الموظفين / المقاعد', 'Manage employees / seats');
+            : text('إدارة المستخدمين والموظفين / المقاعد', 'Manage users and employees / seats');
 
     const customAmountMinor = Math.round(Number(customAmount || 0) * 100);
     const aiAmountMinor = customAmountMode ? customAmountMinor : selectedAmount;
@@ -279,7 +281,7 @@ export function BillingPurchaseDialog({
 
             setBusy(true);
             try {
-                const response = await apiRequest<{ data: { url: string } }>(
+                const response = await apiRequest<{ data: { url: string | null; manual?: boolean } }>(
                     '/api/billing/ai-credits/checkout',
                     {
                         method: 'POST',
@@ -290,6 +292,15 @@ export function BillingPurchaseDialog({
                         }),
                     },
                 );
+                if (response.data.manual || ! response.data.url) {
+                    await onCompleted(text(
+                        'تم إرسال طلب شراء الرصيد. حوّل المبلغ وسيضيفه الأدمن بعد التأكد من الدفع.',
+                        'Your credit request was sent. Transfer the amount and an admin will add it after confirming the payment.',
+                    ));
+                    onClose();
+                    return;
+                }
+
                 window.location.assign(response.data.url);
             } catch (failure) {
                 setError(failure instanceof ApiError
@@ -313,7 +324,7 @@ export function BillingPurchaseDialog({
         setBusy(true);
         try {
             const response = await apiRequest<{
-                data: { payment_url: string | null; pending: boolean };
+                data: { payment_url: string | null; pending: boolean; manual?: boolean; amount_minor?: number; currency?: string };
             }>('/api/billing/addons/purchase', {
                 method: 'POST',
                 body: JSON.stringify({
@@ -321,6 +332,15 @@ export function BillingPurchaseDialog({
                     target_quantity: requestedTarget,
                 }),
             });
+
+            if (response.data.manual && response.data.pending) {
+                await onCompleted(text(
+                    'تم إرسال طلب الزيادة. حوّل المبلغ المطلوب وسيفعّلها الأدمن بعد التأكد من الدفع.',
+                    'Your request was sent. Transfer the amount due and an admin will activate it after confirming the payment.',
+                ));
+                onClose();
+                return;
+            }
 
             if (response.data.payment_url) {
                 window.location.assign(response.data.payment_url);
@@ -367,7 +387,9 @@ export function BillingPurchaseDialog({
                             <p className="mt-1 text-xs leading-5 text-[var(--acs-text-muted)]">
                                 {kind === 'ai'
                                     ? text('اشترِ الرصيد الذي تحتاجه، ويمكنك تشغيل أو إيقاف إعادة الشحن التلقائي في أي وقت.', 'Buy the credits you need and turn auto-recharge on or off at any time.')
-                                    : text('اختر العدد النهائي الذي تريده. يمكنك الزيادة أو التخفيض أو الإلغاء بالكامل، ويُحدّث نفس اشتراك Stripe.', 'Choose the final amount you want. Increase, reduce, or remove it completely on the same Stripe subscription.')}
+                                    : manual
+                                        ? text('اختر العدد النهائي الذي تريده. الزيادة تُرسل كطلب دفع يوافق عليه الأدمن، والتخفيض يتم فوراً.', 'Choose the final amount you want. An increase is sent as a payment request approved by an admin; a reduction applies at once.')
+                                        : text('اختر العدد النهائي الذي تريده. يمكنك الزيادة أو التخفيض أو الإلغاء بالكامل، ويُحدّث نفس اشتراك Stripe.', 'Choose the final amount you want. Increase, reduce, or remove it completely on the same Stripe subscription.')}
                             </p>
                         </div>
                     </div>
@@ -617,7 +639,9 @@ export function BillingPurchaseDialog({
                                     </div>
                                 )}
                                 <p className="mt-2 border-t border-[var(--acs-line)] pt-2 text-xs leading-4 text-[var(--acs-text-muted)]">
-                                    {text('Stripe يحسب الفرق النسبي للفترة الحالية تلقائيًا. الزيادة أو التخفيض يبقيان داخل نفس اشتراكك الرئيسي.', 'Stripe automatically prorates the current period. Increases and decreases stay on your main subscription.')}
+                                    {manual
+                                        ? text('الدفع يدوي: تحوّل المبلغ، ويفعّل الأدمن الزيادة بعد التأكد من الدفع. التخفيض بدون دفع.', 'Manual payment: you transfer the amount and an admin activates the increase after confirming it. Reductions need no payment.')
+                                        : text('Stripe يحسب الفرق النسبي للفترة الحالية تلقائيًا. الزيادة أو التخفيض يبقيان داخل نفس اشتراكك الرئيسي.', 'Stripe automatically prorates the current period. Increases and decreases stay on your main subscription.')}
                                 </p>
                             </div>
                         </div>
@@ -635,8 +659,8 @@ export function BillingPurchaseDialog({
                             <div className="flex items-center gap-2.5">
                                 <span className="flex size-9 items-center justify-center rounded-[11px] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]"><CreditCard size={15} /></span>
                                 <div>
-                                    <strong className="block text-xs text-[var(--acs-text)]">{text('الدفع الآمن عبر Stripe', 'Secure payment with Stripe')}</strong>
-                                    <span className="mt-0.5 block text-[11px] text-[var(--acs-text-muted)]">{text('الإضافات الدورية تُربط بنفس الاشتراك الرئيسي، ولا ننشئ اشتراكًا ثانيًا.', 'Recurring add-ons are attached to the same main subscription; no second subscription is created.')}</span>
+                                    <strong className="block text-xs text-[var(--acs-text)]">{manual ? text('الدفع اليدوي', 'Manual payment') : text('الدفع الآمن عبر Stripe', 'Secure payment with Stripe')}</strong>
+                                    <span className="mt-0.5 block text-[11px] text-[var(--acs-text-muted)]">{manual ? text('يظهر طلبك للأدمن بصفحة الدفعات اليدوية، ويُفعَّل بعد تأكيد التحويل.', 'Your request appears for the admin in the manual payments page and is activated once the transfer is confirmed.') : text('الإضافات الدورية تُربط بنفس الاشتراك الرئيسي، ولا ننشئ اشتراكًا ثانيًا.', 'Recurring add-ons are attached to the same main subscription; no second subscription is created.')}</span>
                                 </div>
                             </div>
                             <Check size={15} className="text-emerald-500" />

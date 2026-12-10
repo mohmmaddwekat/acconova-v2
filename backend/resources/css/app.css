@@ -6,6 +6,9 @@
 @source '../js/**/*.tsx';
 @source '../js/**/*.ts';
 
+/* Tailwind dark: variants follow the theme chosen in the app, not the operating system. */
+@custom-variant dark (&:where([data-ac-resolved-theme='dark'], [data-ac-resolved-theme='dark'] *));
+
 @theme {
     --font-sans:
         'Instrument Sans',

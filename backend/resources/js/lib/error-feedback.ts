@@ -45,6 +45,38 @@ const safeBusinessMessages: Record<
         ar: 'لديك اشتراك موجود بالفعل. استخدم إدارة الاشتراك بدل إنشاء اشتراك جديد.',
         en: 'This workspace already has a subscription. Manage it instead of starting another one.',
     },
+    ADDON_REQUIRES_SUBSCRIPTION: {
+        ar: 'اشترك في باقة أولاً (بالبطاقة أو بالتحويل اليدوي) ثم أضف المقاعد أو التخزين.',
+        en: 'Subscribe to a plan first (card or manual transfer), then add seats or storage.',
+    },
+    PLAN_REQUIRES_FIRST_PAYMENT: {
+        ar: 'ابدأ اشتراكك أولاً: اختر باقة وادفع حسب طريقة الدفع المختارة (بطاقة أو طلب دفع يدوي).',
+        en: 'Start your subscription first: pick a plan and pay with your chosen method (card or a manual payment request).',
+    },
+    PLAN_ALREADY_ACTIVE: {
+        ar: 'هذه الباقة والفترة مفعّلتان بالفعل.',
+        en: 'This plan and billing period are already active.',
+    },
+    MANUAL_PLAN_CHANGE_SAME_INTERVAL: {
+        ar: 'مع الدفع اليدوي لا تتغير فترة الاشتراك (شهري/سنوي) إلا عند التجديد.',
+        en: 'With manual payment the billing period (monthly/yearly) changes only at renewal.',
+    },
+    MANUAL_PLAN_DOWNGRADE_AT_RENEWAL: {
+        ar: 'الباقة الأقل تبدأ عند التجديد القادم: اخترها في طلب دفع التجديد.',
+        en: 'A lower plan starts at your next renewal: choose it in the renewal payment request.',
+    },
+    PAYMENT_SWITCH_FAILED: {
+        ar: 'لم تتغير طريقة الدفع لأن تعذّر تحديث اشتراك البطاقة عند المزوّد. حاول مرة أخرى بعد قليل.',
+        en: 'The payment method was not changed because the card subscription could not be updated. Please try again shortly.',
+    },
+    PAYMENT_SWITCH_LIMIT: {
+        ar: 'غيّرت طريقة الدفع مرات كثيرة. الحد المسموح 3 مرات باليوم و8 بالأسبوع و20 بالشهر. حاول لاحقاً.',
+        en: 'The payment method was changed too often. The limit is 3 a day, 8 a week and 20 a month. Try again later.',
+    },
+    SEATS_EXHAUSTED: {
+        ar: 'لا يوجد مقعد فارغ. اشترِ مقعداً إضافياً من الفوترة والاشتراك ثم أضف الشخص أو أعد تفعيله.',
+        en: 'No free seat. Buy an extra seat in Billing, then add or re-activate this person.',
+    },
     AI_UNAVAILABLE: {
         ar: 'خدمة AccoNova AI غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.',
         en: 'AccoNova AI is temporarily unavailable. Please try again shortly.',

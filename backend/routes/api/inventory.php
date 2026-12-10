@@ -77,6 +77,25 @@ Route::middleware([
     });
 
     /*
+     * Transfer requests are guarded by their own granular feature permissions
+     * (view / create / review), so they sit outside the Production manage group.
+     */
+    Route::get(
+        'inventory/transfer-requests',
+        [InventoryTransferWorkflowController::class, 'index'],
+    );
+
+    Route::post(
+        'inventory/transfer-requests',
+        [InventoryTransferWorkflowController::class, 'store'],
+    );
+
+    Route::patch(
+        'inventory/transfer-requests/{transfer}',
+        [InventoryTransferWorkflowController::class, 'transition'],
+    )->whereNumber('transfer');
+
+    /*
      * Every Production mutation moves or may later move physical Inventory.
      */
     Route::middleware(
@@ -98,21 +117,6 @@ Route::middleware([
                 'quick',
             ],
         );
-
-        Route::get(
-            'inventory/transfer-requests',
-            [InventoryTransferWorkflowController::class, 'index'],
-        );
-
-        Route::post(
-            'inventory/transfer-requests',
-            [InventoryTransferWorkflowController::class, 'store'],
-        );
-
-        Route::patch(
-            'inventory/transfer-requests/{transfer}',
-            [InventoryTransferWorkflowController::class, 'transition'],
-        )->whereNumber('transfer');
 
         Route::patch(
             'production-runs/{run}',

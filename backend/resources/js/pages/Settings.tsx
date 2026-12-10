@@ -1,3 +1,4 @@
+import { ManualPaymentRequestLauncher } from '@/components/billing/ManualPaymentRequestLauncher';
 import { BillingPanel } from '@/components/settings/BillingPanel';
 import { NotificationRulesPanel } from '@/components/settings/NotificationRulesPanel';
 import { AppShell } from '@/layouts/AppShell';
@@ -405,6 +406,18 @@ function SettingsWorkspace() {
             ? requested as SettingsSection
             : 'general';
     });
+    /* Keep the open tab in the address so a refresh (or a shared link) returns to the same tab. */
+    useEffect(() => {
+        const url = new URL(window.location.href);
+
+        if (url.searchParams.get('section') === section) {
+            return;
+        }
+
+        url.searchParams.set('section', section);
+        window.history.replaceState(window.history.state, '', url);
+    }, [section]);
+
     const [settings, setSettings] = useState<WorkspaceSettings | null>(null);
     const [profilePreferences, setProfilePreferences] =
         useState<ProfilePreferences>(defaultProfilePreferences());
@@ -2031,7 +2044,10 @@ function SettingsWorkspace() {
                             )}
 
                             {section === 'billing' && (
-                                <BillingPanel />
+                                <>
+                                    <BillingPanel />
+                                    <ManualPaymentRequestLauncher embedded />
+                                </>
                             )}
 
                             {section === 'appearance' && (

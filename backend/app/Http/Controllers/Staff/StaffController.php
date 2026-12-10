@@ -8,6 +8,7 @@ use App\Models\Membership;
 use App\Models\StaffEntry;
 use App\Models\StaffMember;
 use App\Models\WorkspaceRole;
+use App\Services\Billing\SeatUsage;
 use App\Services\Staff\StaffMonthlyEntitlementService;
 use App\Support\CompanyEmailDomains;
 use App\Support\InventoryQuantity as Decimal;
@@ -1270,6 +1271,10 @@ class StaffController extends Controller
             403,
         );
 
+        if ($data['active'] ?? true) {
+            app(SeatUsage::class)->assertAvailable((int) app(TenantContext::class)->id());
+        }
+
         $member =
             StaffMember::create(
                 $data,
@@ -1348,6 +1353,10 @@ class StaffController extends Controller
                             ->findOrFail(
                                 $staff,
                             );
+
+                    if (! $member->active && ($data['active'] ?? false)) {
+                        app(SeatUsage::class)->assertAvailable((int) app(TenantContext::class)->id());
+                    }
 
                     abort_if(
                         $data['currency'] !==

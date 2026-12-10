@@ -13,6 +13,7 @@ import {
 } from '@/components/data/RecordHealth';
 import {
     RecordQuickActions,
+    type RecordSiblings,
 } from '@/components/data/RecordQuickActions';
 import { ServiceOperationsPanel } from '@/features/products/components/ServiceOperationsPanel';
 import {
@@ -75,6 +76,9 @@ type ProductDetailDrawerProps = {
     onRestore: (
         product: Product,
     ) => void;
+
+    /** Previous / next product in the list the drawer was opened from. */
+    siblings?: RecordSiblings;
 };
 
 /**
@@ -94,6 +98,7 @@ export function ProductDetailDrawer({
     onArchive,
     onCopy,
     onRestore,
+    siblings,
 }: ProductDetailDrawerProps) {
     const locale = useLocale();
 
@@ -198,6 +203,7 @@ export function ProductDetailDrawer({
                                 ].filter(Boolean).join(' · ')}
                                 href={'/app/products?focus=' + String(resolvedProduct.id)}
                                 ar={locale === 'ar'}
+                                siblings={siblings}
                             />
 
                         <button

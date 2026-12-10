@@ -116,6 +116,8 @@ type EditableOption = {
     perUnitQuantity: string;
     batchMaterialQuantity: string;
     batchOutputQuantity: string;
+    batchCount: string;
+    batchLabel: string;
 };
 
 type EditableComponent = {
@@ -170,6 +172,21 @@ function toRawMaterial(
 }
 
 /**
+ * Total units a material quantity covers: units per sack/batch times the
+ * number of sacks/batches (one when the user left the count empty).
+ */
+function totalBatchOutput(option: EditableOption): string {
+    const per = Number(option.batchOutputQuantity);
+    const count = option.batchCount.trim() === '' ? 1 : Number(option.batchCount);
+
+    if (! Number.isFinite(per) || ! Number.isFinite(count) || per <= 0 || count <= 0) {
+        return '';
+    }
+
+    return String(Math.round(per * count * 1e8) / 1e8);
+}
+
+/**
  * Return the human-entered per-unit rate for one editable option.
  */
 function optionUsageRate(
@@ -179,7 +196,7 @@ function optionUsageRate(
         'batch'
         ? calculateBatchUsageRate(
               option.batchMaterialQuantity,
-              option.batchOutputQuantity,
+              totalBatchOutput(option),
           )
         : normalizeMeasurementQuantity(
               option.perUnitQuantity,
@@ -363,15 +380,31 @@ export function ProductionPanel({
                   batch:
                       'حسب دفعة',
                   perUnit:
-                      'لكل وحدة',
+                      'كمية جاهزة لكل وحدة',
                   materialQuantity:
-                      'كمية المادة',
+                      'الكمية المستخدمة',
                   produces:
-                      'تعطي تقريبًا',
+                      'تكفي لإنتاج',
                   usageUnit:
-                      'وحدة الاستخدام',
+                      'الوحدة',
                   calculated:
-                      'الاستهلاك المحسوب لكل وحدة',
+                      'الاستهلاك لكل وحدة',
+                  batchHint:
+                      'اكتب كم استعملت من المادة. إذا كانت تكفي لعدة وحدات وسيطة (شوال، علبة، خلطة...)، اكتب اسمها وعددها وكم قطعة تنتج كل واحدة، وAccoNova يضرب ويحسب لكل قطعة.',
+                  batchCount:
+                      'تكفي لعدد (اختياري)',
+                  batchName:
+                      'اسم الوحدة (اختياري)',
+                  batchNamePlaceholder:
+                      'شوال، علبة، خلطة...',
+                  defaultBatchName:
+                      'وحدة',
+                  producesEach:
+                      'كل',
+                  totalOutput:
+                      'المجموع',
+                  perUnitHint:
+                      'اكتب مباشرة كم تحتاج كل قطعة من هذه المادة.',
                   stockEquivalent:
                       'المكافئ بوحدة المخزون',
                   enterBatch:
@@ -407,7 +440,23 @@ export function ProductionPanel({
                   usageUnit:
                       'Usage unit',
                   calculated:
-                      'Calculated usage per unit',
+                      'Usage per unit',
+                  batchHint:
+                      'Enter how much material you used. If it covers several intermediate units (sack, box, mix...), enter their name, count and how many units each makes; AccoNova multiplies and works out the amount per unit.',
+                  batchCount:
+                      'Covers this many (optional)',
+                  batchName:
+                      'Unit name (optional)',
+                  batchNamePlaceholder:
+                      'sack, box, mix...',
+                  defaultBatchName:
+                      'unit',
+                  producesEach:
+                      'Each',
+                  totalOutput:
+                      'Total',
+                  perUnitHint:
+                      'Enter directly how much of this material each unit needs.',
                   stockEquivalent:
                       'Stock-unit equivalent',
                   enterBatch:
@@ -652,6 +701,10 @@ export function ProductionPanel({
                                           '',
                                       batchOutputQuantity:
                                           '',
+                                      batchCount:
+                                          '',
+                                      batchLabel:
+                                          '',
                                   }),
                               ),
                       }),
@@ -814,6 +867,10 @@ export function ProductionPanel({
                                     batchMaterialQuantity:
                                         '',
                                     batchOutputQuantity:
+                                        '',
+                                    batchCount:
+                                        '',
+                                    batchLabel:
                                         '',
                                 },
                             ],
@@ -1776,207 +1833,156 @@ export function ProductionPanel({
                                                             </div>
                                                         </div>
 
-                                                        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-[var(--ac-bg-soft)] p-1">
-                                                            <button
-                                                                type="button"
-                                                                className={[
-                                                                    'rounded-lg px-3 py-2 text-xs font-semibold',
-                                                                    option.entryMode ===
-                                                                    'batch'
-                                                                        ? 'bg-white shadow-sm'
-                                                                        : 'text-[var(--ac-text-muted)]',
-                                                                ].join(
-                                                                    ' ',
-                                                                )}
-                                                                onClick={() =>
-                                                                    changeEntryMode(
-                                                                        component.localId,
-                                                                        option.rawMaterial.id,
-                                                                        'batch',
-                                                                    )
-                                                                }
-                                                            >
-                                                                <Calculator
-                                                                    size={13}
-                                                                    className="me-1 inline"
-                                                                />
-                                                                {copy.batch}
-                                                            </button>
-
-                                                            <button
-                                                                type="button"
-                                                                className={[
-                                                                    'rounded-lg px-3 py-2 text-xs font-semibold',
-                                                                    option.entryMode ===
-                                                                    'per_unit'
-                                                                        ? 'bg-white shadow-sm'
-                                                                        : 'text-[var(--ac-text-muted)]',
-                                                                ].join(
-                                                                    ' ',
-                                                                )}
-                                                                onClick={() =>
-                                                                    changeEntryMode(
-                                                                        component.localId,
-                                                                        option.rawMaterial.id,
-                                                                        'per_unit',
-                                                                    )
-                                                                }
-                                                            >
-                                                                {copy.perUnit}
-                                                            </button>
+                                                        <div className="mt-3 inline-flex rounded-lg bg-[var(--ac-bg-soft)] p-0.5">
+                                                            {(['batch', 'per_unit'] as const).map((mode) => (
+                                                                <button
+                                                                    key={mode}
+                                                                    type="button"
+                                                                    className={[
+                                                                        'rounded-md px-3 py-1.5 text-[11px] font-semibold',
+                                                                        option.entryMode === mode
+                                                                            ? 'bg-white shadow-sm'
+                                                                            : 'text-[var(--ac-text-muted)]',
+                                                                    ].join(' ')}
+                                                                    onClick={() =>
+                                                                        changeEntryMode(
+                                                                            component.localId,
+                                                                            option.rawMaterial.id,
+                                                                            mode,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    {mode === 'batch' && (
+                                                                        <Calculator size={12} className="me-1 inline" />
+                                                                    )}
+                                                                    {mode === 'batch' ? copy.batch : copy.perUnit}
+                                                                </button>
+                                                            ))}
                                                         </div>
-
-                                                        <label className="mt-4 block text-xs font-semibold">
-                                                            {copy.usageUnit}
-
-                                                            <Select
-                                                                value={
-                                                                    option.usageUnit
-                                                                }
-                                                                onChange={(
-                                                                    event,
-                                                                ) =>
-                                                                    changeUsageUnit(
-                                                                        component.localId,
-                                                                        option.rawMaterial.id,
-                                                                        event.target.value,
-                                                                    )
-                                                                }
-                                                                className={
-                                                                    inputClass
-                                                                }
-                                                            >
-                                                                {choices.map(
-                                                                    (
-                                                                        choice,
-                                                                    ) => (
-                                                                        <option
-                                                                            key={
-                                                                                choice.value
-                                                                            }
-                                                                            value={
-                                                                                choice.value
-                                                                            }
-                                                                        >
-                                                                            {
-                                                                                choice.label
-                                                                            }
-                                                                        </option>
-                                                                    ),
-                                                                )}
-                                                            </Select>
-                                                        </label>
-
-                                                        {option.entryMode ===
-                                                        'batch' ? (
-                                                            <div className="mt-4">
-                                                                <div className="grid gap-3 sm:grid-cols-2">
-                                                                    <label className="text-xs font-semibold">
-                                                                        {copy.materialQuantity}
-
-                                                                        <div className="relative">
+                                                        
+                                                        <p className="mt-2 text-[11px] leading-5 text-[var(--ac-text-muted)]">
+                                                            {option.entryMode === 'batch' ? copy.batchHint : copy.perUnitHint}
+                                                        </p>
+                                                        
+                                                        {option.entryMode === 'batch' ? (
+                                                            <div className="mt-3">
+                                                                <div className="space-y-3">
+                                                                    <div className="grid grid-cols-2 gap-3">
+                                                                        <label className="flex flex-col gap-1 text-xs font-semibold">
+                                                                            {copy.materialQuantity}
                                                                             <input
                                                                                 inputMode="decimal"
-                                                                                value={
-                                                                                    option.batchMaterialQuantity
-                                                                                }
-                                                                                placeholder="150"
-                                                                                className={`${inputClass} pe-16`}
-                                                                                onChange={(
-                                                                                    event,
-                                                                                ) =>
+                                                                                value={option.batchMaterialQuantity}
+                                                                                placeholder="1"
+                                                                                className={`${inputClass} !mt-0`}
+                                                                                onChange={(event) =>
                                                                                     updateOption(
                                                                                         component.localId,
                                                                                         option.rawMaterial.id,
-                                                                                        {
-                                                                                            batchMaterialQuantity:
-                                                                                                event.target.value,
-                                                                                        },
+                                                                                        { batchMaterialQuantity: event.target.value },
                                                                                     )
                                                                                 }
                                                                             />
-
-                                                                            <span className="absolute end-3 top-1/2 mt-0.5 -translate-y-1/2 text-[10px] text-[var(--ac-text-muted)]">
-                                                                                {
-                                                                                    option.usageUnit
-                                                                                }
-                                                                            </span>
-                                                                        </div>
-                                                                    </label>
-
-                                                                    <label className="text-xs font-semibold">
-                                                                        {copy.produces}
-
-                                                                        <div className="relative">
-                                                                            <input
-                                                                                inputMode="decimal"
-                                                                                value={
-                                                                                    option.batchOutputQuantity
-                                                                                }
-                                                                                placeholder="350"
-                                                                                className={`${inputClass} pe-16`}
-                                                                                onChange={(
-                                                                                    event,
-                                                                                ) =>
-                                                                                    updateOption(
+                                                                        </label>
+                                                                
+                                                                        <label className="flex flex-col gap-1 text-xs font-semibold">
+                                                                            {copy.usageUnit}
+                                                                            <Select
+                                                                                value={option.usageUnit}
+                                                                                onChange={(event) =>
+                                                                                    changeUsageUnit(
                                                                                         component.localId,
                                                                                         option.rawMaterial.id,
-                                                                                        {
-                                                                                            batchOutputQuantity:
-                                                                                                event.target.value,
-                                                                                        },
+                                                                                        event.target.value,
                                                                                     )
                                                                                 }
-                                                                            />
+                                                                                className={`${inputClass} !mt-0`}
+                                                                            >
+                                                                                {choices.map((choice) => (
+                                                                                    <option key={choice.value} value={choice.value}>
+                                                                                        {choice.label}
+                                                                                    </option>
+                                                                                ))}
+                                                                            </Select>
+                                                                        </label>
+                                                                    </div>
+                                                                
+                                                                    <div className="grid grid-cols-3 gap-3">
+                                            <label className="flex flex-col gap-1 text-xs font-semibold">
+                                                {copy.batchName}
+                                                <input
+                                                    value={option.batchLabel}
+                                                    placeholder={copy.batchNamePlaceholder}
+                                                    className={`${inputClass} !mt-0`}
+                                                    onChange={(event) =>
+                                                        updateOption(
+                                                            component.localId,
+                                                            option.rawMaterial.id,
+                                                            { batchLabel: event.target.value },
+                                                        )
+                                                    }
+                                                />
+                                            </label>
+                                        
+                                            <label className="flex flex-col gap-1 text-xs font-semibold">
+                                                {copy.batchCount}
+                                                <input
+                                                    inputMode="decimal"
+                                                    value={option.batchCount}
+                                                    placeholder="4"
+                                                    className={`${inputClass} !mt-0`}
+                                                    onChange={(event) =>
+                                                        updateOption(
+                                                            component.localId,
+                                                            option.rawMaterial.id,
+                                                            { batchCount: event.target.value },
+                                                        )
+                                                    }
+                                                />
+                                            </label>
+                                        
+                                            <label className="flex flex-col gap-1 text-xs font-semibold">
+                                                {option.batchCount.trim() === '' ? copy.produces : copy.producesEach + ' ' + (option.batchLabel.trim() || copy.defaultBatchName)} ({product.unit})
+                                                <input
+                                                    inputMode="decimal"
+                                                    value={option.batchOutputQuantity}
+                                                    placeholder="350"
+                                                    className={`${inputClass} !mt-0`}
+                                                    onChange={(event) =>
+                                                        updateOption(
+                                                            component.localId,
+                                                            option.rawMaterial.id,
+                                                            { batchOutputQuantity: event.target.value },
+                                                        )
+                                                    }
+                                                />
+                                            </label>
+                                        </div>
 
-                                                                            <span className="absolute end-3 top-1/2 mt-0.5 -translate-y-1/2 text-[10px] text-[var(--ac-text-muted)]">
-                                                                                {
-                                                                                    product.unit
-                                                                                }
-                                                                            </span>
-                                                                        </div>
-                                                                    </label>
+                                        {option.batchCount.trim() !== '' && totalBatchOutput(option) && (
+                                                                        <p className="text-[11px] font-semibold text-[var(--ac-text-soft)]">
+                                                                            {copy.totalOutput}: {option.batchCount} {option.batchLabel.trim() || copy.defaultBatchName} × {option.batchOutputQuantity} = {totalBatchOutput(option)} {product.unit}
+                                                                        </p>
+                                                                    )}
                                                                 </div>
 
-                                                                <div className="mt-3 rounded-xl bg-[var(--ac-accent-soft)] p-3">
+                                                                <div className="mt-3 rounded-xl bg-[var(--ac-accent-soft)] px-3 py-2.5">
                                                                     {rate ? (
                                                                         <>
                                                                             <p className="text-[10px] font-semibold text-[var(--ac-text-muted)]">
                                                                                 {copy.calculated}
                                                                             </p>
-
+                                                        
                                                                             <p
                                                                                 dir="ltr"
-                                                                                className="mt-1 text-start text-sm font-semibold text-[var(--ac-accent-strong)]"
+                                                                                className="mt-0.5 text-start text-sm font-semibold text-[var(--ac-accent-strong)]"
                                                                             >
-                                                                                {
-                                                                                    rate
-                                                                                }{' '}
-                                                                                {
-                                                                                    option.usageUnit
-                                                                                }{' '}
-                                                                                /{' '}
-                                                                                {
-                                                                                    product.unit
-                                                                                }
+                                                                                {rate} {option.usageUnit} / {product.unit}
                                                                             </p>
-
+                                                        
                                                                             {stockRate && (
-                                                                                <p
-                                                                                    dir="ltr"
-                                                                                    className="mt-1 text-start text-[11px] text-[var(--ac-text-soft)]"
-                                                                                >
-                                                                                    {copy.stockEquivalent}:{' '}
-                                                                                    {
-                                                                                        stockRate
-                                                                                    }{' '}
-                                                                                    {
-                                                                                        option.rawMaterial.unit
-                                                                                    }{' '}
-                                                                                    /{' '}
-                                                                                    {
-                                                                                        product.unit
-                                                                                    }
+                                                                                <p dir="ltr" className="mt-0.5 text-start text-[11px] text-[var(--ac-text-soft)]">
+                                                                                    {copy.stockEquivalent}: {stockRate} {option.rawMaterial.unit} / {product.unit}
                                                                                 </p>
                                                                             )}
                                                                         </>
@@ -1988,60 +1994,50 @@ export function ProductionPanel({
                                                                 </div>
                                                             </div>
                                                         ) : (
-                                                            <div className="mt-4">
-                                                                <label className="text-xs font-semibold">
-                                                                    {copy.calculated}
-
-                                                                    <div className="relative">
+                                                            <div className="mt-3">
+                                                                <div className="grid gap-3 sm:grid-cols-2">
+                                                                    <label className="flex flex-col gap-1 text-xs font-semibold">
+                                                                        {copy.calculated} ({product.unit})
                                                                         <input
                                                                             inputMode="decimal"
-                                                                            value={
-                                                                                option.perUnitQuantity
-                                                                            }
+                                                                            value={option.perUnitQuantity}
                                                                             placeholder="0.42857143"
-                                                                            className={`${inputClass} pe-24`}
-                                                                            onChange={(
-                                                                                event,
-                                                                            ) =>
+                                                                            className={`${inputClass} !mt-0`}
+                                                                            onChange={(event) =>
                                                                                 updateOption(
                                                                                     component.localId,
                                                                                     option.rawMaterial.id,
-                                                                                    {
-                                                                                        perUnitQuantity:
-                                                                                            event.target.value,
-                                                                                    },
+                                                                                    { perUnitQuantity: event.target.value },
                                                                                 )
                                                                             }
                                                                         />
-
-                                                                        <span className="absolute end-3 top-1/2 mt-0.5 -translate-y-1/2 text-[10px] text-[var(--ac-text-muted)]">
-                                                                            {
-                                                                                option.usageUnit
-                                                                            }{' '}
-                                                                            /{' '}
-                                                                            {
-                                                                                product.unit
+                                                                    </label>
+                                                        
+                                                                    <label className="flex flex-col gap-1 text-xs font-semibold">
+                                                                        {copy.usageUnit}
+                                                                        <Select
+                                                                            value={option.usageUnit}
+                                                                            onChange={(event) =>
+                                                                                changeUsageUnit(
+                                                                                    component.localId,
+                                                                                    option.rawMaterial.id,
+                                                                                    event.target.value,
+                                                                                )
                                                                             }
-                                                                        </span>
-                                                                    </div>
-                                                                </label>
-
+                                                                            className={`${inputClass} !mt-0`}
+                                                                        >
+                                                                            {choices.map((choice) => (
+                                                                                <option key={choice.value} value={choice.value}>
+                                                                                    {choice.label}
+                                                                                </option>
+                                                                            ))}
+                                                                        </Select>
+                                                                    </label>
+                                                                </div>
+                                                        
                                                                 {stockRate && (
-                                                                    <p
-                                                                        dir="ltr"
-                                                                        className="mt-2 text-start text-[10px] text-[var(--ac-text-muted)]"
-                                                                    >
-                                                                        {copy.stockEquivalent}:{' '}
-                                                                        {
-                                                                            stockRate
-                                                                        }{' '}
-                                                                        {
-                                                                            option.rawMaterial.unit
-                                                                        }{' '}
-                                                                        /{' '}
-                                                                        {
-                                                                            product.unit
-                                                                        }
+                                                                    <p dir="ltr" className="mt-2 text-start text-[10px] text-[var(--ac-text-muted)]">
+                                                                        {copy.stockEquivalent}: {stockRate} {option.rawMaterial.unit} / {product.unit}
                                                                     </p>
                                                                 )}
                                                             </div>

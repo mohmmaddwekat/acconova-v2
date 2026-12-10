@@ -23,6 +23,7 @@ export function noticeTitle(
         payment_due: ['دفعة مستحقة', 'Payment due'],
         payment_soon: ['دفعة قريبة', 'Payment due soon'],
         payment_recorded: ['تم تسجيل دفعة', 'Payment recorded'],
+        collection_alert: ['عميل متأخر بالدفع', 'Customer late on payment'],
     };
 
     if (titles[notice.kind]) {
@@ -56,8 +57,41 @@ function firstText(data: NotificationData, keys: string[]): string {
 
 export function notificationDisplay(notice: { kind: string; data?: NotificationData }, ar: boolean) {
     const kind = noticeTitle(notice, ar);
-    const name = firstText(notice.data, ['name', 'title', 'subject', 'label', 'product_name', 'party_name', 'document_number', 'number']);
-    const detail = firstText(notice.data, ['detail', 'body', 'message', 'description', 'reason', 'summary', 'notes']);
-    const amount = firstText(notice.data, ['amount']);
+    const name = firstText(notice.data, ['name', 'title', 'subject', 'label', 'product_name', 'party_name', 'party', 'document_number', 'number']);
+    const detail = notice.kind === 'collection_alert'
+        ? collectionAlertDetail(notice.data, ar)
+        : firstText(notice.data, ['detail', 'body', 'message', 'description', 'reason', 'summary', 'notes']);
+    const rawAmount = firstText(notice.data, ['amount']);
+    const amount = notice.kind === 'collection_alert' && rawAmount !== '' && Number.isFinite(Number(rawAmount))
+        ? (ar ? 'المتأخر: ' : 'Overdue: ') + Number(rawAmount).toLocaleString(ar ? 'ar' : 'en', { maximumFractionDigits: 2 })
+        : rawAmount;
     return { title: kind, name: name && name !== kind ? name : '', detail: detail && detail !== name && detail !== kind ? detail : '', amount };
+}
+
+const collectionReasons: Record<string, [string, string]> = {
+    overdue: ['متأخر عن الدفع', 'Overdue'],
+    stopped_paying: ['توقّف عن الدفع', 'Stopped paying'],
+    missed_promise: ['أخلف وعده بالدفع', 'Missed a payment promise'],
+};
+
+const collectionActions: Record<string, [string, string]> = {
+    contact_customer: ['تواصل معه', 'Contact the customer'],
+    follow_up_again: ['تابعه مرة ثانية', 'Follow up again'],
+    ask_for_reason: ['اسأله عن سبب التوقف', 'Ask why he stopped'],
+    call_about_missed_promise: ['اتصل به بخصوص الوعد', 'Call about the missed promise'],
+    wait_for_promise: ['انتظر موعد وعده', 'Wait for his promised date'],
+    escalate_to_manager: ['ارفع الحالة للمدير', 'Escalate to the manager'],
+};
+
+function collectionAlertDetail(data: NotificationData, ar: boolean): string {
+    const reason = collectionReasons[String(data?.alert ?? '')];
+    const action = collectionActions[String(data?.next_action ?? '')];
+    const days = Number(data?.days_late ?? 0);
+    const parts = [
+        reason ? (ar ? reason[0] : reason[1]) : '',
+        days > 0 ? (ar ? `${days} يوماً` : `${days} days`) : '',
+        action ? (ar ? `الخطوة: ${action[0]}` : `Next: ${action[1]}`) : '',
+    ];
+
+    return parts.filter(Boolean).join(' · ');
 }

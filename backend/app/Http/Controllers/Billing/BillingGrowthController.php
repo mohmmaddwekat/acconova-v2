@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\BillingInvoice;
 use App\Services\Billing\AiCreditService;
 use App\Services\Billing\BillingAddonService;
+use App\Services\Billing\BillingFlowException;
 use App\Services\Billing\BillingGrowthService;
+use App\Services\Billing\BillingPaymentPreference;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -38,6 +40,28 @@ final class BillingGrowthController extends Controller
 
         try {
             $organization = app(TenantContext::class)->organization();
+
+            if ($addons->usesManualBilling($organization)) {
+                $current = (int) ($addons->activeForOrganization((int) $organization->id)[(string) $data['addon']]['quantity'] ?? 0);
+                $target = isset($data['target_quantity'])
+                    ? (int) $data['target_quantity']
+                    : $current + (int) ($data['quantity'] ?? 1);
+
+                return response()->json(['data' => $addons->requestManual(
+                    $organization,
+                    (string) $data['addon'],
+                    $target,
+                    $request->user()?->id,
+                )]);
+            }
+
+            if (! $addons->hasSubscription($organization)) {
+                return response()->json([
+                    'message' => 'Subscribe to a plan before adding extra seats or storage.',
+                    'code' => 'ADDON_REQUIRES_SUBSCRIPTION',
+                ], 422);
+            }
+
             $result = isset($data['target_quantity'])
                 ? $addons->setQuantity(
                     $organization,
@@ -63,6 +87,31 @@ final class BillingGrowthController extends Controller
         }
     }
 
+    public function setPaymentMethod(Request $request, BillingPaymentPreference $preference): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $data = $request->validate(['method' => ['required', Rule::in(['card', 'manual'])]]);
+        $organization = app(TenantContext::class)->organization();
+
+        try {
+            $preference->set($organization, (string) $data['method']);
+        } catch (BillingFlowException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'code' => $exception->errorCode,
+            ], 422);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json([
+                'message' => 'The payment method was not changed because the card provider could not be updated.',
+                'code' => 'PAYMENT_SWITCH_FAILED',
+            ], 422);
+        }
+
+        return response()->json(['data' => ['method' => $preference->current($organization)]]);
+    }
+
     public function purchaseAiCredits(Request $request, AiCreditService $credits): JsonResponse
     {
         $this->authorizeManage($request);
@@ -73,6 +122,16 @@ final class BillingGrowthController extends Controller
         ]);
 
         try {
+            $organization = app(TenantContext::class)->organization();
+
+            if (app(BillingAddonService::class)->usesManualBilling($organization)) {
+                return response()->json(['data' => $credits->requestManual(
+                    $organization,
+                    (int) $data['amount_minor'],
+                    $request->user()?->id,
+                )]);
+            }
+
             return response()->json([
                 'data' => $credits->checkout(
                     app(TenantContext::class)->organization(),

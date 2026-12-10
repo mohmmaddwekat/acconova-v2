@@ -28,9 +28,7 @@ final class BillingGrowthService
             ->where('organization_id', $id)
             ->first();
 
-        $seats = (int) DB::table('memberships')
-            ->where('organization_id', $id)
-            ->count();
+        $seats = app(SeatUsage::class)->used((int) $id);
         $planKey = $account?->plan_key;
         $plan = $planKey ? (array) config('billing.plans.'.$planKey, []) : [];
         $seatLimit = isset($plan['limits']['seats']) ? (int) $plan['limits']['seats'] : null;
@@ -257,6 +255,15 @@ final class BillingGrowthService
 
     public function scheduleCancellation(Organization $organization, string $reason, ?string $feedback): void
     {
+        $manual = $this->manualAccount($organization);
+
+        if ($manual) {
+            $manual->forceFill(['cancel_at_period_end' => true])->save();
+            $this->event((int) $organization->id, 'cancellation_scheduled', 'Renewal cancellation scheduled', 'cancel:manual:'.$manual->id.':'.now()->timestamp);
+
+            return;
+        }
+
         $account = $this->account($organization);
         $this->subscriptions->scheduleCancellation($account);
         DB::table('billing_growth_profiles')->where('organization_id', $organization->id)->update([
@@ -269,6 +276,15 @@ final class BillingGrowthService
 
     public function resumeRenewal(Organization $organization): void
     {
+        $manual = $this->manualAccount($organization);
+
+        if ($manual) {
+            $manual->forceFill(['cancel_at_period_end' => false])->save();
+            $this->event((int) $organization->id, 'renewal_resumed', 'Automatic renewal resumed', 'resume-renewal:manual:'.now()->timestamp);
+
+            return;
+        }
+
         $account = $this->account($organization);
         $this->subscriptions->resumeRenewal($account);
         $this->event((int) $organization->id, 'renewal_resumed', 'Automatic renewal resumed', 'resume-renewal:'.now()->timestamp);
@@ -375,6 +391,16 @@ final class BillingGrowthService
             'recovered_minor' => (int) DB::table('billing_growth_ledger')->where('bucket', 'recovered')->sum('amount_minor'),
             'credits_outstanding_minor' => (int) DB::table('billing_growth_ledger')->where('bucket', 'credit')->sum('amount_minor'),
         ];
+    }
+
+    /** A prepaid manual account has no card subscription to cancel: cancelling only marks it as not to be renewed. */
+    private function manualAccount(Organization $organization): ?BillingAccount
+    {
+        $account = BillingAccount::query()->where('organization_id', $organization->id)->first();
+
+        return $account && ! $account->provider_subscription_id && $account->billing_source === 'manual'
+            ? $account
+            : null;
     }
 
     private function account(Organization $organization): BillingAccount

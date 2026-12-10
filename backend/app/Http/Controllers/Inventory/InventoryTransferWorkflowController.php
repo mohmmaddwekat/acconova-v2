@@ -7,7 +7,7 @@ use App\Models\InventoryBalance;
 use App\Models\Product;
 use App\Models\Warehouse;
 use App\Services\Inventory\InventoryStockService;
-use App\Services\Workspace\WorkspacePermissions;
+use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Support\InventoryQuantity;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -29,6 +29,7 @@ class InventoryTransferWorkflowController extends Controller
                     'shipped',
                     'received',
                     'rejected',
+                    'cancelled',
                     'all',
                 ]),
             ],
@@ -104,7 +105,7 @@ class InventoryTransferWorkflowController extends Controller
             'product_id' => ['required', 'integer'],
             'source_warehouse_id' => ['required', 'integer', 'different:destination_warehouse_id'],
             'destination_warehouse_id' => ['required', 'integer'],
-            'quantity' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+            'quantity' => ['required', 'numeric', 'gt:0', 'max:999999999', 'regex:/^\\d+(\\.\\d{1,4})?$/'],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -154,6 +155,7 @@ class InventoryTransferWorkflowController extends Controller
                     'reject',
                     'ship',
                     'receive',
+                    'cancel',
                 ]),
             ],
         ]);
@@ -181,7 +183,7 @@ class InventoryTransferWorkflowController extends Controller
                 if (
                     in_array(
                         $action,
-                        ['approve', 'reject'],
+                        ['approve', 'reject', 'cancel'],
                         true,
                     )
                 ) {
@@ -192,7 +194,9 @@ class InventoryTransferWorkflowController extends Controller
                     abort_unless(
                         in_array(
                             $row->status,
-                            ['requested', 'approved'],
+                            $action === 'cancel'
+                                ? ['requested', 'approved', 'shipped']
+                                : ['requested', 'approved'],
                             true,
                         ),
                         422,
@@ -206,6 +210,25 @@ class InventoryTransferWorkflowController extends Controller
                             'status' => 'approved',
                             'approved_by' => $request->user()->id,
                             'approved_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                } elseif ($action === 'cancel') {
+                    /*
+                     * A shipped transfer holds a transit reservation on the
+                     * source stock. Cancelling gives those units back.
+                     */
+                    if ($row->status === 'shipped') {
+                        $this->releaseShipmentReservation(
+                            (int) $row->product_id,
+                            (int) $row->source_warehouse_id,
+                            (string) $row->quantity,
+                        );
+                    }
+
+                    DB::table('inventory_transfer_requests')
+                        ->where('id', $row->id)
+                        ->update([
+                            'status' => 'cancelled',
                             'updated_at' => now(),
                         ]);
                 } elseif ($action === 'reject') {
@@ -387,39 +410,9 @@ class InventoryTransferWorkflowController extends Controller
     private function authorizeApprover(
         Request $request,
     ): void {
-        $context =
-            app(TenantContext::class);
-        $role =
-            $context->role()->value;
-
-        if (
-            in_array(
-                $role,
-                [
-                    'owner',
-                    'admin',
-                    'manager',
-                ],
-                true,
-            )
-        ) {
-            return;
-        }
-
-        $custom =
-            WorkspacePermissions::custom(
-                $request->user()->id,
-                $context->id(),
-            );
-
-        abort_unless(
-            $custom
-            && in_array(
-                'inventory.manage',
-                $custom->permissions,
-                true,
-            ),
-            403,
+        WorkspaceFeaturePermissions::authorize(
+            $request->user(),
+            'inventory.transfer_requests.review',
         );
     }
 }

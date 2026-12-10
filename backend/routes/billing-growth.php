@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', ResolveOrganization::class])->group(function (): void {
     Route::get('/api/billing/growth', [BillingGrowthController::class, 'show']);
+    Route::put('/api/billing/payment-method', [BillingGrowthController::class, 'setPaymentMethod'])->middleware('throttle:20,1');
     Route::post('/api/billing/change-plan', [BillingPlanController::class, 'update'])->middleware('throttle:8,1');
     Route::post('/api/billing/addons/purchase', [BillingGrowthController::class, 'purchaseAddon'])->middleware('throttle:10,1');
     Route::post('/api/billing/ai-credits/checkout', [BillingGrowthController::class, 'purchaseAiCredits'])->middleware('throttle:10,1');

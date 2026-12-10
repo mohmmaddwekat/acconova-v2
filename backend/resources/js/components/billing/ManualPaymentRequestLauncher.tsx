@@ -84,13 +84,16 @@ function money(amountMinor: number, currency: string, locale: string): string {
 function shouldShowLauncher(): boolean {
     if (typeof window === 'undefined') return false;
 
-    return window.location.pathname === '/app/settings'
-        || window.location.pathname === '/app/billing'
+    return window.location.pathname === '/app/billing'
         || window.location.pathname === '/app/subscription-required'
         || window.location.pathname === '/onboarding/workspace';
 }
 
-export function ManualPaymentRequestLauncher() {
+/**
+ * The floating button. Globally it only shows on the billing and onboarding pages; inside Settings the
+ * Billing tab renders it itself (embedded), so it never floats over the other settings tabs.
+ */
+export function ManualPaymentRequestLauncher({ embedded = false }: { embedded?: boolean }) {
     const locale = useLocale();
     const ar = locale === 'ar';
     const text = useCallback(
@@ -98,7 +101,7 @@ export function ManualPaymentRequestLauncher() {
         [ar],
     );
 
-    const [visible, setVisible] = useState(shouldShowLauncher);
+    const [visible, setVisible] = useState(() => embedded || shouldShowLauncher());
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -112,7 +115,7 @@ export function ManualPaymentRequestLauncher() {
     const [notes, setNotes] = useState('');
 
     useEffect(() => {
-        const refresh = (): void => setVisible(shouldShowLauncher());
+        const refresh = (): void => setVisible(embedded || shouldShowLauncher());
         window.addEventListener('popstate', refresh);
         document.addEventListener('inertia:navigate', refresh as EventListener);
 
@@ -120,7 +123,7 @@ export function ManualPaymentRequestLauncher() {
             window.removeEventListener('popstate', refresh);
             document.removeEventListener('inertia:navigate', refresh as EventListener);
         };
-    }, []);
+    }, [embedded]);
 
     const load = useCallback(async (): Promise<void> => {
         setLoading(true);
@@ -168,6 +171,15 @@ export function ManualPaymentRequestLauncher() {
         setOpen(true);
         await load();
     }
+
+    useEffect(() => {
+        if (! embedded) return;
+        const handler = (): void => void openDialog();
+        window.addEventListener('acconova:open-manual-payment', handler);
+
+        return () => window.removeEventListener('acconova:open-manual-payment', handler);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [embedded, load]);
 
     async function submit(): Promise<void> {
         if (! planKey || saving) return;
@@ -234,7 +246,7 @@ export function ManualPaymentRequestLauncher() {
 
     return (
         <>
-            <button
+            {! embedded && <button
                 type="button"
                 onClick={() => void openDialog()}
                 className="fixed bottom-5 end-5 z-[70] inline-flex min-h-11 items-center gap-2 rounded-[13px] border border-[var(--acs-accent)] bg-[var(--acs-accent)] px-4 text-[11px] font-bold text-white shadow-[0_16px_36px_rgba(15,73,150,.28)] transition hover:brightness-110"
@@ -243,7 +255,7 @@ export function ManualPaymentRequestLauncher() {
                 {pending
                     ? text('طلب دفع قيد المراجعة', 'Payment request pending')
                     : text('طرق دفع أخرى', 'Other payment methods')}
-            </button>
+            </button>}
 
             {open && (
                 <ModalPortal><div

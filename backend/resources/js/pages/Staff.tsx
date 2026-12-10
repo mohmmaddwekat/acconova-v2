@@ -1,3 +1,4 @@
+import { StaffSalaryAdjuster } from '@/components/staff/StaffSalaryAdjuster';
 import {
     SortableTh,
     type TableSort,
@@ -1580,6 +1581,36 @@ function StaffWorkspace() {
         },
     ];
 
+    const [fallbackStaffIds, setFallbackStaffIds] = useState<number[]>([]);
+    const listedStaffIds = (result?.data.data ?? []).map((member) => member.id);
+    const currentStaffId = ledger?.member.id ?? null;
+    const listHasCurrent = currentStaffId !== null && listedStaffIds.includes(currentStaffId);
+
+    /* Opened directly (for example after a refresh) from a page of the list that is not loaded: fetch the list order once. */
+    useEffect(() => {
+        if (currentStaffId === null || listHasCurrent || fallbackStaffIds.includes(currentStaffId)) {
+            return;
+        }
+
+        const controller = new AbortController();
+
+        apiRequest<StaffIndex>('/api/staff?per_page=100', { signal: controller.signal })
+            .then((response) => setFallbackStaffIds(response.data.data.map((member) => member.id)))
+            .catch(() => undefined);
+
+        return () => controller.abort();
+    }, [currentStaffId, listHasCurrent, fallbackStaffIds]);
+
+    const orderedStaffIds = listHasCurrent ? listedStaffIds : fallbackStaffIds;
+    const staffPosition = currentStaffId === null ? -1 : orderedStaffIds.indexOf(currentStaffId);
+    const staffHref = (id: number): { href: string } => ({ href: '/app/staff/directory?staff=' + String(id) });
+    const employeeSiblings = staffPosition < 0
+        ? undefined
+        : {
+            previous: staffPosition > 0 ? staffHref(orderedStaffIds[staffPosition - 1]) : null,
+            next: staffPosition < orderedStaffIds.length - 1 ? staffHref(orderedStaffIds[staffPosition + 1]) : null,
+        };
+
     return (
         <AppShell>
             <Head
@@ -1589,6 +1620,8 @@ function StaffWorkspace() {
             />
 
             <main className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8">
+                {! selected && (
+                <>
                 <header className="rounded-[28px] border border-[var(--ac-line)] bg-gradient-to-br from-[var(--ac-surface)] via-[var(--ac-surface)] to-[var(--ac-accent-soft)] p-5 sm:p-7">
                     <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
                         <div className="flex items-start gap-4">
@@ -1693,6 +1726,8 @@ function StaffWorkspace() {
                 <div className="mt-4">
                     <StaffModuleNav />
                 </div>
+                </>
+                )}
 
                 {error && (
                     <div
@@ -2241,33 +2276,6 @@ function StaffWorkspace() {
 
                 {selected && (
                     <section className="mt-6">
-                        <button
-                            type="button"
-                            className={
-                                button
-                            }
-                            onClick={
-                                closeEmployee
-                            }
-                        >
-                            {ar ? (
-                                <ArrowRight
-                                    size={
-                                        15
-                                    }
-                                />
-                            ) : (
-                                <ArrowLeft
-                                    size={
-                                        15
-                                    }
-                                />
-                            )}
-
-                            {ar
-                                ? 'العودة إلى الموظفين'
-                                : 'Back to employees'}
-                        </button>
 
                         {! ledger ? (
                             <div className="mt-5 rounded-[24px] border border-[var(--ac-line)] bg-white p-12 text-center text-sm text-[var(--ac-text-muted)]">
@@ -2342,6 +2350,34 @@ function StaffWorkspace() {
                                         </div>
 
                                         <div className="flex flex-wrap gap-2">
+                                            <button
+                                                type="button"
+                                                className={
+                                                    button
+                                                }
+                                                onClick={
+                                                    closeEmployee
+                                                }
+                                            >
+                                                {ar ? (
+                                                    <ArrowRight
+                                                        size={
+                                                            15
+                                                        }
+                                                    />
+                                                ) : (
+                                                    <ArrowLeft
+                                                        size={
+                                                            15
+                                                        }
+                                                    />
+                                                )}
+
+                                                {ar
+                                                    ? 'العودة إلى الموظفين'
+                                                    : 'Back to employees'}
+                                            </button>
+
                                             <RecordQuickActions
                                                 recordKey={'staff-' + String(ledger.member.id)}
                                                 kind="staff"
@@ -2352,7 +2388,12 @@ function StaffWorkspace() {
                                                 ].filter(Boolean).join(' · ')}
                                                 href={'/app/staff/directory?staff=' + String(ledger.member.id)}
                                                 ar={ar}
+                                                siblings={employeeSiblings}
                                             />
+
+                                            {result?.can_manage && (
+                                                <StaffSalaryAdjuster employeeId={ledger.member.id} />
+                                            )}
 
                                             {result?.can_manage && (
                                                 <button
@@ -2402,51 +2443,6 @@ function StaffWorkspace() {
                                         </div>
                                     </div>
 
-                                    <div className="border-t border-[var(--ac-line)] p-5 sm:p-6">
-                                        <RecordHealth
-                                            ar={ar}
-                                            fields={[
-                                                {
-                                                    label: ar ? 'الاسم' : 'Name',
-                                                    complete: Boolean(ledger.member.name.trim()),
-                                                },
-                                                {
-                                                    label: ar ? 'المسمى الوظيفي' : 'Job title',
-                                                    complete: Boolean(ledger.member.job_title?.trim()),
-                                                },
-                                                {
-                                                    label: ar ? 'البريد الإلكتروني' : 'Email',
-                                                    complete: Boolean(ledger.member.email?.trim()),
-                                                },
-                                                {
-                                                    label: ar ? 'الهاتف' : 'Phone',
-                                                    complete: Boolean(ledger.member.phone?.trim()),
-                                                },
-                                                {
-                                                    label: ar ? 'القسم' : 'Department',
-                                                    complete: Boolean(ledger.member.department_id),
-                                                },
-                                                {
-                                                    label: ar ? 'تاريخ البدء' : 'Start date',
-                                                    complete: Boolean(ledger.member.started_on),
-                                                },
-                                            ]}
-                                        />
-                                    </div>
-
-                                    <div className="border-t border-[var(--ac-line)] px-5 pb-5 sm:px-6 sm:pb-6">
-                                        <RecordCollaborationPanel
-                                            type="staff"
-                                            recordId={ledger.member.id}
-                                            ar={ar}
-                                            title={
-                                                ar
-                                                    ? 'وسوم ومرفقات الموظف'
-                                                    : 'Employee tags & attachments'
-                                            }
-                                        />
-                                    </div>
-
                                     <nav className="flex gap-1 overflow-x-auto border-t border-[var(--ac-line)] p-2">
                                         {tabs.map(
                                             (
@@ -2490,6 +2486,44 @@ function StaffWorkspace() {
                                             },
                                         )}
                                     </nav>
+
+                                    {tab === 'overview' && (
+                                        <>
+                                    <div className="border-t border-[var(--ac-line)] p-5 sm:p-6">
+                                        <RecordHealth
+                                            ar={ar}
+                                            fields={[
+                                                {
+                                                    label: ar ? 'الاسم' : 'Name',
+                                                    complete: Boolean(ledger.member.name.trim()),
+                                                },
+                                                {
+                                                    label: ar ? 'المسمى الوظيفي' : 'Job title',
+                                                    complete: Boolean(ledger.member.job_title?.trim()),
+                                                },
+                                                {
+                                                    label: ar ? 'البريد الإلكتروني' : 'Email',
+                                                    complete: Boolean(ledger.member.email?.trim()),
+                                                },
+                                                {
+                                                    label: ar ? 'الهاتف' : 'Phone',
+                                                    complete: Boolean(ledger.member.phone?.trim()),
+                                                },
+                                                {
+                                                    label: ar ? 'القسم' : 'Department',
+                                                    complete: Boolean(ledger.member.department_id),
+                                                },
+                                                {
+                                                    label: ar ? 'تاريخ البدء' : 'Start date',
+                                                    complete: Boolean(ledger.member.started_on),
+                                                },
+                                            ]}
+                                        />
+                                    </div>
+
+
+                                        </>
+                                    )}
                                 </div>
 
                                 {tab ===
@@ -2621,6 +2655,19 @@ function StaffWorkspace() {
                                                         }
                                                     />
                                                 </div>
+                                            </section>
+
+                                            <section className="rounded-[22px] border border-[var(--ac-line)] bg-white p-5">
+                                                <RecordCollaborationPanel
+                                                    type="staff"
+                                                    recordId={ledger.member.id}
+                                                    ar={ar}
+                                                    title={
+                                                        ar
+                                                            ? 'وسوم ومرفقات الموظف'
+                                                            : 'Employee tags & attachments'
+                                                    }
+                                                />
                                             </section>
                                         </div>
 
@@ -3235,199 +3282,119 @@ function StaffWorkspace() {
                                     </div>
                                 )}
 
-                                {tab ===
-                                    'ledger' && (
-                                    <div className="mt-5 grid gap-5 xl:grid-cols-[1.35fr_.65fr]">
+                                {tab === 'ledger' && (
+                                    <div className="mt-5 grid items-start gap-5 xl:grid-cols-[1.6fr_.8fr]">
                                         <section className="overflow-hidden rounded-[22px] border border-[var(--ac-line)] bg-white">
                                             <div className="border-b border-[var(--ac-line)] p-5">
                                                 <h3 className="font-semibold">
-                                                    {ar
-                                                        ? 'كشف الحساب'
-                                                        : 'Employee ledger'}
+                                                    {ar ? 'كشف الحساب' : 'Employee ledger'}
                                                 </h3>
 
-                                                <p className="mt-2 text-xs text-[var(--ac-text-muted)]">
+                                                <p className="mt-1.5 text-xs text-[var(--ac-text-muted)]">
                                                     {ar
                                                         ? 'العمليات اليدوية يمكن تعديلها أو حذفها مع تسجيل سبب التصحيح.'
                                                         : 'Manual transactions can be corrected or deleted with an audit reason.'}
                                                 </p>
                                             </div>
 
-                                            <div className="divide-y divide-[var(--ac-line)]">
-                                                {ledger.entries.data.map(
-                                                    (
-                                                        entry,
-                                                    ) => {
-                                                        const generated =
-                                                            entry.kind ===
-                                                                'terms'
-                                                            || Boolean(
-                                                                entry
-                                                                    .terms
-                                                                    ?.attendance_id,
-                                                            )
-                                                            || Boolean(
-                                                                entry
-                                                                    .terms
-                                                                    ?.adjustment_id,
-                                                            );
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full min-w-[640px] text-sm">
+                                                    <thead className="bg-[var(--ac-surface-soft)] text-[11px] text-[var(--ac-text-muted)]">
+                                                        <tr>
+                                                            <th className="px-4 py-3 text-start font-semibold">{ar ? 'التاريخ' : 'Date'}</th>
+                                                            <th className="px-4 py-3 text-start font-semibold">{ar ? 'النوع' : 'Type'}</th>
+                                                            <th className="px-4 py-3 text-start font-semibold">{ar ? 'البيان' : 'Details'}</th>
+                                                            <th className="px-4 py-3 text-end font-semibold">{ar ? 'المبلغ' : 'Amount'}</th>
+                                                            <th className="px-4 py-3 text-end font-semibold">{ar ? 'إجراءات' : 'Actions'}</th>
+                                                        </tr>
+                                                    </thead>
 
-                                                        return (
-                                                            <article
-                                                                key={
-                                                                    entry.id
-                                                                }
-                                                                className="p-4 sm:p-5"
-                                                            >
-                                                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                                                    <div>
-                                                                        <div className="flex flex-wrap items-center gap-2">
-                                                                            <strong className="text-sm">
-                                                                                {entryKindLabel(
-                                                                                    entry.kind,
-                                                                                )}
-                                                                            </strong>
+                                                    <tbody className="divide-y divide-[var(--ac-line)]">
+                                                        {ledger.entries.data.map((entry) => {
+                                                            const generated = entry.kind === 'terms'
+                                                                || Boolean(entry.terms?.attendance_id)
+                                                                || Boolean(entry.terms?.adjustment_id);
+                                                            const negative = Number(entry.amount) < 0;
 
-                                                                            {generated && (
-                                                                                <span className="rounded-full bg-[var(--ac-bg-soft)] px-2 py-1 text-[9px] text-[var(--ac-text-muted)]">
-                                                                                    {ar
-                                                                                        ? 'مولد من النظام'
-                                                                                        : 'System generated'}
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
+                                                            return (
+                                                                <tr key={entry.id} className="align-top transition hover:bg-[var(--ac-surface-soft)]">
+                                                                    <td className="whitespace-nowrap px-4 py-3 text-xs text-[var(--ac-text-muted)]">
+                                                                        {entry.occurred_on}
+                                                                    </td>
 
-                                                                        <p className="mt-1 text-xs text-[var(--ac-text-muted)]">
-                                                                            {
-                                                                                entry.occurred_on
-                                                                            }
-                                                                        </p>
+                                                                    <td className="whitespace-nowrap px-4 py-3">
+                                                                        <span className={[
+                                                                            'inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold',
+                                                                            negative ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700',
+                                                                        ].join(' ')}>
+                                                                            {entryKindLabel(entry.kind)}
+                                                                        </span>
+                                                                    </td>
 
-                                                                        {entry.notes && (
-                                                                            <p className="mt-2 text-xs leading-5 text-[var(--ac-text-soft)]">
-                                                                                {
-                                                                                    entry.notes
-                                                                                }
-                                                                            </p>
-                                                                        )}
-                                                                    </div>
-
-                                                                    <div className="text-start sm:text-end">
-                                                                        <bdi
-                                                                            className={[
-                                                                                'text-sm font-semibold',
-                                                                                Number(
-                                                                                    entry.amount,
-                                                                                ) <
-                                                                                0
-                                                                                    ? 'text-red-700'
-                                                                                    : 'text-emerald-700',
-                                                                            ].join(
-                                                                                ' ',
-                                                                            )}
-                                                                        >
-                                                                            {money(
-                                                                                entry.amount,
-                                                                                ledger.member.currency,
-                                                                            )}
-                                                                        </bdi>
+                                                                    <td className="px-4 py-3 text-xs leading-5 text-[var(--ac-text-soft)]">
+                                                                        {entry.notes || '—'}
 
                                                                         {entry.quantity && (
-                                                                            <p className="mt-1 text-[10px] text-[var(--ac-text-muted)]">
-                                                                                {entry.quantity}
-                                                                                {' × '}
-                                                                                {entry.rate
-                                                                                    ?? '—'}
-                                                                            </p>
+                                                                            <span className="mt-0.5 block text-[10px] text-[var(--ac-text-muted)]">
+                                                                                {entry.quantity} × {entry.rate ?? '—'}
+                                                                            </span>
                                                                         )}
-                                                                    </div>
-                                                                </div>
 
-                                                                {ledger.can_pay
-                                                                    && ! generated && (
-                                                                    <div className="mt-3 flex flex-wrap gap-2">
-                                                                        <button
-                                                                            type="button"
-                                                                            className={
-                                                                                button
-                                                                            }
-                                                                            onClick={() =>
-                                                                                setEntryCorrection(
-                                                                                    {
-                                                                                        entry,
-                                                                                        action:
-                                                                                            'edit',
-                                                                                    },
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            <Pencil
-                                                                                size={
-                                                                                    13
-                                                                                }
-                                                                            />
+                                                                        {generated && (
+                                                                            <span className="mt-1 inline-block rounded-full bg-[var(--ac-bg-soft)] px-2 py-0.5 text-[10px] text-[var(--ac-text-muted)]">
+                                                                                {entry.terms?.attendance_id
+                                                                                    ? (ar ? 'مولّد من الحضور — يُصحَّح من تبويب الحضور' : 'From attendance — correct it in Attendance')
+                                                                                    : entry.terms?.adjustment_id
+                                                                                        ? (ar ? 'ناتج عن بند متكرر' : 'From a recurring item')
+                                                                                        : (ar ? 'مولّد من النظام' : 'System generated')}
+                                                                            </span>
+                                                                        )}
+                                                                    </td>
 
-                                                                            {ar
-                                                                                ? 'تعديل'
-                                                                                : 'Edit'}
-                                                                        </button>
+                                                                    <td className="whitespace-nowrap px-4 py-3 text-end">
+                                                                        <bdi className={['text-sm font-semibold', negative ? 'text-red-700' : 'text-emerald-700'].join(' ')}>
+                                                                            {money(entry.amount, ledger.member.currency)}
+                                                                        </bdi>
+                                                                    </td>
 
-                                                                        <button
-                                                                            type="button"
-                                                                            className="inline-flex items-center gap-2 rounded-[13px] border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-                                                                            onClick={() =>
-                                                                                setEntryCorrection(
-                                                                                    {
-                                                                                        entry,
-                                                                                        action:
-                                                                                            'delete',
-                                                                                    },
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            <Trash2
-                                                                                size={
-                                                                                    13
-                                                                                }
-                                                                            />
+                                                                    <td className="whitespace-nowrap px-4 py-3 text-end">
+                                                                        {ledger.can_pay && ! generated ? (
+                                                                            <div className="inline-flex gap-1.5">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    title={ar ? 'تعديل' : 'Edit'}
+                                                                                    className="inline-flex size-8 items-center justify-center rounded-[10px] border border-[var(--ac-line)] text-[var(--ac-text-soft)] transition hover:bg-[var(--ac-bg-soft)]"
+                                                                                    onClick={() => setEntryCorrection({ entry, action: 'edit' })}
+                                                                                >
+                                                                                    <Pencil size={13} />
+                                                                                </button>
 
-                                                                            {ar
-                                                                                ? 'حذف'
-                                                                                : 'Delete'}
-                                                                        </button>
-                                                                    </div>
-                                                                )}
+                                                                                <button
+                                                                                    type="button"
+                                                                                    title={ar ? 'حذف' : 'Delete'}
+                                                                                    className="inline-flex size-8 items-center justify-center rounded-[10px] border border-red-200 text-red-700 transition hover:bg-red-50"
+                                                                                    onClick={() => setEntryCorrection({ entry, action: 'delete' })}
+                                                                                >
+                                                                                    <Trash2 size={13} />
+                                                                                </button>
+                                                                            </div>
+                                                                        ) : (
+                                                                            <span className="text-[var(--ac-text-muted)]">—</span>
+                                                                        )}
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
 
-                                                                {generated
-                                                                    && ledger.can_pay && (
-                                                                    <p className="mt-3 text-[10px] text-[var(--ac-text-muted)]">
-                                                                        {entry
-                                                                            .terms
-                                                                            ?.attendance_id
-                                                                            ? ar
-                                                                                ? 'لتصحيح هذا السجل استخدم تبويب الحضور.'
-                                                                                : 'Correct this entry from Attendance.'
-                                                                            : entry
-                                                                                  .terms
-                                                                                  ?.adjustment_id
-                                                                              ? ar
-                                                                                  ? 'هذا السجل ناتج عن بند متكرر.'
-                                                                                  : 'This entry came from a recurring adjustment.'
-                                                                              : ''}
-                                                                    </p>
-                                                                )}
-                                                            </article>
-                                                        );
-                                                    },
-                                                )}
-
-                                                {! ledger.entries.data.length && (
-                                                    <div className="p-10 text-center text-sm text-[var(--ac-text-muted)]">
-                                                        {
-                                                            c.empty
-                                                        }
-                                                    </div>
-                                                )}
+                                                        {! ledger.entries.data.length && (
+                                                            <tr>
+                                                                <td colSpan={5} className="p-10 text-center text-sm text-[var(--ac-text-muted)]">
+                                                                    {c.empty}
+                                                                </td>
+                                                            </tr>
+                                                        )}
+                                                    </tbody>
+                                                </table>
                                             </div>
 
                                             <DataPagination
@@ -3442,55 +3409,51 @@ function StaffWorkspace() {
 
                                         <section className="rounded-[22px] border border-[var(--ac-line)] bg-white p-5">
                                             <h3 className="font-semibold">
-                                                {ar
-                                                    ? 'سجل التصحيحات'
-                                                    : 'Correction audit'}
+                                                {ar ? 'سجل التصحيحات' : 'Correction audit'}
                                             </h3>
 
-                                            <p className="mt-2 text-xs leading-5 text-[var(--ac-text-muted)]">
+                                            <p className="mt-1.5 text-xs leading-5 text-[var(--ac-text-muted)]">
                                                 {ar
                                                     ? 'كل تعديل أو حذف يبقى موثقًا بدل أن يختفي من التاريخ.'
                                                     : 'Every correction remains auditable instead of disappearing from history.'}
                                             </p>
 
-                                            <div className="mt-4 space-y-2">
-                                                {ledger.corrections.map(
-                                                    (
-                                                        correction,
-                                                        index,
-                                                    ) => (
+                                            <div className="mt-4 max-h-[560px] space-y-2 overflow-y-auto">
+                                                {ledger.corrections.map((correction, index) => {
+                                                    const removed = correction.action === 'delete';
+
+                                                    return (
                                                         <div
                                                             key={`${correction.created_at}-${index}`}
-                                                            className="rounded-[14px] bg-[var(--ac-surface-soft)] p-3"
+                                                            className="rounded-[14px] border border-[var(--ac-line)] p-3"
                                                         >
                                                             <div className="flex items-center justify-between gap-3">
-                                                                <strong className="text-xs">
-                                                                    {
-                                                                        correction.action
-                                                                    }
-                                                                </strong>
-
-                                                                <span className="text-[9px] text-[var(--ac-text-muted)]">
-                                                                    {
-                                                                        correction.created_at
-                                                                    }
+                                                                <span className={[
+                                                                    'rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                                                                    removed ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-700',
+                                                                ].join(' ')}>
+                                                                    {removed
+                                                                        ? (ar ? 'حذف' : 'Deleted')
+                                                                        : correction.action === 'replace'
+                                                                            ? (ar ? 'استبدال' : 'Replaced')
+                                                                            : (ar ? 'تعديل' : 'Edited')}
                                                                 </span>
+
+                                                                <bdi className="text-[10px] text-[var(--ac-text-muted)]">
+                                                                    {correction.created_at}
+                                                                </bdi>
                                                             </div>
 
                                                             <p className="mt-2 text-xs leading-5 text-[var(--ac-text-soft)]">
-                                                                {
-                                                                    correction.reason
-                                                                }
+                                                                {correction.reason}
                                                             </p>
                                                         </div>
-                                                    ),
-                                                )}
+                                                    );
+                                                })}
 
                                                 {! ledger.corrections.length && (
                                                     <p className="rounded-xl border border-dashed border-[var(--ac-line)] p-4 text-center text-xs text-[var(--ac-text-muted)]">
-                                                        {ar
-                                                            ? 'لا توجد تصحيحات.'
-                                                            : 'No corrections yet.'}
+                                                        {ar ? 'لا توجد تصحيحات.' : 'No corrections yet.'}
                                                     </p>
                                                 )}
                                             </div>

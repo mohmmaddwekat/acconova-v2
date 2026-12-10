@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Platform\PlatformAudit;
 use App\Services\Security\PasswordSecurityService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,8 @@ final class PlatformUserSecurityController extends Controller
             organizationId: null,
             request: $request,
         );
+
+        PlatformAudit::record('user.temporary_password', $user->email);
 
         return response()->json([
             'ok' => true,

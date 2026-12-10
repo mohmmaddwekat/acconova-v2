@@ -22,6 +22,22 @@ import {
 } from 'react';
 import { Select } from '@/components/ui/Select';
 
+function statusLabel(
+    status: string,
+    text: (ar: string, en: string) => string,
+): string {
+    const labels: Record<string, [string, string]> = {
+        requested: ['بانتظار الموافقة', 'Awaiting approval'],
+        approved: ['موافق عليه', 'Approved'],
+        shipped: ['مشحون', 'Shipped'],
+        received: ['تم الاستلام', 'Received'],
+        rejected: ['مرفوض', 'Rejected'],
+        cancelled: ['ملغى', 'Cancelled'],
+    };
+
+    return labels[status] ? text(labels[status][0], labels[status][1]) : status;
+}
+
 type TransferRow = {
     id: number;
     product_id: number;
@@ -276,7 +292,8 @@ export default function InventoryTransfers() {
             | 'approve'
             | 'reject'
             | 'ship'
-            | 'receive',
+            | 'receive'
+            | 'cancel',
     ): Promise<void> {
         if (busy) {
             return;
@@ -405,6 +422,12 @@ export default function InventoryTransfers() {
                                 'Rejected',
                             )}
                         </option>
+                        <option value="cancelled">
+                            {text(
+                                'ملغى',
+                                'Cancelled',
+                            )}
+                        </option>
                     </Select>
                 </div>
 
@@ -417,7 +440,7 @@ export default function InventoryTransfers() {
                         )}
                     </h2>
 
-                    <div className="mt-4 grid gap-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,.8fr)_minmax(0,.8fr)_130px_minmax(0,.8fr)_auto]">
+                    <div className="mt-4 grid items-center gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         <Select
                             value={
                                 productId
@@ -690,9 +713,10 @@ export default function InventoryTransfers() {
 
                                                 <td className="px-4 py-3">
                                                     <span className="rounded-full bg-[var(--ac-bg-soft)] px-2.5 py-1 text-[9px] font-semibold">
-                                                        {
-                                                            row.status
-                                                        }
+                                                        {statusLabel(
+                                                            row.status,
+                                                            text,
+                                                        )}
                                                     </span>
                                                 </td>
 
@@ -778,6 +802,37 @@ export default function InventoryTransfers() {
                                                                     {text(
                                                                         'تسجيل الشحن',
                                                                         'Mark shipped',
+                                                                    )}
+                                                                </button>
+                                                            )}
+
+                                                        {['approved', 'shipped'].includes(
+                                                            row.status,
+                                                        )
+                                                            && canApprove && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        if (window.confirm(text(
+                                                                            'إلغاء هذا التحويل؟ إذا كان مشحوناً تعود الكمية المحجوزة إلى المستودع المصدر.',
+                                                                            'Cancel this transfer? If it was shipped, the reserved quantity returns to the source warehouse.',
+                                                                        ))) {
+                                                                            void transition(
+                                                                                row.id,
+                                                                                'cancel',
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    className="inline-flex h-8 items-center gap-1 rounded-[9px] bg-red-50 px-2.5 text-[10px] font-semibold text-red-700"
+                                                                >
+                                                                    <X
+                                                                        size={
+                                                                            11
+                                                                        }
+                                                                    />
+                                                                    {text(
+                                                                        'إلغاء',
+                                                                        'Cancel',
                                                                     )}
                                                                 </button>
                                                             )}

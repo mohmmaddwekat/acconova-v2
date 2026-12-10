@@ -107,18 +107,19 @@ div.mt-5.overflow-hidden:has(> nav button:nth-child(n + 2)[class*="bg-[var(--ac-
         color: #111 !important;
     }
 
-    body * {
-        visibility: hidden !important;
+    /* The statement lives directly under <body>; the rest of the app is removed from the print layout so no blank pages follow it. */
+    body > *:not(.ac-payroll-print-sheet) {
+        display: none !important;
     }
 
-    .ac-payroll-print-sheet,
-    .ac-payroll-print-sheet * {
-        visibility: visible !important;
+    html,
+    body {
+        height: auto !important;
+        overflow: visible !important;
     }
 
     .ac-payroll-print-sheet {
-        position: absolute;
-        inset: 0;
+        position: static;
         display: block !important;
         width: 100%;
         min-height: 100%;

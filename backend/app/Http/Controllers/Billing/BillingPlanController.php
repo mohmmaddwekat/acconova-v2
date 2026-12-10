@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Billing;
 
 use App\Http\Controllers\Controller;
+use App\Services\Billing\BillingFlowException;
 use App\Services\Billing\BillingPlanChangeService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
@@ -43,7 +44,9 @@ final class BillingPlanController extends Controller
                 'message' => $exception->getMessage() !== ''
                     ? $exception->getMessage()
                     : 'Could not change the subscription plan.',
-                'code' => 'BILLING_PLAN_CHANGE_FAILED',
+                'code' => $exception instanceof BillingFlowException
+                    ? $exception->errorCode
+                    : 'BILLING_PLAN_CHANGE_FAILED',
             ], 422);
         }
     }

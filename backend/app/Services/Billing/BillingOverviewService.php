@@ -31,9 +31,7 @@ final class BillingOverviewService
         $periodStart = now()->startOfMonth();
         $periodEnd = now()->endOfMonth();
 
-        $seatsUsed = (int) DB::table('memberships')
-            ->where('organization_id', $organizationId)
-            ->count();
+        $seatsUsed = app(SeatUsage::class)->used($organizationId);
 
         $aiTokensUsed = 0;
         $aiMessages = 0;
@@ -211,7 +209,12 @@ final class BillingOverviewService
             : [];
 
         return [
-            'payments_available' => $this->billing->configured(),
+            'billing_source' => $account?->billing_source,
+            'payment_preference' => app(BillingPaymentPreference::class)->current($organization),
+            'payment_mode' => $this->addons->usesManualBilling($organization) ? 'manual' : 'card',
+            'payment_switch_at' => app(BillingPaymentPreference::class)->switchesAt($organization)?->toIso8601String(),
+            'payments_available' => $this->addons->usesManualBilling($organization)
+                || $this->billing->configured(),
             'plans' => $this->billing->publicPlanCatalog(),
             'subscription' => $subscription,
             'next_invoice' => $nextInvoice,

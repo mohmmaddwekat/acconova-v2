@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\BillingAccount;
 use App\Models\BillingManualPayment;
 use App\Models\Organization;
+use App\Services\Billing\AiCreditService;
+use App\Services\Billing\BillingAddonService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -259,6 +261,11 @@ final class PlatformManualPaymentController extends Controller
         CarbonImmutable $paidAt,
     ): BillingManualPayment {
         $organizationId = (int) $payment->organization_id;
+
+        if ($payment->addon_key) {
+            return $this->confirmAddonPayment($payment, $request, $paidAt);
+        }
+
         $interval = (string) $payment->billing_interval;
         $periodCount = max(1, (int) $payment->period_count);
         $amountMinor = max(1, (int) $payment->amount_minor);
@@ -342,6 +349,50 @@ final class PlatformManualPaymentController extends Controller
         $payment->save();
 
         $this->recoverBillingGrowth($organizationId, $payment, $serviceEnd);
+
+        return $payment->load([
+            'organization:id,name',
+            'recordedBy:id,name,email',
+            'requestedBy:id,name,email',
+            'reviewedBy:id,name,email',
+        ]);
+    }
+
+    /** An approved add-on payment (extra seats, storage) only sets the add-on quantity; the plan period is untouched. */
+    private function confirmAddonPayment(
+        BillingManualPayment $payment,
+        Request $request,
+        CarbonImmutable $paidAt,
+    ): BillingManualPayment {
+        $account = BillingAccount::query()
+            ->where('organization_id', $payment->organization_id)
+            ->first();
+
+        if ($payment->addon_key === 'plan_upgrade') {
+            $plan = (array) config('billing.plans.'.$payment->plan_key.'.display', []);
+
+            $account?->forceFill([
+                'plan_key' => (string) $payment->plan_key,
+                'amount_minor' => (int) ($plan[$payment->billing_interval === 'year' ? 'year_amount_minor' : 'month_amount_minor'] ?? $account->amount_minor),
+            ])->save();
+        } elseif ($payment->addon_key === 'ai_credits') {
+            app(AiCreditService::class)->applyManual($payment);
+        } else {
+            app(BillingAddonService::class)->applyManual($payment);
+        }
+
+        $payment->forceFill([
+            'billing_account_id' => $account?->id,
+            'recorded_by_user_id' => $request->user()?->id,
+            'reviewed_by_user_id' => $request->user()?->id,
+            'status' => 'confirmed',
+            'service_period_start' => $account?->current_period_start ?? $paidAt,
+            'service_period_end' => $account?->current_period_end ?? $paidAt,
+            'paid_at' => $paidAt,
+            'confirmed_at' => now(),
+            'reviewed_at' => now(),
+            'rejection_reason' => null,
+        ])->save();
 
         return $payment->load([
             'organization:id,name',
@@ -503,6 +554,8 @@ final class PlatformManualPaymentController extends Controller
             'status' => $payment->status,
             'plan_key' => $payment->plan_key,
             'billing_interval' => $payment->billing_interval,
+            'addon_key' => $payment->addon_key,
+            'addon_quantity' => $payment->addon_quantity,
             'period_count' => (int) $payment->period_count,
             'amount_minor' => (int) $payment->amount_minor,
             'currency' => $payment->currency,

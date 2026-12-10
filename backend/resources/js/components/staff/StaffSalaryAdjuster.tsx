@@ -72,7 +72,7 @@ function failureText(error: unknown, ar: boolean): string {
  * staff directory and payroll screens so managers do not need to overwrite a
  * profile silently when somebody receives a raise.
  */
-export function StaffSalaryAdjuster() {
+export function StaffSalaryAdjuster({ employeeId }: { employeeId?: number }) {
     const ar = useLocale() === 'ar';
     const [employees, setEmployees] = useState<Employee[]>([]);
     const [canManage, setCanManage] = useState(false);
@@ -106,11 +106,15 @@ export function StaffSalaryAdjuster() {
             .then(response => {
                 setEmployees(response.data.data);
                 setCanManage(response.can_manage);
+
+                if (employeeId) {
+                    setSelectedId(String(employeeId));
+                }
             })
             .catch(() => undefined);
 
         return () => controller.abort();
-    }, []);
+    }, [employeeId]);
 
     useEffect(() => {
         if (! selected) {
@@ -139,7 +143,8 @@ export function StaffSalaryAdjuster() {
         return () => controller.abort();
     }, [selected?.id]);
 
-    if (! canManage) {
+    /* The salary change lives on each employee's own page; there is no global entry any more. */
+    if (! canManage || ! employeeId) {
         return null;
     }
 
@@ -255,37 +260,14 @@ export function StaffSalaryAdjuster() {
 
     return (
         <>
-            <div
-                dir={ar ? 'rtl' : 'ltr'}
-                className="mx-auto mt-4 max-w-6xl px-4 sm:px-8"
+            <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="inline-flex items-center gap-2 rounded-[13px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--ac-text)] transition hover:bg-[var(--ac-surface-soft)]"
             >
-                <div className="flex flex-col gap-3 rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)] sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
-                            <CircleDollarSign size={19} />
-                        </span>
-                        <div className="min-w-0">
-                            <p className="text-sm font-bold text-[var(--ac-text)]">
-                                {ar ? 'تعديل أو زيادة راتب موظف' : 'Adjust an employee salary'}
-                            </p>
-                            <p className="mt-0.5 text-xs text-[var(--ac-text-muted)]">
-                                {ar
-                                    ? 'الراتب القديم يبقى محفوظًا، والجديد يطبق من اليوم.'
-                                    : 'The previous salary stays in history; the new rate applies from today.'}
-                            </p>
-                        </div>
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={() => setOpen(true)}
-                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[12px] bg-[var(--ac-accent-solid)] px-4 text-xs font-semibold text-[var(--ac-accent-solid-text)] transition hover:bg-[var(--ac-accent-hover)]"
-                    >
-                        <CircleDollarSign size={16} />
-                        {ar ? 'زيادة / تعديل الراتب' : 'Change salary'}
-                    </button>
-                </div>
-            </div>
+                <CircleDollarSign size={14} />
+                {ar ? 'زيادة / تعديل الراتب' : 'Change salary'}
+            </button>
 
             {open && (
                 <ModalPortal>
@@ -326,6 +308,7 @@ export function StaffSalaryAdjuster() {
                                 {ar ? 'الموظف' : 'Employee'}
                                 <Select
                                     required
+                                    disabled
                                     value={selectedId}
                                     onChange={event => setSelectedId(event.target.value)}
                                     className="mt-2 min-h-11 w-full rounded-[13px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] px-3 text-sm text-[var(--ac-text)] outline-none focus:border-[var(--ac-accent)]"

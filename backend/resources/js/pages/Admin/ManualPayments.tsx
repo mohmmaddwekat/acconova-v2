@@ -1,5 +1,6 @@
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
+import { AdminShell } from '@/layouts/AdminShell';
 import { useLocale } from '@/lib/i18n';
 import { setLocale } from '@/lib/locale';
 import { Head, Link } from '@inertiajs/react';
@@ -47,6 +48,8 @@ type ManualPayment = {
     status: string;
     plan_key: string;
     billing_interval: string;
+    addon_key: string | null;
+    addon_quantity: number | null;
     period_count: number;
     amount_minor: number;
     currency: string;
@@ -324,10 +327,10 @@ export default function ManualPayments(props: Props) {
                             event.preventDefault();
                             closePasswordDialog(confirmPassword || null);
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-900"
+                        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                         <h2 className="text-base font-bold">{text('تأكيد كلمة المرور', 'Confirm your password')}</h2>
-                        <p className="mt-1 text-sm text-slate-500">
+                        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                             {text('هذا الإجراء يؤثر على اشتراك وأموال عميل. أدخل كلمة مرورك للمتابعة.', 'This action affects a customer subscription and money. Enter your password to continue.')}
                         </p>
                         <input
@@ -336,10 +339,10 @@ export default function ManualPayments(props: Props) {
                             autoComplete="current-password"
                             value={confirmPassword}
                             onChange={event => setConfirmPassword(event.target.value)}
-                            className="mt-3 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                            className={input + ' mt-3'}
                         />
                         <div className="mt-4 flex justify-end gap-2">
-                            <button type="button" onClick={() => closePasswordDialog(null)} className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-bold dark:border-slate-700">
+                            <button type="button" onClick={() => closePasswordDialog(null)} className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">
                                 {text('إلغاء', 'Cancel')}
                             </button>
                             <button type="submit" className="min-h-10 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-500">
@@ -349,47 +352,13 @@ export default function ManualPayments(props: Props) {
                     </form>
                 </div></ModalPortal>
             )}
-            <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-                <div className="grid min-h-screen lg:grid-cols-[260px_1fr]">
-                    <aside className="border-e border-slate-800 bg-[#162235] text-white">
-                        <div className="sticky top-0 flex min-h-screen flex-col p-4">
-                            <Link href="/admin" className="flex items-center gap-3 rounded-xl px-3 py-3">
-                                <span className="grid size-10 place-items-center rounded-xl bg-sky-500 font-black">A</span>
-                                <div>
-                                    <strong className="block">AccoNova</strong>
-                                    <span className="text-[11px] text-slate-300">Platform Admin</span>
-                                </div>
-                            </Link>
-                            <nav className="mt-6 space-y-1 text-sm">
-                                <Link href="/admin/subscriptions" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-slate-300 hover:bg-white/10 hover:text-white">
-                                    <CreditCard size={17} /> {text('الاشتراكات', 'Subscriptions')}
-                                </Link>
-                                <Link href="/admin/plans" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-slate-300 hover:bg-white/10 hover:text-white">
-                                    <WalletCards size={17} /> {text('الباقات والسعات', 'Plans & capacity')}
-                                </Link>
-                                <Link href="/admin/manual-payments" className="flex items-center gap-3 rounded-xl bg-sky-500 px-3 py-2.5 font-bold text-white shadow-lg shadow-sky-950/20">
-                                    <Banknote size={17} /> {text('الدفعات اليدوية', 'Manual payments')}
-                                </Link>
-                            </nav>
-                            <div className="mt-auto space-y-2 border-t border-white/10 pt-4">
-                                <p className="truncate px-3 text-[11px] text-slate-400">{props.adminEmail}</p>
-                                <button type="button" onClick={() => setLocale(ar ? 'en' : 'ar')} className="w-full rounded-xl border border-white/15 px-3 py-2 text-start text-xs text-slate-200 hover:bg-white/10">
-                                    {ar ? 'English' : 'العربية'}
-                                </button>
-                                <button type="button" onClick={logout} disabled={logoutBusy} className="flex w-full items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-50">
-                                    <LogOut size={14} /> {text('تسجيل الخروج', 'Sign out')}
-                                </button>
-                            </div>
-                        </div>
-                    </aside>
-
-                    <main className="min-w-0 p-4 sm:p-6 lg:p-8">
+            <AdminShell active="manual-payments" adminEmail={props.adminEmail}>
                         <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
                             <div>
-                                <Link href="/admin/subscriptions" className="mb-3 inline-flex items-center gap-2 text-xs font-bold text-sky-600">
+                                <Link href="/admin/subscriptions" className="mb-3 inline-flex items-center gap-2 text-xs font-bold text-sky-600 dark:text-sky-400">
                                     <ArrowLeft size={14} className={ar ? 'rotate-180' : ''} /> {text('الرجوع للاشتراكات', 'Back to subscriptions')}
                                 </Link>
-                                <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600">AccoNova Control Center</p>
+                                <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600 dark:text-sky-400">AccoNova Control Center</p>
                                 <h1 className="mt-2 text-2xl font-black sm:text-3xl">{text('الدفعات اليدوية والطلبات', 'Manual payments & requests')}</h1>
                                 <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500 dark:text-slate-400">
                                     {text('راجع طلبات العملاء أو سجّل دفعة مباشرة. لا يتم تفعيل أي طلب أرسله العميل قبل تأكيدك.', 'Review customer requests or record a payment directly. Customer-submitted requests never activate access until you confirm them.')}
@@ -421,12 +390,12 @@ export default function ManualPayments(props: Props) {
                             <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
                                 <div>
                                     <h2 className="font-extrabold">{text('طلبات العملاء المعلقة', 'Pending customer requests')}</h2>
-                                    <p className="mt-1 text-xs text-slate-500">{text('أكد فقط بعد التأكد من استلام الدفعة فعليًا.', 'Approve only after the payment has actually been received.')}</p>
+                                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{text('أكد فقط بعد التأكد من استلام الدفعة فعليًا.', 'Approve only after the payment has actually been received.')}</p>
                                 </div>
                                 <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-black text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">{pending.length}</span>
                             </div>
                             {pending.length === 0 ? (
-                                <div className="px-5 py-10 text-center text-sm text-slate-500">{text('لا توجد طلبات معلقة حاليًا.', 'No pending requests right now.')}</div>
+                                <div className="px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400">{text('لا توجد طلبات معلقة حاليًا.', 'No pending requests right now.')}</div>
                             ) : (
                                 <div className="divide-y divide-slate-200 dark:divide-slate-700">
                                     {pending.map(payment => (
@@ -436,20 +405,20 @@ export default function ManualPayments(props: Props) {
                                                     <strong>{payment.organization ?? `#${payment.organization_id}`}</strong>
                                                     <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">{text('بانتظار التأكيد', 'Pending')}</span>
                                                 </div>
-                                                <p className="mt-1 text-xs text-slate-500">
+                                                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                                                     {payment.requested_by ?? '—'} · {formatDate(payment.requested_at, locale)}
                                                 </p>
                                             </div>
                                             <div className="text-sm">
-                                                <strong>{planLabel(payment.plan_key)} · {payment.billing_interval === 'year' ? text('سنوي', 'Yearly') : text('شهري', 'Monthly')}</strong>
-                                                <p className="mt-1 text-xs text-slate-500">
+                                                <strong>{payment.addon_key ? (payment.addon_key === 'plan_upgrade' ? `${text('ترقية إلى', 'Upgrade to')} ${planLabel(payment.plan_key)}` : payment.addon_key === 'ai_credits' ? `${text('رصيد AI', 'AI credits')}: ${(payment.addon_quantity ?? 0).toLocaleString()} tokens` : `${text('إضافة', 'Add-on')}: ${payment.addon_key} → ${payment.addon_quantity ?? 0}`) : planLabel(payment.plan_key)} · {payment.billing_interval === 'year' ? text('سنوي', 'Yearly') : text('شهري', 'Monthly')}</strong>
+                                                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                                                     {methodLabel(payment.method)} · {formatMoney(payment.amount_minor, payment.currency, locale)}
                                                     {payment.reference ? ` · ${payment.reference}` : ''}
                                                 </p>
-                                                {payment.notes && <p className="mt-1 text-xs text-slate-500">{payment.notes}</p>}
+                                                {payment.notes && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{payment.notes}</p>}
                                             </div>
                                             <div className="flex gap-2 lg:justify-end">
-                                                <button type="button" disabled={reviewingId !== null} onClick={() => void reject(payment)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-red-300 px-3 text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:hover:bg-red-950/30">
+                                                <button type="button" disabled={reviewingId !== null} onClick={() => void reject(payment)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-red-300 px-3 text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/40">
                                                     <XCircle size={14} /> {text('رفض', 'Reject')}
                                                 </button>
                                                 <button type="button" disabled={reviewingId !== null} onClick={() => void approve(payment)} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-sky-600 px-4 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50">
@@ -466,7 +435,7 @@ export default function ManualPayments(props: Props) {
                         <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
                             <section className={`${card} h-fit p-5`}>
                                 <h2 className="font-extrabold">{text('تسجيل دفعة مباشرة', 'Record payment directly')}</h2>
-                                <p className="mt-1 text-xs leading-5 text-slate-500">{text('للدفعات التي استلمتها الإدارة بدون أن يرسل العميل طلبًا.', 'For payments received by the admin without a customer request.')}</p>
+                                <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{text('للدفعات التي استلمتها الإدارة بدون أن يرسل العميل طلبًا.', 'For payments received by the admin without a customer request.')}</p>
                                 <form onSubmit={submit} className="mt-5 space-y-4">
                                     <Field label={text('المؤسسة', 'Organization')}>
                                         <Select value={form.organization_id} onChange={event => setForm(current => ({ ...current, organization_id: event.target.value }))} className={input} required>
@@ -501,7 +470,7 @@ export default function ManualPayments(props: Props) {
                                             </Select>
                                         </Field>
                                     </div>
-                                    <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-950">
+                                    <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-950">
                                         {text('السعر المقترح:', 'Suggested amount:')} <strong className="text-slate-900 dark:text-white">{formatMoney(suggestedMinor, selectedPlan?.currency ?? 'USD', locale)}</strong>
                                     </div>
                                     <Field label={text('المبلغ (اختياري)', 'Amount (optional)')}>
@@ -529,7 +498,7 @@ export default function ManualPayments(props: Props) {
                                 </div>
                                 <div className="overflow-x-auto">
                                     <table className="min-w-full text-start text-xs">
-                                        <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950">
+                                        <thead className="bg-slate-50 text-slate-500 dark:text-slate-400 dark:bg-slate-950">
                                             <tr>
                                                 <Th>{text('المؤسسة', 'Organization')}</Th>
                                                 <Th>{text('الحالة', 'Status')}</Th>
@@ -546,23 +515,21 @@ export default function ManualPayments(props: Props) {
                                                     <Td><strong>{payment.organization ?? `#${payment.organization_id}`}</strong></Td>
                                                     <Td><Status status={payment.status} ar={ar} /></Td>
                                                     <Td>{methodLabel(payment.method)}</Td>
-                                                    <Td>{planLabel(payment.plan_key)} · {payment.billing_interval === 'year' ? text('سنوي', 'Yearly') : text('شهري', 'Monthly')}</Td>
+                                                    <Td>{payment.addon_key ? (payment.addon_key === 'plan_upgrade' ? `${text('ترقية إلى', 'Upgrade to')} ${planLabel(payment.plan_key)}` : payment.addon_key === 'ai_credits' ? `${text('رصيد AI', 'AI credits')}: ${(payment.addon_quantity ?? 0).toLocaleString()} tokens` : `${text('إضافة', 'Add-on')}: ${payment.addon_key} → ${payment.addon_quantity ?? 0}`) : planLabel(payment.plan_key)} · {payment.billing_interval === 'year' ? text('سنوي', 'Yearly') : text('شهري', 'Monthly')}</Td>
                                                     <Td>{formatMoney(payment.amount_minor, payment.currency, locale)}</Td>
                                                     <Td>{formatDate(payment.paid_at ?? payment.requested_at, locale)}</Td>
                                                     <Td>{payment.reference ?? '—'}</Td>
                                                 </tr>
                                             ))}
                                             {history.length === 0 && (
-                                                <tr><td colSpan={7} className="px-5 py-10 text-center text-slate-500">{text('لا يوجد سجل بعد.', 'No history yet.')}</td></tr>
+                                                <tr><td colSpan={7} className="px-5 py-10 text-center text-slate-500 dark:text-slate-400">{text('لا يوجد سجل بعد.', 'No history yet.')}</td></tr>
                                             )}
                                         </tbody>
                                     </table>
                                 </div>
                             </section>
                         </div>
-                    </main>
-                </div>
-            </div>
+            </AdminShell>
         </>
     );
 }
@@ -571,8 +538,8 @@ function Metric({ icon: Icon, label, value, emphasis = false }: { icon: typeof B
     return (
         <div className={`${card} p-4 ${emphasis ? 'ring-2 ring-amber-400/40' : ''}`}>
             <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-slate-500">{label}</span>
-                <Icon size={17} className={emphasis ? 'text-amber-500' : 'text-sky-600'} />
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</span>
+                <Icon size={17} className={emphasis ? 'text-amber-500 dark:text-amber-400' : 'text-sky-600 dark:text-sky-400'} />
             </div>
             <strong className="mt-3 block text-xl font-black">{value}</strong>
         </div>
@@ -611,6 +578,6 @@ function Status({ status, ar }: { status: string; ar: boolean }) {
             className: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
         },
     };
-    const item = config[status] ?? { label: status, className: 'bg-slate-100 text-slate-600' };
+    const item = config[status] ?? { label: status, className: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' };
     return <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${item.className}`}>{item.label}</span>;
 }

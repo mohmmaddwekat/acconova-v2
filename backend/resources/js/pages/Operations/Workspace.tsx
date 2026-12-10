@@ -301,7 +301,7 @@ function labelFor(
         total_quantity: ['الكمية', 'Quantity'],
         starts_on: ['بداية الضمان', 'Warranty start'],
         ends_on: ['نهاية الضمان', 'Warranty end'],
-        serial_number: ['Serial Number', 'Serial number'],
+        serial_number: ['الرقم التسلسلي', 'Serial number'],
         claim_count: ['إجمالي المطالبات', 'Claims'],
         open_claim_count: ['مطالبات مفتوحة', 'Open claims'],
         last_claim_status: ['آخر مطالبة', 'Latest claim'],
@@ -1885,7 +1885,7 @@ function createFields(
             ),
             {
                 key: 'serial_number',
-                ar: 'Serial Number',
+                ar: 'الرقم التسلسلي',
                 en: 'Serial number',
             },
             {
@@ -1939,7 +1939,7 @@ function createFields(
             ),
             {
                 key: 'serial_number',
-                ar: 'Serial Number',
+                ar: 'الرقم التسلسلي',
                 en: 'Serial number',
                 required: true,
             },
@@ -2996,19 +2996,20 @@ function FieldInput({
     const label = ar ? field.ar : field.en;
 
     const base =
-        'mt-1 w-full rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 py-2 text-sm text-[var(--ac-text)] outline-none transition focus:border-[var(--ac-accent)]';
+        'w-full rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 text-sm text-[var(--ac-text)] outline-none transition focus:border-[var(--ac-accent)]';
 
     return (
         <label
             className={
-                field.type === 'textarea'
+                'flex flex-col gap-1.5 '
+                + (field.type === 'textarea'
                     ? 'md:col-span-2 xl:col-span-2'
-                    : ''
+                    : '')
             }
         >
-            <span className="text-[10px] font-semibold text-[var(--ac-text-muted)]">
+            <span className="block text-[11px] font-semibold text-[var(--ac-text-muted)]">
                 {label}
-                {field.required ? ' *' : ''}
+                {field.required && <span className="ms-1 text-red-500">*</span>}
             </span>
 
             {field.type === 'select' ? (
@@ -3018,7 +3019,7 @@ function FieldInput({
                     onChange={(event) =>
                         onChange(event.target.value)
                     }
-                    className={base}
+                    className={base + ' h-10'}
                 >
                     {field.options?.map((option) => (
                         <option
@@ -3036,7 +3037,7 @@ function FieldInput({
                     onChange={(event) =>
                         onChange(event.target.value)
                     }
-                    className={base + ' min-h-20 resize-y'}
+                    className={base + ' min-h-20 resize-y py-2'}
                 />
             ) : (
                 <input
@@ -3048,7 +3049,7 @@ function FieldInput({
                     onChange={(event) =>
                         onChange(event.target.value)
                     }
-                    className={base}
+                    className={base + ' h-10'}
                 />
             )}
         </label>

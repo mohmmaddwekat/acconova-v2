@@ -7,7 +7,11 @@ use App\Models\BillingAccount;
 use App\Models\MarketingContactMessage;
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\Platform\PlatformAccess;
+use App\Services\Platform\PlatformAnnouncement;
+use App\Services\Platform\PlatformTeamDefaults;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -21,10 +25,18 @@ final class PlatformAdminController extends Controller
         'website', 'seo', 'contacts', 'system', 'settings',
     ];
 
-    public function show(Request $request, ?string $section = null): Response
+    public function show(Request $request, ?string $section = null): Response|RedirectResponse
     {
         $this->authorizeAdmin($request);
         $section = in_array($section, self::SECTIONS, true) ? $section : 'overview';
+
+        if (! PlatformAccess::allows($request->user(), $section)) {
+            $fallback = PlatformAccess::keysFor($request->user())[0] ?? null;
+
+            abort_if($fallback === null || $section === $fallback, 403);
+
+            return redirect()->to($fallback === 'overview' ? '/admin' : '/admin/'.$fallback);
+        }
 
         return Inertia::render('Admin/Platform', [
             'section' => $section,
@@ -36,6 +48,10 @@ final class PlatformAdminController extends Controller
             'plans' => in_array($section, ['overview', 'plans'], true) ? $this->plans() : [],
             'website' => in_array($section, ['overview', 'website', 'seo'], true) ? $this->website() : [],
             'contacts' => $section === 'contacts' ? $this->contacts() : [],
+            'settings' => $section === 'settings' ? [
+                'announcement' => PlatformAnnouncement::settings(),
+                'team_defaults' => PlatformTeamDefaults::values(),
+            ] : null,
             'system' => in_array($section, ['overview', 'system', 'settings', 'seo'], true) ? $this->system() : [],
         ]);
     }

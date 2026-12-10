@@ -1,7 +1,8 @@
+import { createPortal } from 'react-dom';
 import { buildPayrollStatement, payrollRequestId } from '@/lib/payroll-statement';
 import { DataPagination } from '@/components/data/DataPagination';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
-import { apiRequest } from '@/lib/http';
+import { ApiError, apiRequest } from '@/lib/http';
 import type { AppPageProps } from '@/types/app';
 import { usePage } from '@inertiajs/react';
 import {
@@ -260,10 +261,23 @@ export function StaffPayrollTable({
             setNotice(ar ? 'تم تحديث الدفعة وكشف الحساب.' : 'Payment and statement updated.');
             await refreshPayroll();
         } catch (failure) {
+            const fieldLabels: Record<string, string> = {
+                reason: ar ? 'سبب التصحيح' : 'Correction reason',
+                amount: ar ? 'المبلغ' : 'Amount',
+                notes: ar ? 'ملاحظة' : 'Note',
+            };
+            const fieldMessages = failure instanceof ApiError
+                ? Object.entries(failure.errors).map(([field, messages]) => (fieldLabels[field] ?? field) + ': ' + (messages[0] ?? ''))
+                : [];
+
             setPaymentError(
-                failure instanceof Error
-                    ? failure.message
-                    : (ar ? 'تعذر تصحيح الدفعة.' : 'Failed to correct payment.'),
+                fieldMessages.length > 0
+                    ? fieldMessages.join(' — ')
+                    : failure instanceof ApiError && failure.status === 422
+                        ? (ar ? 'لا يمكن تعديل هذا النوع من الحركات من هنا (راتب حضور تلقائي أو بيانات الراتب). عدّله من الحضور أو من زيادة/تعديل الراتب.' : 'This kind of entry cannot be edited here (automatic attendance salary or salary terms).')
+                        : failure instanceof Error
+                            ? failure.message
+                            : (ar ? 'تعذر تصحيح الدفعة.' : 'Failed to correct payment.'),
             );
         } finally {
             setPaymentBusy(false);
@@ -601,6 +615,7 @@ function PayrollPrintSheet({
     }).format(new Date());
 
     return (
+        createPortal(
         <section className="ac-payroll-print-sheet" dir={ar ? 'rtl' : 'ltr'}>
             <header className="ac-print-header">
                 <div>
@@ -662,7 +677,9 @@ function PayrollPrintSheet({
                     <strong>________________________</strong>
                 </div>
             </footer>
-        </section>
+        </section>,
+            document.body,
+        )
     );
 }
 

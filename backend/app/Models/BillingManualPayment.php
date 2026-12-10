@@ -2,12 +2,31 @@
 
 namespace App\Models;
 
+use App\Services\Platform\StaffCommissionService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class BillingManualPayment extends Model
 {
     protected $guarded = [];
+
+    protected static function booted(): void
+    {
+        static::saved(function (self $payment): void {
+            if (
+                $payment->status === 'confirmed'
+                && ($payment->wasRecentlyCreated || $payment->wasChanged('status'))
+            ) {
+                app(StaffCommissionService::class)->recordPaymentSafely(
+                    (int) $payment->organization_id,
+                    'manual:'.$payment->id,
+                    (int) $payment->amount_minor,
+                    (string) ($payment->currency ?: 'USD'),
+                    $payment->paid_at,
+                );
+            }
+        });
+    }
 
     protected function casts(): array
     {

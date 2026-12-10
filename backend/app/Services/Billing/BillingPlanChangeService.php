@@ -3,11 +3,12 @@
 namespace App\Services\Billing;
 
 use App\Models\BillingAccount;
+use App\Models\BillingManualPayment;
 use App\Models\Organization;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 final class BillingPlanChangeService
@@ -49,8 +50,15 @@ final class BillingPlanChangeService
             ->where('organization_id', $organization->id)
             ->first();
 
+        if ($account && ! $account->provider_subscription_id && $account->billing_source === 'manual') {
+            return $this->requestManualUpgrade($organization, $account, $planKey, $interval, $plan);
+        }
+
         if (! $account?->provider_subscription_id) {
-            throw new RuntimeException('No active subscription exists for this workspace.');
+            throw new BillingFlowException(
+                'PLAN_REQUIRES_FIRST_PAYMENT',
+                'Start the subscription first (card checkout or a manual payment request).',
+            );
         }
 
         if (! in_array($account->status, ['active', 'trialing'], true)) {
@@ -154,6 +162,87 @@ final class BillingPlanChangeService
         ];
     }
 
+    /**
+     * Manual billing: an upgrade inside the paid period opens a pending payment request for the price
+     * difference over the days still left. The plan changes only when an admin approves it.
+     *
+     * @param  array<string, mixed>  $plan
+     * @return array<string, mixed>
+     */
+    private function requestManualUpgrade(
+        Organization $organization,
+        BillingAccount $account,
+        string $planKey,
+        string $interval,
+        array $plan,
+    ): array {
+        $currentInterval = $account->billing_interval === 'year' ? 'year' : 'month';
+        $current = (array) config('billing.plans.'.$account->plan_key.'.display', []);
+        $target = (array) ($plan['display'] ?? []);
+        $field = $interval === 'year' ? 'year_amount_minor' : 'month_amount_minor';
+        $currentField = $currentInterval === 'year' ? 'year_amount_minor' : 'month_amount_minor';
+
+        if ($planKey === $account->plan_key && $interval === $currentInterval) {
+            throw new BillingFlowException('PLAN_ALREADY_ACTIVE', 'This plan and billing period are already active.');
+        }
+
+        if ($interval !== $currentInterval) {
+            throw new BillingFlowException(
+                'MANUAL_PLAN_CHANGE_SAME_INTERVAL',
+                'With manual payment the billing period can only be changed when you renew.',
+            );
+        }
+
+        $difference = (int) ($target[$field] ?? 0) - (int) ($current[$currentField] ?? 0);
+
+        if ($difference < 1) {
+            throw new BillingFlowException(
+                'MANUAL_PLAN_DOWNGRADE_AT_RENEWAL',
+                'A lower plan starts at your next renewal: choose it in the renewal payment request.',
+            );
+        }
+
+        $start = $account->current_period_start;
+        $end = $account->current_period_end;
+        $total = $start && $end ? max(1, $start->diffInSeconds($end)) : 1;
+        $left = $end ? max(0, now()->diffInSeconds($end, false)) : 0;
+        $fraction = $start && $end ? min(1, $left / $total) : 1;
+        $amount = max(1, (int) round($difference * $fraction));
+
+        BillingManualPayment::query()
+            ->where('organization_id', $organization->id)
+            ->where('status', 'pending')
+            ->where('addon_key', 'plan_upgrade')
+            ->delete();
+
+        $payment = BillingManualPayment::query()->create([
+            'organization_id' => $organization->id,
+            'billing_account_id' => $account->id,
+            'requested_by_user_id' => auth()->id(),
+            'receipt_number' => 'REQ-'.now()->format('Ymd').'-'.Str::upper(Str::random(10)),
+            'method' => 'bank_transfer',
+            'status' => 'pending',
+            'plan_key' => $planKey,
+            'billing_interval' => $interval,
+            'addon_key' => 'plan_upgrade',
+            'period_count' => 1,
+            'amount_minor' => $amount,
+            'currency' => strtoupper((string) ($target['currency'] ?? 'USD')),
+            'requested_at' => now(),
+        ]);
+
+        return [
+            'changed' => false,
+            'manual' => true,
+            'pending' => true,
+            'payment_url' => null,
+            'payment_id' => $payment->id,
+            'requested_plan_key' => $planKey,
+            'amount_minor' => $amount,
+            'currency' => $payment->currency,
+        ];
+    }
+
     /** @param array<string, mixed> $plan */
     private function assertSeatCapacity(Organization $organization, array $plan): void
     {
@@ -176,9 +265,7 @@ final class BillingPlanChangeService
             }
         }
 
-        $usedSeats = (int) DB::table('memberships')
-            ->where('organization_id', $organization->id)
-            ->count();
+        $usedSeats = app(SeatUsage::class)->used((int) $organization->id);
         $newLimit = $includedSeats + $extraSeats;
 
         if ($usedSeats > $newLimit) {

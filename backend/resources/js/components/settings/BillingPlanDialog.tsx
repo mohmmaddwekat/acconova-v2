@@ -35,6 +35,7 @@ type Props = {
     currentInterval: string | null;
     usedSeats: number;
     currentSeatLimit: number | null;
+    manual?: boolean;
     locale: string;
     onClose: () => void;
     onCompleted: (message: string) => Promise<void> | void;
@@ -61,6 +62,7 @@ export function BillingPlanDialog({
     currentInterval,
     usedSeats,
     currentSeatLimit,
+    manual = false,
     locale,
     onClose,
     onCompleted,
@@ -123,6 +125,7 @@ export function BillingPlanDialog({
                     pending: boolean;
                     payment_url: string | null;
                     changed: boolean;
+                    manual?: boolean;
                 };
             }>('/api/billing/change-plan', {
                 method: 'POST',
@@ -131,6 +134,15 @@ export function BillingPlanDialog({
                     interval,
                 }),
             });
+
+            if (response.data.manual && response.data.pending) {
+                await onCompleted(text(
+                    'تم إرسال طلب الترقية. حوّل المبلغ المطلوب وسيفعّلها الأدمن بعد التأكد من الدفع.',
+                    'Your upgrade request was sent. Transfer the amount due and an admin will activate it after confirming the payment.',
+                ));
+                onClose();
+                return;
+            }
 
             if (response.data.payment_url) {
                 window.location.assign(response.data.payment_url);
@@ -180,8 +192,8 @@ export function BillingPlanDialog({
                             </h2>
                             <p className="mt-1 text-xs leading-5 text-[var(--acs-text-muted)]">
                                 {text(
-                                    'اختر الباقة والفترة الجديدة. المقاعد والتخزين الإضافيان يبقيان على نفس اشتراك Stripe.',
-                                    'Choose the new plan and billing period. Extra seats and storage remain on the same Stripe subscription.',
+                                    manual ? 'اختر الباقة الجديدة. تُرسل كطلب دفع يوافق عليه الأدمن، ويبقى المقاعد والتخزين الإضافيان كما هما.' : 'اختر الباقة والفترة الجديدة. المقاعد والتخزين الإضافيان يبقيان على نفس اشتراك Stripe.',
+                                    manual ? 'Choose the new plan. It is sent as a payment request approved by an admin; extra seats and storage stay as they are.' : 'Choose the new plan and billing period. Extra seats and storage remain on the same Stripe subscription.',
                                 )}
                             </p>
                         </div>
@@ -309,8 +321,8 @@ export function BillingPlanDialog({
                         </div>
                         <p className="mt-3 border-t border-[var(--acs-line)] pt-3 text-xs leading-4 text-[var(--acs-text-muted)]">
                             {text(
-                                'Stripe يحسب الزيادة أو الرصيد النسبي للفترة الحالية تلقائيًا. بعد ذلك يتجدد سعر الباقة الجديد مع إضافاتك الحالية في نفس الاشتراك.',
-                                'Stripe automatically calculates the prorated charge or credit for the current period. The new plan then renews with your existing add-ons on the same subscription.',
+                                manual ? 'المبلغ المطلوب هو فرق السعر عن الأيام المتبقية من مدتك المدفوعة. تتفعّل الباقة بعد موافقة الأدمن على الدفع.' : 'Stripe يحسب الزيادة أو الرصيد النسبي للفترة الحالية تلقائيًا. بعد ذلك يتجدد سعر الباقة الجديد مع إضافاتك الحالية في نفس الاشتراك.',
+                                manual ? 'The amount due is the price difference for the days left in your paid period. The plan activates after an admin approves the payment.' : 'Stripe automatically calculates the prorated charge or credit for the current period. The new plan then renews with your existing add-ons on the same subscription.',
                             )}
                         </p>
                     </div>

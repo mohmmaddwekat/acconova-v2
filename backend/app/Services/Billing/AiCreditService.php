@@ -3,6 +3,7 @@
 namespace App\Services\Billing;
 
 use App\Models\BillingAccount;
+use App\Models\BillingManualPayment;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -104,6 +105,105 @@ final class AiCreditService
             'amount_minor' => $amountMinor,
             'currency' => $currency,
         ];
+    }
+
+    /**
+     * Manual billing: AI credits are paid by transfer. This opens a pending payment request; the credits are
+     * added only when an admin approves it (see applyManual).
+     *
+     * @return array<string, mixed>
+     */
+    public function requestManual(Organization $organization, int $amountMinor, ?int $userId = null): array
+    {
+        $config = (array) config('billing_growth.ai_credits', []);
+        $minimum = max(100, (int) ($config['minimum_amount_minor'] ?? 500));
+        $maximum = max($minimum, (int) ($config['maximum_amount_minor'] ?? 100000));
+
+        if ($amountMinor < $minimum || $amountMinor > $maximum) {
+            throw new RuntimeException('The selected AI credit amount is outside the allowed range.');
+        }
+
+        $account = BillingAccount::query()->where('organization_id', $organization->id)->first();
+        $currency = strtoupper((string) ($config['currency'] ?? 'USD'));
+        $tokens = $this->tokensForAmount($amountMinor);
+
+        BillingManualPayment::query()
+            ->where('organization_id', $organization->id)
+            ->where('status', 'pending')
+            ->where('addon_key', 'ai_credits')
+            ->delete();
+
+        $payment = BillingManualPayment::query()->create([
+            'organization_id' => $organization->id,
+            'billing_account_id' => $account?->id,
+            'requested_by_user_id' => $userId,
+            'receipt_number' => 'REQ-'.now()->format('Ymd').'-'.Str::upper(Str::random(10)),
+            'method' => 'bank_transfer',
+            'status' => 'pending',
+            'plan_key' => (string) $account?->plan_key,
+            'billing_interval' => $account?->billing_interval === 'year' ? 'year' : 'month',
+            'addon_key' => 'ai_credits',
+            'addon_quantity' => $tokens,
+            'period_count' => 1,
+            'amount_minor' => $amountMinor,
+            'currency' => $currency,
+            'requested_at' => now(),
+        ]);
+
+        return [
+            'url' => null,
+            'manual' => true,
+            'pending' => true,
+            'payment_id' => $payment->id,
+            'tokens' => $tokens,
+            'amount_minor' => $amountMinor,
+            'currency' => $currency,
+        ];
+    }
+
+    /** Add the credits of an approved manual payment to the wallet, once. */
+    public function applyManual(BillingManualPayment $payment): void
+    {
+        $reference = 'manual-payment:'.$payment->id;
+        $tokens = max(0, (int) $payment->addon_quantity);
+
+        if ($tokens < 1) {
+            return;
+        }
+
+        DB::transaction(function () use ($payment, $reference, $tokens): void {
+            if (DB::table('billing_ai_credit_transactions')->where('reference', $reference)->exists()) {
+                return;
+            }
+
+            $wallet = $this->lockWallet((int) $payment->organization_id);
+            $balance = (int) $wallet->balance_tokens + $tokens;
+
+            DB::table('billing_ai_wallets')
+                ->where('organization_id', $payment->organization_id)
+                ->update([
+                    'balance_tokens' => $balance,
+                    'total_purchased_tokens' => (int) $wallet->total_purchased_tokens + $tokens,
+                    'last_topup_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+            DB::table('billing_ai_credit_transactions')->insert([
+                'organization_id' => $payment->organization_id,
+                'kind' => 'topup',
+                'status' => 'succeeded',
+                'tokens' => $tokens,
+                'balance_after_tokens' => $balance,
+                'amount_minor' => (int) $payment->amount_minor,
+                'currency' => (string) $payment->currency,
+                'provider_checkout_session_id' => null,
+                'provider_payment_intent_id' => null,
+                'reference' => $reference,
+                'metadata' => json_encode(['manual_payment_id' => $payment->id]),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
     }
 
     /** @param array<string, mixed> $session */

@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Platform\PlatformAccess;
+use App\Services\Platform\PlatformAudit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -44,6 +47,9 @@ final class PlatformAdminAccessController extends Controller
             'admins' => $admins,
             'candidates' => $candidates,
             'currentUserId' => (int) $request->user()->id,
+            'canManageAccess' => $this->canManage($request->user()),
+            'sections' => PlatformAccess::sections(),
+            'presets' => PlatformAccess::presets(),
         ]);
     }
 
@@ -66,6 +72,8 @@ final class PlatformAdminAccessController extends Controller
         $user->platform_role = User::PLATFORM_ROLE_ADMIN;
         $user->save();
         $user->refresh();
+
+        PlatformAudit::record('admin.added', $user->email);
 
         return response()->json([
             'ok' => true,
@@ -92,10 +100,55 @@ final class PlatformAdminAccessController extends Controller
         $user->platform_role = User::PLATFORM_ROLE_USER;
         $user->save();
 
+        PlatformAudit::record('admin.removed', $user->email);
+
         return response()->json([
             'ok' => true,
             'user_id' => $user->id,
         ]);
+    }
+
+    public function updateAccess(Request $request, User $user): JsonResponse
+    {
+        $this->authorizeAdminManager($request);
+
+        $data = $request->validate([
+            'preset' => ['required', Rule::in([...array_keys(PlatformAccess::presets()), 'custom'])],
+            'permissions' => ['required_if:preset,custom', 'array'],
+            'permissions.*' => ['string', Rule::in(PlatformAccess::sections())],
+        ]);
+
+        abort_unless($user->isPlatformAdmin() && $user->platform_role === User::PLATFORM_ROLE_ADMIN, 422, 'Only regular admins can be restricted.');
+
+        $user->forceFill([
+            'platform_permissions' => match ($data['preset']) {
+                'full' => null,
+                'custom' => array_values(array_unique($data['permissions'] ?? [])),
+                default => PlatformAccess::presets()[$data['preset']],
+            },
+        ])->save();
+
+        PlatformAudit::record('admin.access_changed', $user->email, ['preset' => $data['preset']]);
+
+        return response()->json(['ok' => true, 'admin' => $this->adminRow($user->refresh())]);
+    }
+
+    private function canManage(?User $user): bool
+    {
+        if (! $user?->isPlatformAdmin()) {
+            return false;
+        }
+
+        if ($user->platform_role === User::PLATFORM_ROLE_SUPER_ADMIN) {
+            return true;
+        }
+
+        $bootstrapEmails = array_map(
+            static fn ($value): string => strtolower(trim((string) $value)),
+            (array) config('platform_admin.emails', []),
+        );
+
+        return in_array(strtolower(trim((string) $user->email)), $bootstrapEmails, true);
     }
 
     private function authorizeAdminManager(Request $request): void
@@ -128,6 +181,8 @@ final class PlatformAdminAccessController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'platform_role' => $user->platform_role,
+            'preset' => $user->platform_role === User::PLATFORM_ROLE_SUPER_ADMIN ? 'full' : PlatformAccess::presetFor($user),
+            'permissions' => PlatformAccess::keysFor($user),
             'last_login_at' => $user->last_login_at?->toIso8601String(),
             'created_at' => $user->created_at?->toIso8601String(),
         ];

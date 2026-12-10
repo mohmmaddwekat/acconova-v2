@@ -4,6 +4,7 @@ use App\Http\Middleware\ApplyMobileOrganization;
 use App\Http\Middleware\AuthenticateMobileToken;
 use App\Http\Middleware\ClearTenantContext;
 use App\Http\Middleware\EnsurePlatformAdmin;
+use App\Http\Middleware\EnsurePlatformPermission;
 use App\Http\Middleware\ForcePasswordChange;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
@@ -65,6 +66,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'platform.admin' => EnsurePlatformAdmin::class,
+            'platform.can' => EnsurePlatformPermission::class,
         ]);
 
         $middleware->redirectGuestsTo(function (Request $request): string {

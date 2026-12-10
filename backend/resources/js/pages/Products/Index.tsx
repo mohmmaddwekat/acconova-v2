@@ -913,6 +913,21 @@ function ProductsWorkspace() {
         response?.data ??
         [];
 
+    const detailProductPosition = detailProduct
+        ? products.findIndex((item) => item.id === detailProduct.id)
+        : -1;
+
+    const productSiblings = detailProductPosition < 0
+        ? undefined
+        : {
+            previous: detailProductPosition > 0
+                ? { onSelect: () => setDetailProduct(products[detailProductPosition - 1]) }
+                : null,
+            next: detailProductPosition < products.length - 1
+                ? { onSelect: () => setDetailProduct(products[detailProductPosition + 1]) }
+                : null,
+        };
+
     const total =
         response?.meta.total ??
         0;
@@ -1484,6 +1499,7 @@ function ProductsWorkspace() {
                 />
 
                 <ProductDetailDrawer
+                    siblings={productSiblings}
                     open={
                         detailDrawerOpen
                         && detailProduct !==

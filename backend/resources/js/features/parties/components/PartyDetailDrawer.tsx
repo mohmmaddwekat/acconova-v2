@@ -13,6 +13,7 @@ import {
 } from '@/components/data/RecordHealth';
 import {
     RecordQuickActions,
+    type RecordSiblings,
 } from '@/components/data/RecordQuickActions';
 import {
     useDialog,
@@ -95,6 +96,9 @@ type PartyDetailDrawerProps = {
     onRestore: (
         party: Party,
     ) => void;
+
+    /** Previous / next party in the list the drawer was opened from. */
+    siblings?: RecordSiblings;
 };
 
 /**
@@ -179,6 +183,7 @@ export function PartyDetailDrawer({
     onEdit,
     onArchive,
     onRestore,
+    siblings,
 }: PartyDetailDrawerProps) {
     const locale = useLocale();
 
@@ -393,6 +398,7 @@ export function PartyDetailDrawer({
                                 ].filter(Boolean).join(' · ')}
                                 href={'/app/parties/' + String(resolvedParty.id)}
                                 ar={locale === 'ar'}
+                                siblings={siblings}
                             />
 
                             <button

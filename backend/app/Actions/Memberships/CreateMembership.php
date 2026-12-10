@@ -5,6 +5,8 @@ namespace App\Actions\Memberships;
 use App\Events\MembershipAdded;
 use App\Models\Membership;
 use App\Models\User;
+use App\Services\Billing\SeatUsage;
+use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
 class CreateMembership
@@ -17,6 +19,8 @@ class CreateMembership
      */
     public function execute(User $actor, array $data): Membership
     {
+        app(SeatUsage::class)->assertAvailable((int) app(TenantContext::class)->id());
+
         return DB::transaction(function () use ($actor, $data): Membership {
             $membership = Membership::create($data);
 

@@ -3,8 +3,10 @@
 namespace App\Services\Billing;
 
 use App\Models\BillingAccount;
+use App\Models\BillingManualPayment;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 final class BillingAddonService
@@ -53,6 +55,129 @@ final class BillingAddonService
         $this->persistResult((int) $organization->id, $addonKey, $result);
 
         return $result;
+    }
+
+    /** A card subscription or a manual (prepaid) plan exists, so add-ons can be attached to it. */
+    public function hasSubscription(Organization $organization): bool
+    {
+        $account = BillingAccount::query()->where('organization_id', $organization->id)->first();
+
+        return $account !== null
+            && (filled($account->provider_subscription_id) || $account->billing_source === 'manual');
+    }
+
+    /** True when the workspace pays by manual transfer (no card subscription), so add-ons go through an admin-approved request. */
+    public function usesManualBilling(Organization $organization): bool
+    {
+        $account = BillingAccount::query()->where('organization_id', $organization->id)->first();
+        $preference = app(BillingPaymentPreference::class);
+
+        if ($preference->hasLiveStripeSubscription($account)) {
+            return false;
+        }
+
+        if ($preference->hasLiveManualPeriod($account)) {
+            return true;
+        }
+
+        return $preference->current($organization) === BillingPaymentPreference::MANUAL;
+    }
+
+    /**
+     * Manual billing: raising the quantity opens a pending payment request for the extra units (the quantity
+     * only changes once an admin approves it); lowering or removing it takes effect straight away.
+     *
+     * @return array<string, mixed>
+     */
+    public function requestManual(
+        Organization $organization,
+        string $addonKey,
+        int $targetQuantity,
+        ?int $userId = null,
+    ): array {
+        $account = BillingAccount::query()->where('organization_id', $organization->id)->firstOrFail();
+        $addon = (array) config('billing_growth.addons.'.$addonKey, []);
+        $interval = $account->billing_interval === 'year' ? 'year' : 'month';
+        $unit = max(0, (int) data_get($addon, 'prices.'.$interval.'.amount_minor', 0));
+        $currency = strtoupper((string) ($addon['currency'] ?? 'USD'));
+        $target = max(0, $targetQuantity);
+
+        if ($target > (int) ($addon['max_quantity'] ?? 10000)) {
+            throw new RuntimeException('The requested quantity is above the allowed maximum.');
+        }
+
+        $current = (int) DB::table('billing_growth_addons')
+            ->where('organization_id', $organization->id)
+            ->where('addon_key', $addonKey)
+            ->where('status', 'active')
+            ->value('quantity');
+
+        BillingManualPayment::query()
+            ->where('organization_id', $organization->id)
+            ->where('status', 'pending')
+            ->where('addon_key', $addonKey)
+            ->delete();
+
+        if ($target <= $current) {
+            $this->persistAddon((int) $organization->id, $addonKey, $target, null, null, $interval, $unit, $currency);
+
+            return ['pending' => false, 'manual' => true, 'payment_url' => null, 'quantity' => $target];
+        }
+
+        if ($unit < 1) {
+            throw new RuntimeException('This add-on has no manual payment price.');
+        }
+
+        $amount = ($target - $current) * $unit;
+
+        $payment = BillingManualPayment::query()->create([
+            'organization_id' => $organization->id,
+            'billing_account_id' => $account->id,
+            'requested_by_user_id' => $userId,
+            'receipt_number' => 'REQ-'.now()->format('Ymd').'-'.Str::upper(Str::random(10)),
+            'method' => 'bank_transfer',
+            'status' => 'pending',
+            'plan_key' => (string) $account->plan_key,
+            'billing_interval' => $interval,
+            'addon_key' => $addonKey,
+            'addon_quantity' => $target,
+            'period_count' => 1,
+            'amount_minor' => $amount,
+            'currency' => $currency,
+            'requested_at' => now(),
+        ]);
+
+        return [
+            'pending' => true,
+            'manual' => true,
+            'payment_url' => null,
+            'payment_id' => $payment->id,
+            'amount_minor' => $amount,
+            'currency' => $currency,
+            'quantity' => $current,
+            'requested_quantity' => $target,
+        ];
+    }
+
+    /** Apply an approved manual add-on payment: the add-on now has the requested quantity. */
+    public function applyManual(BillingManualPayment $payment): void
+    {
+        $unit = (int) data_get(
+            config('billing_growth.addons.'.$payment->addon_key, []),
+            'prices.'.$payment->billing_interval.'.amount_minor',
+            0,
+        );
+
+        $this->persistAddon(
+            (int) $payment->organization_id,
+            (string) $payment->addon_key,
+            (int) $payment->addon_quantity,
+            null,
+            null,
+            (string) $payment->billing_interval,
+            $unit,
+            (string) $payment->currency,
+        );
     }
 
     public function reconcileAccount(BillingAccount $account): void

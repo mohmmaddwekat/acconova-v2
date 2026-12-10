@@ -138,3 +138,17 @@ wa-option[data-active] {
     background: var(--ac-accent-soft);
     color: var(--ac-accent-strong);
 }
+
+/* The page label already shows the required marker; hide the component's own empty label and asterisk. */
+wa-select::part(form-control-label) {
+    display: none;
+}
+
+wa-select::part(label) {
+    display: none;
+}
+
+wa-select[required]::part(form-control-label)::after,
+wa-select[required]::part(label)::after {
+    content: none;
+}
