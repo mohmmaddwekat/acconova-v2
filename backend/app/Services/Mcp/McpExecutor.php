@@ -573,9 +573,9 @@ final class McpExecutor
             return ['ok' => true, 'status' => 'approval_required', 'approval_id' => $approval];
         }
 
-        $this->assertSafeOutboundUrl($tool->endpoint_url);
+        $pinnedIps = $this->assertSafeOutboundUrl($tool->endpoint_url);
         $headers = $tool->headers_encrypted ? (json_decode(Crypt::decryptString($tool->headers_encrypted), true) ?: []) : [];
-        $request = Http::timeout(15)->connectTimeout(5)->acceptJson()->withHeaders($headers);
+        $request = Http::timeout(15)->connectTimeout(5)->acceptJson()->withHeaders($headers)->withoutRedirecting()->withOptions($this->pinnedResolveOptions($tool->endpoint_url, $pinnedIps));
         $method = strtolower((string) $tool->http_method);
         $response = $method === 'get' ? $request->get($tool->endpoint_url, $arguments) : $request->send(strtoupper($method), $tool->endpoint_url, ['json' => $arguments]);
         $response->throw();
@@ -585,7 +585,28 @@ final class McpExecutor
         return ['ok' => true, 'status' => 'success', 'data' => $result];
     }
 
-    private function assertSafeOutboundUrl(string $url): void
+    /**
+     * Connects to the address that was just validated, so the host cannot resolve to a private address a second time.
+     *
+     * @param  list<string>  $ips
+     * @return array<string, mixed>
+     */
+    private function pinnedResolveOptions(string $url, array $ips): array
+    {
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $port = (int) (parse_url($url, PHP_URL_PORT) ?: 443);
+
+        if ($ips === [] || filter_var($host, FILTER_VALIDATE_IP) || ! defined('CURLOPT_RESOLVE')) {
+            return [];
+        }
+
+        return ['curl' => [CURLOPT_RESOLVE => [$host.':'.$port.':'.$ips[0]]]];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function assertSafeOutboundUrl(string $url): array
     {
         if (! filter_var($url, FILTER_VALIDATE_URL) || strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') {
             throw ValidationException::withMessages(['endpoint_url' => ['Custom MCP tools require an HTTPS endpoint.']]);
@@ -603,6 +624,8 @@ final class McpExecutor
                 throw ValidationException::withMessages(['endpoint_url' => ['Private or reserved network endpoints are not allowed.']]);
             }
         }
+
+        return array_values($ips);
     }
 
     private function audit(string $capability, string $status, array $input, array $output, User $user, ?object $token, int $started): void

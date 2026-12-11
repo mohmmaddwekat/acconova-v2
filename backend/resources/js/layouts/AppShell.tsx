@@ -10,6 +10,7 @@ import {
 
 import { AiSidekick } from '@/components/ai/AiSidekick';
 import { GoogleImportSourceBar } from '@/components/imports/GoogleImportSourceBar';
+import { MarketplaceSlot } from '@/components/marketplace/MarketplaceSlot';
 import { CommandRail } from '@/components/navigation/CommandRail';
 import { PlatformAnnouncementBar } from '@/components/navigation/PlatformAnnouncementBar';
 import { ContextBar } from '@/components/navigation/ContextBar';
@@ -246,6 +247,7 @@ export function AppShell({ children }: PropsWithChildren) {
                 <div className="min-w-0">
                     {supportsGoogleImportSource && <GoogleImportSourceBar />}
                     {children}
+                    {currentPath.startsWith('/app') && ! currentPath.startsWith('/app/marketplace') && <MarketplaceSlot />}
                 </div>
             </div>
 

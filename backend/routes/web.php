@@ -37,6 +37,7 @@ use App\Http\Controllers\Governance\BulkActionHistoryController;
 use App\Http\Controllers\Governance\NotificationRuleController;
 use App\Http\Controllers\Governance\RestoreCenterController;
 use App\Http\Controllers\Governance\SystemCheckController;
+use App\Http\Controllers\Inventory\StocktakeController;
 use App\Http\Controllers\Live\LiveVersionController;
 use App\Http\Controllers\Operations\CommercialOperationsController;
 use App\Http\Controllers\Parties\CustomerIntelligenceController;
@@ -64,6 +65,7 @@ use App\Http\Controllers\Workspace\WorkspaceNotificationController;
 use App\Http\Controllers\Workspace\WorkspaceRoleController;
 use App\Http\Controllers\Workspace\WorkspaceSettingsController;
 use App\Http\Middleware\AuthorizePagePermission;
+use App\Http\Middleware\EnsureInventoryPermission;
 use App\Http\Middleware\RequireActiveSubscription;
 use App\Http\Middleware\ResolveOrganization;
 use App\Services\Finance\FinanceAuthorization;
@@ -628,6 +630,16 @@ Route::middleware([
         '/app/reports/cash-forecast',
         fn () => Inertia::render('Reports/CashForecast'),
     )->name('app.reports.cash-forecast');
+
+    Route::get(
+        '/app/reports/production',
+        fn () => Inertia::render('Reports/Production'),
+    )->name('app.reports.production');
+
+    Route::get(
+        '/app/reports/stocktake',
+        fn () => Inertia::render('Reports/Stocktake'),
+    )->name('app.reports.stocktake');
 
     Route::get(
         '/app/reports/discounts',
@@ -1441,6 +1453,17 @@ Route::prefix(
         Route::get('reports/payment-behavior', [ReportInsightsController::class, 'paymentBehavior']);
         Route::get('reports/cash-forecast', [ReportInsightsController::class, 'cashForecast']);
         Route::get('reports/discounts', [ReportInsightsController::class, 'discounts']);
+        Route::get('reports/production', [ReportInsightsController::class, 'production']);
+        Route::middleware(EnsureInventoryPermission::class.':view')->group(function (): void {
+            Route::get('reports/stocktake', [StocktakeController::class, 'sheet']);
+            Route::get('reports/stocktake/position', [StocktakeController::class, 'position']);
+            Route::get('reports/stocktakes', [StocktakeController::class, 'archive']);
+            Route::get('reports/stocktakes/{stocktake}', [StocktakeController::class, 'show'])->whereNumber('stocktake');
+        });
+        Route::middleware(EnsureInventoryPermission::class.':manage')->group(function (): void {
+            Route::put('reports/stocktake', [StocktakeController::class, 'save']);
+            Route::post('reports/stocktakes/{stocktake}/approve', [StocktakeController::class, 'approve'])->whereNumber('stocktake');
+        });
         Route::get('report-studio', [ReportStudioController::class, 'index']);
         Route::post('report-studio/run', [ReportStudioController::class, 'run']);
         Route::post('report-studio/drill-down', [ReportStudioController::class, 'drillDown']);
@@ -1617,6 +1640,7 @@ Route::prefix(
         Route::post('finance/partners/distributions', [FinancePartnerController::class, 'distribute']);
         Route::delete('finance/partners/distributions/{distribution}', [FinancePartnerController::class, 'voidDistribution'])->whereNumber('distribution');
         Route::get('finance/petty-expenses/summary', [PettyExpenseController::class, 'summary']);
+        Route::get('finance/petty-expenses/report', [PettyExpenseController::class, 'report']);
         Route::post('finance/petty-expenses', [PettyExpenseController::class, 'store']);
         Route::post('finance/petty-expenses/delete', [PettyExpenseController::class, 'destroyMany']);
         Route::patch('finance/petty-expenses/{movement}', [PettyExpenseController::class, 'update'])->whereNumber('movement');

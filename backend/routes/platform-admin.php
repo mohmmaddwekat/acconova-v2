@@ -4,11 +4,15 @@ use App\Http\Controllers\Platform\PlatformAdminAccessController;
 use App\Http\Controllers\Platform\PlatformAdminController;
 use App\Http\Controllers\Platform\PlatformAdminCountsController;
 use App\Http\Controllers\Platform\PlatformFeatureAdminController;
+use App\Http\Controllers\Platform\PlatformGiftDaysController;
 use App\Http\Controllers\Platform\PlatformManualPaymentController;
+use App\Http\Controllers\Platform\PlatformMarketplaceController;
 use App\Http\Controllers\Platform\PlatformNotificationController;
+use App\Http\Controllers\Platform\PlatformPromotionController;
 use App\Http\Controllers\Platform\PlatformRestoreController;
 use App\Http\Controllers\Platform\PlatformSettingsController;
 use App\Http\Controllers\Platform\PlatformTeamController;
+use App\Http\Controllers\Platform\PlatformUserDetailController;
 use App\Http\Controllers\Platform\PlatformUserSecurityController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,6 +36,16 @@ Route::middleware(['auth', 'platform.admin'])
             '/users/{user}/temporary-password',
             [PlatformUserSecurityController::class, 'issueTemporaryPassword'],
         )->whereNumber('user')->middleware(['throttle:12,1', 'platform.can:users'])->name('users.temporary-password');
+
+        Route::prefix('users/{user}')->whereNumber('user')->name('users.')->middleware('platform.can:users')->group(function (): void {
+            Route::get('/', [PlatformUserDetailController::class, 'show'])->name('show');
+            Route::middleware('throttle:30,1')->group(function (): void {
+                Route::post('/ban', [PlatformUserDetailController::class, 'ban'])->name('ban');
+                Route::post('/unban', [PlatformUserDetailController::class, 'unban'])->name('unban');
+                Route::post('/sign-out', [PlatformUserDetailController::class, 'signOut'])->name('sign-out');
+                Route::post('/verify-email', [PlatformUserDetailController::class, 'verifyEmail'])->name('verify-email');
+            });
+        });
 
         Route::get('/admins', [PlatformAdminAccessController::class, 'index'])
             ->middleware('platform.can:admins')
@@ -62,6 +76,44 @@ Route::middleware(['auth', 'platform.admin'])
                 ->whereNumber('payment')
                 ->middleware('throttle:30,1')
                 ->name('manual-payments.reject');
+        });
+
+        Route::post('/organizations/{organization}/gift-days', PlatformGiftDaysController::class)
+            ->whereNumber('organization')
+            ->middleware(['throttle:20,1', 'platform.can:organizations'])
+            ->name('organizations.gift-days');
+
+        Route::prefix('promotions')->name('promotions.')->middleware('platform.can:promotions')->group(function (): void {
+            Route::get('/', [PlatformPromotionController::class, 'index'])->name('index');
+            Route::middleware('throttle:30,1')->group(function (): void {
+                Route::post('/', [PlatformPromotionController::class, 'store'])->name('store');
+                Route::put('/{promotion}', [PlatformPromotionController::class, 'update'])->whereNumber('promotion')->name('update');
+                Route::delete('/{promotion}', [PlatformPromotionController::class, 'destroy'])->whereNumber('promotion')->name('destroy');
+            });
+        });
+
+        Route::prefix('marketplace')->name('marketplace.')->middleware('platform.can:tools')->group(function (): void {
+            Route::get('/', [PlatformMarketplaceController::class, 'index'])->name('index');
+            Route::get('/tools/{tool}', [PlatformMarketplaceController::class, 'tool'])->whereNumber('tool')->name('tool');
+            Route::get('/releases/{release}/editor', [PlatformMarketplaceController::class, 'editorPage'])->whereNumber('release')->name('editor');
+            Route::get('/organizations', [PlatformMarketplaceController::class, 'organizations'])->middleware('throttle:60,1')->name('organizations');
+            Route::middleware('throttle:30,1')->group(function (): void {
+                Route::post('/upload', [PlatformMarketplaceController::class, 'upload'])->name('upload');
+                Route::post('/tools/{tool}/upload', [PlatformMarketplaceController::class, 'upload'])->whereNumber('tool')->name('upload-version');
+                Route::put('/tools/{tool}', [PlatformMarketplaceController::class, 'update'])->whereNumber('tool')->name('update');
+                Route::post('/tools/{tool}/rollback', [PlatformMarketplaceController::class, 'rollback'])->whereNumber('tool')->name('rollback');
+                Route::post('/releases/{release}/check', [PlatformMarketplaceController::class, 'check'])->whereNumber('release')->name('check');
+                Route::get('/releases/{release}/files', [PlatformMarketplaceController::class, 'files'])->whereNumber('release')->name('files');
+                Route::get('/releases/{release}/file', [PlatformMarketplaceController::class, 'file'])->whereNumber('release')->name('file');
+                Route::post('/releases/{release}/edit', [PlatformMarketplaceController::class, 'edit'])->whereNumber('release')->middleware('throttle:30,1')->name('edit');
+                Route::post('/releases/{release}/preview', [PlatformMarketplaceController::class, 'preview'])->whereNumber('release')->name('preview');
+                Route::post('/releases/{release}/preview-gateway', [PlatformMarketplaceController::class, 'previewGateway'])->whereNumber('release')->middleware('throttle:240,1')->name('preview-gateway');
+                Route::post('/releases/{release}/approve-permissions', [PlatformMarketplaceController::class, 'approvePermissions'])->whereNumber('release')->name('approve-permissions');
+                Route::post('/releases/{release}/approve-functional', [PlatformMarketplaceController::class, 'approveFunctional'])->whereNumber('release')->name('approve-functional');
+                Route::post('/releases/{release}/publish', [PlatformMarketplaceController::class, 'publish'])->whereNumber('release')->name('publish');
+                Route::post('/installations/{installation}/confirm', [PlatformMarketplaceController::class, 'confirmPayment'])->whereNumber('installation')->name('confirm');
+                Route::post('/installations/{installation}/reject', [PlatformMarketplaceController::class, 'rejectPayment'])->whereNumber('installation')->name('reject');
+            });
         });
 
         Route::get('/notifications', [PlatformNotificationController::class, 'index'])->name('notifications.index');

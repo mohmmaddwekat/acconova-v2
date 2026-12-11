@@ -206,4 +206,36 @@ class PettyExpenseTest extends TestCase
         $this->assertSame(['P-1'], $numbers('petty=1'));
         $this->assertSame(['P-2', 'P-3'], $numbers('government=1'));
     }
+
+    public function test_the_report_separates_each_item_with_its_own_lines_and_total(): void
+    {
+        $this->signIn();
+
+        $this->postJson('/api/finance/petty-expenses', [
+            'movement_date' => '2026-05-10',
+            'entries' => [
+                ['category' => 'operating_expense', 'amount' => 30, 'item' => 'ضيافة', 'notes' => 'قهوة'],
+                ['category' => 'operating_expense', 'amount' => 20, 'item' => 'ضيافه'],
+                ['category' => 'operating_expense', 'amount' => 50, 'item' => 'مواصلات'],
+                ['category' => 'maintenance', 'amount' => 100],
+            ],
+        ])->assertCreated();
+
+        $report = $this->getJson('/api/finance/petty-expenses/report')->assertOk()->json('data');
+
+        $this->assertSame('200.0000', $report['total']);
+        $this->assertCount(3, $report['groups']);
+
+        $byItem = collect($report['groups'])->keyBy(fn (array $group) => $group['item'] ?? 'category:'.$group['category']);
+
+        $this->assertSame('50.0000', $byItem['ضيافة']['total']);
+        $this->assertSame(2, $byItem['ضيافة']['count']);
+        $this->assertCount(2, $byItem['ضيافة']['lines']);
+        $this->assertSame('50.0000', $byItem['مواصلات']['total']);
+        $this->assertSame('100.0000', $byItem['category:maintenance']['total']);
+        $this->assertEquals(50.0, $byItem['category:maintenance']['share']);
+
+        $this->getJson('/api/finance/petty-expenses/report?date_from=2026-06-01')
+            ->assertOk()->assertJsonPath('data.count', 0);
+    }
 }

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\Platform\LoginHistory;
 use DateInterval;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,6 +32,12 @@ class MobileAuthController extends Controller
             ]);
         }
 
+        if ($user->banned_at !== null) {
+            throw ValidationException::withMessages([
+                'email' => ['This account has been suspended. Contact support.'],
+            ]);
+        }
+
         if (
             $user->must_change_password
             && $user->temporary_password_expires_at?->isPast()
@@ -39,6 +46,8 @@ class MobileAuthController extends Controller
                 'email' => ['The temporary password has expired. Request a recovery link or ask an administrator for a new temporary password.'],
             ]);
         }
+
+        LoginHistory::record($user, 'mobile');
 
         $user->forceFill([
             'previous_login_at' => $user->last_login_at,

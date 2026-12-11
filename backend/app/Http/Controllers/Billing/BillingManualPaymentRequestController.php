@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Billing;
 use App\Http\Controllers\Controller;
 use App\Models\BillingAccount;
 use App\Models\BillingManualPayment;
+use App\Models\PlatformPromotionRedemption;
+use App\Services\Platform\PromotionService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -74,6 +76,7 @@ final class BillingManualPaymentRequestController extends Controller
             'method' => ['required', 'string', Rule::in(self::METHODS)],
             'reference' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'promo_code' => ['nullable', 'string', 'max:40'],
         ]);
 
         $organization = app(TenantContext::class)->organization();
@@ -118,6 +121,14 @@ final class BillingManualPaymentRequestController extends Controller
             }
         }
 
+        $quote = filled($data['promo_code'] ?? null)
+            ? app(PromotionService::class)->quote((string) $data['promo_code'], $organization, $planKey, $interval, $amountMinor, $currency, $payment?->id)
+            : null;
+
+        if ($quote) {
+            $amountMinor = $quote['total_minor'];
+        }
+
         $attributes = [
             'billing_account_id' => BillingAccount::query()
                 ->where('organization_id', $organization->id)
@@ -155,6 +166,23 @@ final class BillingManualPaymentRequestController extends Controller
             $created = true;
         }
 
+        PlatformPromotionRedemption::query()->where('billing_manual_payment_id', $payment->id)->delete();
+
+        if ($quote) {
+            PlatformPromotionRedemption::query()
+                ->where('platform_promotion_id', $quote['promotion']->id)
+                ->where('organization_id', $organization->id)
+                ->delete();
+
+            PlatformPromotionRedemption::query()->create([
+                'platform_promotion_id' => $quote['promotion']->id,
+                'organization_id' => $organization->id,
+                'billing_manual_payment_id' => $payment->id,
+                'discount_minor' => $quote['discount_minor'],
+                'currency' => $currency,
+            ]);
+        }
+
         return response()->json([
             'ok' => true,
             'message' => $created
@@ -162,6 +190,31 @@ final class BillingManualPaymentRequestController extends Controller
                 : 'Pending manual payment request updated.',
             'data' => $this->payload($payment->fresh()),
         ], $created ? 201 : 200);
+    }
+
+    public function previewPromotion(Request $request): JsonResponse
+    {
+        WorkspaceFeaturePermissions::authorize($request->user(), 'workspace.settings.manage');
+
+        $data = $request->validate([
+            'plan_key' => ['required', 'string', Rule::in(array_keys((array) config('billing.plans', [])))],
+            'billing_interval' => ['required', 'string', Rule::in(['month', 'year'])],
+            'promo_code' => ['required', 'string', 'max:40'],
+        ]);
+
+        $plan = (array) config('billing.plans.'.$data['plan_key'], []);
+        $amountMinor = (int) data_get($plan, 'display.'.$data['billing_interval'].'_amount_minor', 0);
+        $currency = strtoupper((string) data_get($plan, 'display.currency', 'USD'));
+
+        $quote = app(PromotionService::class)->quote($data['promo_code'], app(TenantContext::class)->organization(), $data['plan_key'], $data['billing_interval'], $amountMinor, $currency);
+
+        return response()->json([
+            'ok' => true,
+            'name' => $quote['promotion']->name,
+            'discount_minor' => $quote['discount_minor'],
+            'total_minor' => $quote['total_minor'],
+            'currency' => $currency,
+        ]);
     }
 
     public function cancel(Request $request, BillingManualPayment $payment): JsonResponse

@@ -35,6 +35,7 @@ import {
     useRef,
     useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type {
     MouseEvent as ReactMouseEvent,
 } from 'react';
@@ -187,6 +188,44 @@ function PartyRolesEditor({
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const box = useRef<HTMLDivElement>(null);
+    const menu = useRef<HTMLDivElement>(null);
+    const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+
+    /* The menu is drawn on the page itself so the rows below can never paint over it. */
+    useEffect(() => {
+        if (! open || ! box.current) {
+            setPosition(null);
+
+            return;
+        }
+
+        const rect = box.current.getBoundingClientRect();
+        const width = 170;
+        const height = 16 + ROLE_OPTIONS.length * 34;
+        const rtl = document.documentElement.dir === 'rtl';
+        const wanted = rtl ? rect.right - width : rect.left;
+        const left = Math.min(Math.max(8, wanted), window.innerWidth - width - 8);
+        const below = rect.bottom + 4;
+        const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 4) : below;
+
+        setPosition({ top, left });
+
+        const close = (event: Event): void => {
+            if (event.target instanceof Node && menu.current?.contains(event.target)) {
+                return;
+            }
+
+            setOpen(false);
+        };
+
+        window.addEventListener('scroll', close, true);
+        window.addEventListener('resize', close);
+
+        return () => {
+            window.removeEventListener('scroll', close, true);
+            window.removeEventListener('resize', close);
+        };
+    }, [open]);
 
     useEffect(() => {
         if (! open) {
@@ -194,7 +233,9 @@ function PartyRolesEditor({
         }
 
         const close = (event: MouseEvent) => {
-            if (box.current && ! box.current.contains(event.target as Node)) {
+            const target = event.target as Node;
+
+            if (box.current && ! box.current.contains(target) && ! menu.current?.contains(target)) {
                 setOpen(false);
             }
         };
@@ -250,8 +291,12 @@ function PartyRolesEditor({
                 <Pencil size={11} className="shrink-0 text-[var(--ac-text-muted)]" />
             </button>
 
-            {open && (
-                <div className="absolute start-0 top-full z-30 mt-1 grid min-w-[150px] gap-1 rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2 shadow-[var(--ac-shadow-soft)]">
+            {open && position && createPortal(
+                <div
+                    ref={menu}
+                    style={{ position: 'fixed', top: position.top, left: position.left, width: 170 }}
+                    className="z-[300] grid gap-1 rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2 text-[var(--ac-text)] shadow-2xl"
+                >
                     {ROLE_OPTIONS.map((option) => (
                         <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-[8px] px-2 py-1.5 text-xs font-semibold hover:bg-[var(--ac-surface-soft)]">
                             <input
@@ -264,7 +309,8 @@ function PartyRolesEditor({
                             {t(option.key)}
                         </label>
                     ))}
-                </div>
+                </div>,
+                document.body,
             )}
         </div>
     );

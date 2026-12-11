@@ -42,6 +42,14 @@ class AuthenticateUser
         /** @var User $user */
         $user = Auth::user();
 
+        if ($user->banned_at !== null) {
+            Auth::logout();
+
+            throw ValidationException::withMessages([
+                'email' => ['This account has been suspended. Contact support.'],
+            ]);
+        }
+
         if (
             $user->must_change_password
             && $user->temporary_password_expires_at?->isPast()

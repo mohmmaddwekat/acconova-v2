@@ -42,6 +42,7 @@ class User extends Authenticatable implements MustVerifyEmail, OAuthenticatable
             'password_changed_at' => 'datetime',
             'must_change_password' => 'boolean',
             'platform_permissions' => 'array',
+            'banned_at' => 'datetime',
             'show_email' => 'boolean',
             'show_phone' => 'boolean',
 

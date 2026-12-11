@@ -1,10 +1,11 @@
+import { GiftDaysDialog } from '@/components/admin/GiftDaysDialog';
 import { PlatformSettingsForms, type PlatformSettingsData } from '@/components/admin/PlatformSettingsForms';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { apiRequest } from '@/lib/http';
 import { AdminShell } from '@/layouts/AdminShell';
 import { useLocale } from '@/lib/i18n';
 import { setLocale } from '@/lib/locale';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     Activity,
     Building2,
@@ -47,6 +48,8 @@ type OrganizationRow = {
     members: number;
     plan: string | null;
     subscription_status: string | null;
+    billing_source: string | null;
+    access_ends_at: string | null;
     created_at: string | null;
 };
 
@@ -57,6 +60,7 @@ type UserRow = {
     verified: boolean;
     platform_role: string;
     must_change_password: boolean;
+    banned: boolean;
     temporary_password_expires_at: string | null;
     memberships: number;
     last_login_at: string | null;
@@ -182,6 +186,7 @@ export default function PlatformAdmin(props: Props) {
     const [contacts, setContacts] = useState(props.contacts);
     const [busyContact, setBusyContact] = useState<number | null>(null);
     const [query, setQuery] = useState('');
+    const [giftTarget, setGiftTarget] = useState<OrganizationRow | null>(null);
     const [logoutBusy, setLogoutBusy] = useState(false);
     const [supportPassword, setSupportPassword] = useState('');
     const [securityBusyUser, setSecurityBusyUser] = useState<number | null>(null);
@@ -343,7 +348,7 @@ export default function PlatformAdmin(props: Props) {
                                     <input value={query} onChange={event => setQuery(event.target.value)} placeholder={text('بحث بالاسم أو البريد أو الرقم...', 'Search by name, email or ID...')} className="w-full bg-transparent text-sm outline-none" />
                                 </div>
                                 {props.section === 'organizations'
-                                    ? <OrganizationsTable rows={filteredOrganizations} locale={locale} ar={ar} />
+                                    ? <OrganizationsTable rows={filteredOrganizations} locale={locale} ar={ar} onGift={setGiftTarget} />
                                     : <>
                                         <section className={`${card} p-4`}>
                                             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -356,6 +361,8 @@ export default function PlatformAdmin(props: Props) {
                                     </>}
                             </div>
                         )}
+
+                        {giftTarget && <GiftDaysDialog organizationId={giftTarget.id} organizationName={giftTarget.name} endsAt={giftTarget.access_ends_at} onClose={() => setGiftTarget(null)} onDone={() => { setGiftTarget(null); router.reload({ only: ['organizations'] }); }} />}
 
                         {props.section === 'subscriptions' && <SubscriptionsTable rows={props.subscriptions} locale={locale} ar={ar} />}
 
@@ -510,12 +517,12 @@ function Metric({ icon: Icon, label, value, meta }: { icon: typeof Users; label:
     return <section className={`${card} p-5`}><div className="flex items-center justify-between"><span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Icon size={18} /></span><Activity size={15} className="text-slate-300" /></div><p className="mt-5 text-xs font-bold text-slate-500 dark:text-slate-400">{label}</p><strong className="mt-1 block text-3xl font-black">{value}</strong><p className="mt-2 text-xs text-slate-400">{meta}</p></section>;
 }
 
-function OrganizationsTable({ rows, locale, ar }: { rows: OrganizationRow[]; locale: string; ar: boolean }) {
-    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[760px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المؤسسة' : 'Organization'}</th><th className="p-3 text-start">{ar ? 'الأعضاء' : 'Members'}</th><th className="p-3 text-start">{ar ? 'الباقة' : 'Plan'}</th><th className="p-3 text-start">{ar ? 'الاشتراك' : 'Subscription'}</th><th className="p-3 text-start">{ar ? 'أُنشئت' : 'Created'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500 dark:text-slate-400">{row.id}</td><td className="p-3 font-bold">{row.name}</td><td className="p-3">{row.members}</td><td className="p-3">{row.plan ?? '—'}</td><td className="p-3"><StatusBadge status={(row.subscription_status ?? 'none') as any} ar={ar} /></td><td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(row.created_at, locale)}</td></tr>)}</tbody></table></section>;
+function OrganizationsTable({ rows, locale, ar, onGift }: { rows: OrganizationRow[]; locale: string; ar: boolean; onGift: (row: OrganizationRow) => void }) {
+    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[760px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المؤسسة' : 'Organization'}</th><th className="p-3 text-start">{ar ? 'الأعضاء' : 'Members'}</th><th className="p-3 text-start">{ar ? 'الباقة' : 'Plan'}</th><th className="p-3 text-start">{ar ? 'الاشتراك' : 'Subscription'}</th><th className="p-3 text-start">{ar ? 'ينتهي الوصول' : 'Access ends'}</th><th className="p-3 text-start">{ar ? 'أُنشئت' : 'Created'}</th><th className="p-3 text-start">{ar ? 'إجراء' : 'Action'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500 dark:text-slate-400">{row.id}</td><td className="p-3 font-bold">{row.name}</td><td className="p-3">{row.members}</td><td className="p-3">{row.plan ?? '—'}</td><td className="p-3"><StatusBadge status={(row.subscription_status ?? 'none') as any} ar={ar} /></td><td className="p-3 text-slate-500 dark:text-slate-400">{row.access_ends_at ? formatDate(row.access_ends_at, locale) : '—'}</td><td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(row.created_at, locale)}</td><td className="p-3"><button type="button" onClick={() => onGift(row)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-sky-400 dark:border-slate-700">{ar ? 'أيام هدية' : 'Gift days'}</button></td></tr>)}</tbody></table></section>;
 }
 
 function UsersTable({ rows, locale, ar, onReset, busyUser, canReset }: { rows: UserRow[]; locale: string; ar: boolean; onReset: (user: UserRow) => void; busyUser: number | null; canReset: boolean }) {
-    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[1040px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المستخدم' : 'User'}</th><th className="p-3 text-start">{ar ? 'التحقق' : 'Verified'}</th><th className="p-3 text-start">{ar ? 'العضويات' : 'Memberships'}</th><th className="p-3 text-start">{ar ? 'حالة الأمان' : 'Security'}</th><th className="p-3 text-start">{ar ? 'آخر دخول' : 'Last login'}</th><th className="p-3 text-start">{ar ? 'إجراء' : 'Action'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500 dark:text-slate-400">{row.id}</td><td className="p-3"><strong className="block">{row.name}</strong><span className="text-xs text-slate-500 dark:text-slate-400">{row.email}</span><span className="mt-1 block text-[10px] text-sky-600 dark:text-sky-400">{row.platform_role}</span></td><td className="p-3">{row.verified ? '✓' : '—'}</td><td className="p-3">{row.memberships}</td><td className="p-3">{row.must_change_password ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">{ar ? 'تغيير مطلوب' : 'Change required'}</span> : <span className="text-xs text-emerald-600">{ar ? 'طبيعي' : 'Normal'}</span>}</td><td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(row.last_login_at, locale)}</td><td className="p-3"><button disabled={!canReset || busyUser === row.id} onClick={() => onReset(row)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-sky-400 disabled:opacity-40 dark:border-slate-700">{busyUser === row.id ? '…' : (ar ? 'كلمة مؤقتة' : 'Temp password')}</button></td></tr>)}</tbody></table></section>;
+    return <section className={`${card} overflow-x-auto`}><table className="w-full min-w-[1040px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-800"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? 'المستخدم' : 'User'}</th><th className="p-3 text-start">{ar ? 'التحقق' : 'Verified'}</th><th className="p-3 text-start">{ar ? 'العضويات' : 'Memberships'}</th><th className="p-3 text-start">{ar ? 'حالة الأمان' : 'Security'}</th><th className="p-3 text-start">{ar ? 'آخر دخول' : 'Last login'}</th><th className="p-3 text-start">{ar ? 'إجراء' : 'Action'}</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{rows.map(row => <tr key={row.id}><td className="p-3 text-slate-500 dark:text-slate-400">{row.id}</td><td className="p-3"><Link href={`/admin/users/${row.id}`} className="block font-bold text-sky-600 hover:underline dark:text-sky-400">{row.name}</Link>{row.banned && <span className="me-2 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-black text-rose-700">{ar ? 'محظور' : 'Banned'}</span>}<span className="text-xs text-slate-500 dark:text-slate-400">{row.email}</span><span className="mt-1 block text-[10px] text-sky-600 dark:text-sky-400">{row.platform_role}</span></td><td className="p-3">{row.verified ? '✓' : '—'}</td><td className="p-3">{row.memberships}</td><td className="p-3">{row.must_change_password ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">{ar ? 'تغيير مطلوب' : 'Change required'}</span> : <span className="text-xs text-emerald-600">{ar ? 'طبيعي' : 'Normal'}</span>}</td><td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(row.last_login_at, locale)}</td><td className="p-3"><Link href={`/admin/users/${row.id}`} className="me-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-sky-400 dark:border-slate-700">{ar ? 'تفاصيل' : 'Details'}</Link><button disabled={!canReset || busyUser === row.id} onClick={() => onReset(row)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-sky-400 disabled:opacity-40 dark:border-slate-700">{busyUser === row.id ? '…' : (ar ? 'كلمة مؤقتة' : 'Temp password')}</button></td></tr>)}</tbody></table></section>;
 }
 
 function SubscriptionsTable({ rows, locale, ar }: { rows: SubscriptionRow[]; locale: string; ar: boolean }) {

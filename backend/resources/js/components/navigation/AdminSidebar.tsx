@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     Banknote,
     Bell,
+    Tag,
     Briefcase,
     Building2,
     CreditCard,
@@ -17,6 +18,7 @@ import {
     RotateCcw,
     Settings,
     ShieldCheck,
+    Store,
     Sun,
     Users,
     WalletCards,
@@ -101,6 +103,8 @@ export function AdminSidebar({
                 ['subscriptions', '/admin/subscriptions', text('الاشتراكات', 'Subscriptions'), CreditCard],
                 ['plans', '/admin/plans', text('الباقات والسعات', 'Plans & capacity'), WalletCards],
                 ['manual-payments', '/admin/manual-payments', text('الدفعات اليدوية', 'Manual payments'), Banknote],
+                ['promotions', '/admin/promotions', text('العروض وأكواد الخصم', 'Offers & promo codes'), Tag],
+                ['tools', '/admin/marketplace', text('متجر الأدوات', 'Tools marketplace'), Store],
             ],
         },
         {

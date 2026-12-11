@@ -150,6 +150,8 @@ final class PlatformAdminController extends Controller
                     'members' => (int) $organization->memberships_count,
                     'plan' => $account?->plan_key,
                     'subscription_status' => $account?->status,
+                    'billing_source' => $account?->billing_source,
+                    'access_ends_at' => ($account?->billing_source === 'trial' ? $account->trial_ends_at : $account?->current_period_end)?->toIso8601String(),
                     'created_at' => $organization->created_at?->toIso8601String(),
                 ];
             })
@@ -171,6 +173,7 @@ final class PlatformAdminController extends Controller
                 'platform_role' => $user->platform_role,
                 'verified' => $user->email_verified_at !== null,
                 'must_change_password' => (bool) $user->must_change_password,
+                'banned' => $user->banned_at !== null,
                 'temporary_password_expires_at' => $user->temporary_password_expires_at?->toIso8601String(),
                 'memberships' => (int) $user->memberships_count,
                 'last_login_at' => $user->last_login_at?->toIso8601String(),

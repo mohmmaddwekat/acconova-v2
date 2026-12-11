@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -46,7 +47,7 @@ final class SecurityHeaders
      */
     private function shouldSendContentSecurityPolicy(Request $request): bool
     {
-        if (is_file(public_path('hot'))) {
+        if (Vite::isRunningHot()) {
             return false;
         }
 

@@ -11,6 +11,7 @@ import { PartyAdjustmentEditDialog } from '@/pages/Parties/PartyAdjustmentEditDi
 import { StatementInsert, type InsertChoice } from '@/pages/Parties/StatementInsert';
 import { PartyFinancialOperations } from '@/pages/Parties/PartyFinancialOperations';
 import { PartyPricingPanel } from '@/features/parties/components/PartyPricingPanel';
+import { RecordQuickActions, type RecordSiblings } from '@/components/data/RecordQuickActions';
 import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
@@ -573,6 +574,31 @@ export default function PartyAccount({
 
     const ar =
         locale === 'ar';
+
+    /* Previous / next party in the list order, with their names, so the account can be flipped through. */
+    const [partyOrder, setPartyOrder] = useState<{ id: number; name: string }[]>([]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        apiRequest<{ data: { id: number; name: string | null }[] }>('/api/parties?page=1&per_page=100', { signal: controller.signal })
+            .then((response) => setPartyOrder(response.data.map((item) => ({ id: item.id, name: item.name ?? '' }))))
+            .catch(() => undefined);
+
+        return () => controller.abort();
+    }, []);
+
+    const partyPosition = partyOrder.findIndex((item) => item.id === partyId);
+    const partySiblings: RecordSiblings | undefined = partyPosition < 0
+        ? undefined
+        : {
+            previous: partyPosition > 0
+                ? { href: '/app/parties/' + String(partyOrder[partyPosition - 1].id), label: partyOrder[partyPosition - 1].name }
+                : null,
+            next: partyPosition < partyOrder.length - 1
+                ? { href: '/app/parties/' + String(partyOrder[partyPosition + 1].id), label: partyOrder[partyPosition + 1].name }
+                : null,
+        };
 
     const [
         scope,
@@ -1661,6 +1687,7 @@ export default function PartyAccount({
                                     </div>
 
                                     <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-3">
                                         <Link
                                             href="/app/parties"
                                             className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[var(--ac-text-muted)] transition hover:text-[var(--ac-accent)]"
@@ -1676,6 +1703,17 @@ export default function PartyAccount({
                                                 ? 'العودة إلى الجهات'
                                                 : 'Back to Parties'}
                                         </Link>
+
+                                        <RecordQuickActions
+                                            recordKey={'party-' + String(partyId)}
+                                            kind="party"
+                                            label={data.party.name || (ar ? 'جهة بدون اسم' : 'Unnamed Party')}
+                                            detail={[data.party.email, data.party.phone].filter(Boolean).join(' · ')}
+                                            href={'/app/parties/' + String(partyId)}
+                                            ar={ar}
+                                            siblings={partySiblings}
+                                        />
+                                        </div>
 
                                         <h1 className="mt-2 break-words text-2xl font-bold tracking-[-0.035em] text-[var(--ac-text)] sm:text-3xl">
                                             {data

@@ -86,4 +86,7 @@ return [
     'cash_review_method_direct_debit' => 'Direct debit',
     'cash_review_status_draft' => 'Draft',
     'cash_review_status_posted' => 'Posted',
+    'stocktake_already_approved' => 'The stocktake was already approved and cannot be approved twice.',
+    'stocktake_future_date' => 'The count date cannot be in the future.',
+    'stocktake_adjustment_note' => 'Year-end stocktake :date',
 ];

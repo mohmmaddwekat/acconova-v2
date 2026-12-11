@@ -5,6 +5,7 @@ use App\Http\Middleware\AuthenticateMobileToken;
 use App\Http\Middleware\ClearTenantContext;
 use App\Http\Middleware\EnsurePlatformAdmin;
 use App\Http\Middleware\EnsurePlatformPermission;
+use App\Http\Middleware\EnsureUserIsNotBanned;
 use App\Http\Middleware\ForcePasswordChange;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
@@ -54,6 +55,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 ->group(base_path('routes/platform-admin.php'));
 
             Route::middleware('web')
+                ->group(base_path('routes/marketplace.php'));
+
+            Route::middleware('web')
                 ->group(base_path('routes/staff-import.php'));
         },
     )
@@ -63,6 +67,10 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(SetUserLocale::class);
         $middleware->append(SecurityHeaders::class);
         $middleware->encryptCookies(except: ['acconova_locale']);
+
+        $middleware->web(append: [
+            EnsureUserIsNotBanned::class,
+        ]);
 
         $middleware->alias([
             'platform.admin' => EnsurePlatformAdmin::class,

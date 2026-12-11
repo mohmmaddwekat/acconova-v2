@@ -2103,9 +2103,9 @@ export default function ReportStudio() {
                 ),
             )
             + '</h1><p>'
-            + dateFrom
+            + escapeHtml(dateFrom)
             + ' → '
-            + dateTo
+            + escapeHtml(dateTo)
             + '</p><table style="border-collapse:collapse;width:100%">'
             + '<thead><tr>'
             + header

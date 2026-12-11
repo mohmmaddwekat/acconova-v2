@@ -23,6 +23,16 @@ const actionLabels: Record<string, [string, string]> = {
     'payroll.paid': ['دفع راتب شهري', 'Payroll paid'],
     'announcement.published': ['نشر إعلان للمستخدمين', 'Announcement published'],
     'announcement.disabled': ['إيقاف الإعلان', 'Announcement turned off'],
+    'subscription.days_gifted': ['منح أيام هدية', 'Free days gifted'],
+    'user.banned': ['حظر مستخدم', 'User banned'],
+    'user.unbanned': ['رفع حظر مستخدم', 'User unbanned'],
+    'user.signed_out': ['إنهاء جلسات مستخدم', 'User signed out'],
+    'user.email_verified': ['تفعيل بريد يدوياً', 'Email verified manually'],
+    'promotion.created': ['إنشاء عرض', 'Offer created'],
+    'promotion.updated': ['تعديل عرض', 'Offer updated'],
+    'promotion.disabled': ['إيقاف عرض', 'Offer turned off'],
+    'promotion.deleted': ['حذف عرض', 'Offer deleted'],
+    'admin.access_changed': ['تغيير صلاحيات أدمن', 'Admin access changed'],
     'team_defaults.updated': ['تعديل افتراضات الفريق', 'Team defaults updated'],
 };
 

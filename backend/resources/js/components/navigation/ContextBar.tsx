@@ -264,6 +264,10 @@ export function ContextBar({
             'إعدادات الإشعارات',
             'Notification settings',
         ],
+        '/app/marketplace': [
+            'متجر الأدوات',
+            'Tools marketplace',
+        ],
         '/app/settings/customization': [
             'تخصيص النظام',
             'Workspace customization',

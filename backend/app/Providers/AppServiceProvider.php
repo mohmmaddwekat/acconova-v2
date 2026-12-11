@@ -8,11 +8,14 @@ use App\Models\PartyOpeningBalance;
 use App\Models\PaymentPlan;
 use App\Models\PaymentRecord;
 use App\Models\ServiceOperation;
+use App\Models\User;
 use App\Services\Billing\BillingAddonService;
 use App\Services\Finance\LedgerPostingService;
 use App\Services\Notifications\NotificationCenter;
+use App\Services\Platform\LoginHistory;
 use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\TenantContext;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -100,6 +103,12 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Gate::before([WorkspacePermissions::class, 'decide']);
+        Event::listen(Login::class, function (Login $event): void {
+            if ($event->user instanceof User) {
+                LoginHistory::record($event->user);
+            }
+        });
+
         Event::listen(StockMovementRecorded::class, function (StockMovementRecorded $event): void {
             rescue(fn () => app(NotificationCenter::class)->stock($event));
         });

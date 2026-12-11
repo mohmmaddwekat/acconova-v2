@@ -499,6 +499,15 @@ export function CommandCenter() {
             aliases: ['notification rules', 'تنبيهات', 'قواعد الاشعارات', 'alert rules'],
         },
         {
+            key: 'tools-marketplace',
+            label: text('متجر الأدوات', 'Tools marketplace'),
+            detail: text('اكتشف أدوات إضافية لنظامك وفعّلها لمساحة عملك', 'Discover extra tools and turn them on for your workspace'),
+            href: '/app/marketplace',
+            icon: Settings2,
+            kind: 'module',
+            aliases: ['marketplace', 'tools', 'store', 'متجر', 'أدوات', 'ادوات'],
+        },
+        {
             key: 'workspace-customization',
             label: text('تخصيص النظام', 'Workspace customization'),
             detail: text('حقول وحالات خاصة وقواعد موافقة', 'Custom fields, statuses and approval rules'),

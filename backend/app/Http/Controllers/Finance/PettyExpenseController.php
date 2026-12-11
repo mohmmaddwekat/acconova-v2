@@ -81,6 +81,78 @@ class PettyExpenseController extends Controller
     }
 
     /**
+     * Every petty expense of the period, each item on its own: one block per item with its
+     * payments, count, total, share of the whole and first/last date. Payments without an item
+     * name are kept apart per category instead of being lumped into one "other" pile.
+     */
+    public function report(Request $request): JsonResponse
+    {
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
+
+        $data = $request->validate([
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+        ]);
+
+        $rows = CashMovement::query()
+            ->where('direction', 'outgoing')
+            ->where('status', 'posted')
+            ->whereNull('reversal_of_id')
+            ->whereNull('party_id')
+            ->whereIn('category', self::CATEGORIES)
+            ->when($data['date_from'] ?? null, fn ($query, $date) => $query->whereDate('movement_date', '>=', $date))
+            ->when($data['date_to'] ?? null, fn ($query, $date) => $query->whereDate('movement_date', '<=', $date))
+            ->orderBy('movement_date')
+            ->orderBy('id')
+            ->get(['id', 'number', 'category', 'cost_center', 'movement_date', 'amount', 'notes', 'currency']);
+
+        $money = fn (float $value): string => number_format($value, 4, '.', '');
+        $grand = (float) $rows->sum(fn (CashMovement $row): float => (float) $row->amount);
+
+        $groups = $rows
+            ->groupBy(fn (CashMovement $row): string => filled($row->cost_center)
+                ? 'item:'.QuickEntryService::itemKey((string) $row->cost_center)
+                : 'category:'.$row->category)
+            ->map(function ($group) use ($money, $grand): array {
+                /** @var CashMovement $first */
+                $first = $group->first();
+                $total = (float) $group->sum(fn (CashMovement $row): float => (float) $row->amount);
+                $named = filled($first->cost_center);
+
+                return [
+                    'item' => $named ? (string) $first->cost_center : null,
+                    'category' => $named ? null : $first->category,
+                    'categories' => $group->pluck('category')->unique()->values()->all(),
+                    'count' => $group->count(),
+                    'total' => $money($total),
+                    'average' => $money($total / max(1, $group->count())),
+                    'share' => $grand > 0 ? round($total / $grand * 100, 1) : 0.0,
+                    'first_date' => substr((string) $group->first()->movement_date, 0, 10),
+                    'last_date' => substr((string) $group->last()->movement_date, 0, 10),
+                    'lines' => $group->map(fn (CashMovement $row): array => [
+                        'id' => $row->id,
+                        'number' => $row->number,
+                        'date' => substr((string) $row->movement_date, 0, 10),
+                        'category' => $row->category,
+                        'amount' => $money((float) $row->amount),
+                        'notes' => $row->notes,
+                    ])->values()->all(),
+                ];
+            })
+            ->sortByDesc(fn (array $group): float => (float) $group['total'])
+            ->values();
+
+        return response()->json([
+            'data' => [
+                'currency' => (string) ($rows->first()->currency ?? strtoupper((string) (app(TenantContext::class)->organization()->preferences['currency'] ?? 'ILS'))),
+                'count' => $rows->count(),
+                'total' => $money($grand),
+                'groups' => $groups,
+            ],
+        ]);
+    }
+
+    /**
      * Record several petty expenses for one day in a single request. Each entry becomes its own
      * cash payment so it can be searched, corrected and reported on individually.
      */

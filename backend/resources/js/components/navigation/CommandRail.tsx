@@ -25,6 +25,7 @@ import {
     ReceiptText,
     Settings,
     ShieldCheck,
+    Store,
     Sparkles,
     Star,
     Users,
@@ -44,7 +45,20 @@ type NavigationItem = {
     icon: LucideIcon;
 
     disabled?: boolean;
+
+    badge?: number;
 };
+
+/** Small red counter on a nav icon, like the notification bell: tells the user something needs attention. */
+function NavigationBadge({ count }: { count?: number }) {
+    if (! count || count < 1) return null;
+
+    return (
+        <span aria-label={String(count)} className="absolute -end-1.5 -top-1.5 grid min-w-[18px] place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-[18px] text-white ring-2 ring-[var(--ac-surface)]">
+            {count > 9 ? '9+' : count}
+        </span>
+    );
+}
 
 type CommandRailProps = {
     expanded: boolean;
@@ -507,6 +521,20 @@ export function CommandRail({
         activeOrganization?.role === 'owner'
         || activeOrganization?.role === 'admin'
     ) {
+        navigationItems.push({
+            label: locale === 'ar' ? 'متجر الأدوات' : 'Tools marketplace',
+
+            description: locale === 'ar'
+                ? 'أدوات إضافية لنظامك'
+                : 'Extra tools for your system',
+
+            href: '/app/marketplace',
+
+            icon: Store,
+
+            badge: Number(page.props.marketplaceBadge ?? 0),
+        });
+
         navigationItems.push({
             label:
                 t(
@@ -982,7 +1010,7 @@ function DesktopNavigationItem({
         <>
             <div
                 className={[
-                    'flex size-10 shrink-0 items-center justify-center rounded-[13px] transition duration-200',
+                    'relative flex size-10 shrink-0 items-center justify-center rounded-[13px] transition duration-200',
                     active
                         ? 'bg-white text-[var(--ac-text)] shadow-[var(--ac-shadow-soft)]'
                         : 'text-[var(--ac-text-muted)]',
@@ -995,6 +1023,8 @@ function DesktopNavigationItem({
                         17
                     }
                 />
+
+                <NavigationBadge count={item.badge} />
             </div>
 
             <div
@@ -1154,7 +1184,7 @@ function MobileNavigationItem({
         >
             <div
                 className={[
-                    'flex size-10 shrink-0 items-center justify-center rounded-[13px]',
+                    'relative flex size-10 shrink-0 items-center justify-center rounded-[13px]',
                     active
                         ? 'bg-white shadow-[var(--ac-shadow-soft)]'
                         : 'bg-[var(--ac-bg-soft)]',
@@ -1167,6 +1197,8 @@ function MobileNavigationItem({
                         17
                     }
                 />
+
+                <NavigationBadge count={item.badge} />
             </div>
 
             <div className="min-w-0 flex-1">

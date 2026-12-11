@@ -7,6 +7,7 @@ $emails = array_values(array_filter(array_map(
 
 return [
     'emails' => $emails,
+    'geoip_enabled' => (bool) env('PLATFORM_GEOIP_ENABLED', true),
     'allow_any_authenticated_user_locally' => (bool) env(
         'PLATFORM_ADMIN_ALLOW_LOCAL',
         false,

@@ -86,4 +86,7 @@ return [
     'cash_review_method_direct_debit' => 'خصم مباشر',
     'cash_review_status_draft' => 'مسودة',
     'cash_review_status_posted' => 'معتمد',
+    'stocktake_already_approved' => 'هذا الجرد معتمد مسبقاً ولا يمكن اعتماده مرتين.',
+    'stocktake_future_date' => 'لا يمكن أن يكون تاريخ الجرد في المستقبل.',
+    'stocktake_adjustment_note' => 'جرد المخزون بتاريخ :date',
 ];

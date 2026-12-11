@@ -113,6 +113,9 @@ export function ManualPaymentRequestLauncher({ embedded = false }: { embedded?: 
     const [method, setMethod] = useState<PaymentMethod>('bank_transfer');
     const [reference, setReference] = useState('');
     const [notes, setNotes] = useState('');
+    const [promoCode, setPromoCode] = useState('');
+    const [promo, setPromo] = useState<{ name: string; discount_minor: number; total_minor: number; currency: string } | null>(null);
+    const [promoError, setPromoError] = useState('');
 
     useEffect(() => {
         const refresh = (): void => setVisible(embedded || shouldShowLauncher());
@@ -181,6 +184,23 @@ export function ManualPaymentRequestLauncher({ embedded = false }: { embedded?: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [embedded, load]);
 
+    async function applyPromo(): Promise<void> {
+        setPromo(null);
+        setPromoError('');
+
+        if (! promoCode.trim() || ! planKey) return;
+
+        try {
+            const response = await apiRequest<{ name: string; discount_minor: number; total_minor: number; currency: string }>(
+                '/api/billing/manual-payment-requests/promo-preview',
+                { method: 'POST', body: JSON.stringify({ plan_key: planKey, billing_interval: interval, promo_code: promoCode.trim() }) },
+            );
+            setPromo(response);
+        } catch (failure) {
+            setPromoError(failure instanceof ApiError ? Object.values(failure.errors).flat().join(' ') || failure.message : text('تعذر التحقق من الكود.', 'Could not check the code.'));
+        }
+    }
+
     async function submit(): Promise<void> {
         if (! planKey || saving) return;
         setSaving(true);
@@ -197,6 +217,7 @@ export function ManualPaymentRequestLauncher({ embedded = false }: { embedded?: 
                         method,
                         reference: reference.trim() || null,
                         notes: notes.trim() || null,
+                        promo_code: promoCode.trim() || null,
                     }),
                 },
             );
@@ -376,6 +397,16 @@ export function ManualPaymentRequestLauncher({ embedded = false }: { embedded?: 
                                             </strong>
                                         </div>
                                     )}
+
+                                    <div>
+                                        <span className="text-xs font-bold text-[var(--acs-text-soft)]">{text('كود خصم (اختياري)', 'Promo code (optional)')}</span>
+                                        <div className="mt-2 flex gap-2">
+                                            <input value={promoCode} onChange={event => { setPromoCode(event.target.value.toUpperCase()); setPromo(null); setPromoError(''); }} dir="ltr" maxLength={40} className="min-h-11 min-w-0 flex-1 rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-control)] px-3 text-xs text-[var(--acs-text)] outline-none focus:border-[var(--acs-accent)]" />
+                                            <button type="button" onClick={() => void applyPromo()} disabled={! promoCode.trim() || ! planKey} className="min-h-11 rounded-[11px] border border-[var(--acs-line)] px-4 text-xs font-bold text-[var(--acs-text)] disabled:opacity-50">{text('تطبيق', 'Apply')}</button>
+                                        </div>
+                                        {promo && <p className="mt-2 text-xs font-bold text-emerald-600">{promo.name}: −{money(promo.discount_minor, promo.currency, locale)} · {text('الإجمالي', 'Total')} {money(promo.total_minor, promo.currency, locale)}</p>}
+                                        {promoError && <p role="alert" className="mt-2 text-xs font-bold text-red-600">{promoError}</p>}
+                                    </div>
 
                                     <div>
                                         <span className="text-xs font-bold text-[var(--acs-text-soft)]">{text('طريقة الدفع', 'Payment method')}</span>

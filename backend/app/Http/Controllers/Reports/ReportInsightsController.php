@@ -7,6 +7,7 @@ use App\Services\Reports\CashForecastService;
 use App\Services\Reports\DiscountReportService;
 use App\Services\Reports\PaymentBehaviorService;
 use App\Services\Reports\PeriodComparisonService;
+use App\Services\Reports\ProductionReportService;
 use App\Services\Reports\PurchaseReportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -37,6 +38,15 @@ class ReportInsightsController extends Controller
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
         return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->priceChanges($from, $to)]]);
+    }
+
+    public function production(Request $request, ProductionReportService $production): JsonResponse
+    {
+        $this->authorizeReports($request);
+
+        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+
+        return response()->json(['data' => $production->forRange($from, $to)]);
     }
 
     public function suppliers(Request $request, PurchaseReportService $purchases): JsonResponse

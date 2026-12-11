@@ -22,7 +22,7 @@ import {
     type WorkspaceRecordKind,
 } from '@/lib/workspaceRecords';
 
-export type RecordSibling = { href?: string; onSelect?: () => void };
+export type RecordSibling = { href?: string; onSelect?: () => void; label?: string };
 
 export type RecordSiblings = {
     previous: RecordSibling | null;
@@ -131,11 +131,12 @@ export function RecordQuickActions({
                 title={ar
                     ? 'السجل السابق'
                     : 'Previous record'}
-                className="flex size-9 items-center justify-center rounded-[11px] border border-[var(--ac-line)] text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-surface-soft)] disabled:opacity-35"
+                className="flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-[11px] border border-[var(--ac-line)] px-2.5 text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-surface-soft)] disabled:opacity-35"
             >
                 {ar
-                    ? <ArrowRight size={14} />
-                    : <ArrowLeft size={14} />}
+                    ? <ArrowRight size={14} className="shrink-0" />
+                    : <ArrowLeft size={14} className="shrink-0" />}
+                {previous?.label && <span className="hidden max-w-[130px] truncate text-xs font-semibold text-[var(--ac-text)] sm:inline">{previous.label}</span>}
             </button>
 
             <button
@@ -145,11 +146,12 @@ export function RecordQuickActions({
                 title={ar
                     ? 'السجل التالي'
                     : 'Next record'}
-                className="flex size-9 items-center justify-center rounded-[11px] border border-[var(--ac-line)] text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-surface-soft)] disabled:opacity-35"
+                className="flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-[11px] border border-[var(--ac-line)] px-2.5 text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-surface-soft)] disabled:opacity-35"
             >
+                {next?.label && <span className="hidden max-w-[130px] truncate text-xs font-semibold text-[var(--ac-text)] sm:inline">{next.label}</span>}
                 {ar
-                    ? <ArrowLeft size={14} />
-                    : <ArrowRight size={14} />}
+                    ? <ArrowLeft size={14} className="shrink-0" />
+                    : <ArrowRight size={14} className="shrink-0" />}
             </button>
 
             <button

@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Organization;
+use App\Services\Marketplace\MarketplaceInstallService;
 use App\Services\Platform\PlatformAccess;
 use App\Services\Platform\PlatformAdminCounts;
 use App\Services\Platform\PlatformAnnouncement;
@@ -11,6 +12,7 @@ use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -60,6 +62,8 @@ class HandleInertiaRequests extends Middleware
                 ? PlatformAccess::keysFor($user)
                 : null,
 
+            'marketplaceBadge' => fn (): int => $this->marketplaceBadge($request),
+
             'platformAnnouncement' => fn (): ?array => $user ? PlatformAnnouncement::active() : null,
 
             'platformCounts' => fn (): ?array => $request->is('admin', 'admin/*')
@@ -81,6 +85,18 @@ class HandleInertiaRequests extends Middleware
      *     activeOrganization: array{id: int, name: string, role: string}|null
      * }
      */
+    private function marketplaceBadge(Request $request): int
+    {
+        $user = $request->user();
+        $organizationId = (int) $request->session()->get(OrganizationAccess::SESSION_KEY);
+
+        if (! $user || $organizationId < 1 || ! Schema::hasTable('marketplace_installations') || ! $user->organizations()->whereKey($organizationId)->exists()) {
+            return 0;
+        }
+
+        return app(MarketplaceInstallService::class)->updatesCount($organizationId);
+    }
+
     private function workspaceData(
         Request $request,
     ): array {

@@ -409,6 +409,58 @@ final class StripeBillingGateway
         ];
     }
 
+    /**
+     * Card checkout for a marketplace tool: a one-off payment or a recurring subscription priced inline, so tool plans
+     * need no Stripe price set up in advance.
+     *
+     * @param  array<string, string>  $metadata
+     */
+    public function marketplaceCheckoutUrl(Organization $organization, User $user, string $productName, int $amountMinor, string $currency, ?string $interval, array $metadata): string
+    {
+        $this->ensureConfigured();
+
+        $price = ['currency' => strtolower($currency), 'unit_amount' => $amountMinor, 'product_data' => ['name' => $productName]];
+
+        if ($interval !== null) {
+            $price['recurring'] = ['interval' => $interval];
+        }
+
+        $payload = [
+            'mode' => $interval === null ? 'payment' : 'subscription',
+            'success_url' => url('/app/marketplace?checkout=success'),
+            'cancel_url' => url('/app/marketplace?checkout=cancelled'),
+            'client_reference_id' => (string) $organization->id,
+            'line_items' => [['price_data' => $price, 'quantity' => 1]],
+            'metadata' => $metadata,
+        ];
+
+        if ($interval !== null) {
+            $payload['subscription_data'] = ['metadata' => $metadata];
+        } else {
+            $payload['payment_intent_data'] = ['metadata' => $metadata];
+        }
+
+        if (filter_var(trim((string) $user->email), FILTER_VALIDATE_EMAIL)) {
+            $payload['customer_email'] = trim((string) $user->email);
+        }
+
+        $session = $this->postCheckout($payload, null, null);
+        $url = trim((string) ($session['url'] ?? ''));
+
+        if ($url === '') {
+            throw new RuntimeException('The billing checkout session did not return a redirect URL.');
+        }
+
+        return $url;
+    }
+
+    /** Stops (or resumes) a subscription renewing, keeping access until the paid period ends. */
+    public function setCancelAtPeriodEnd(string $subscriptionId, bool $cancel): void
+    {
+        $this->ensureConfigured();
+        $this->post('/v1/subscriptions/'.rawurlencode($subscriptionId), ['cancel_at_period_end' => $cancel ? 'true' : 'false']);
+    }
+
     private function ensureConfigured(): void
     {
         if (! $this->configured()) {

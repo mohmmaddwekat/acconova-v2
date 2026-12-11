@@ -4220,9 +4220,8 @@ class TaskManagementController extends Controller
                     ->whereNull(
                         'deleted_at',
                     )
-                    ->where(
+                    ->whereNot(
                         'status',
-                        '!=',
                         'archived',
                     ),
             ],

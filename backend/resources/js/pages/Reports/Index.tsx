@@ -144,6 +144,7 @@ export default function ReportsIndex() {
                 { title: text('ذكاء المخزون', 'Stock insights'), question: text('كم قيمة مخزوني؟ وما الراكد وما الناقص؟', 'What is my stock worth? What is stuck or running low?'), href: '/app/inventory/intelligence' },
                 { title: text('أسعار الشراء', 'Purchase prices'), question: text('هل اشتريت المادة بسعر أغلى هذه المرة؟', 'Did I pay more for a material this time?'), href: '/app/reports/purchase-prices', visible: canPurchases },
                 { title: text('الموردون', 'Suppliers'), question: text('من أشتري منه أكثر؟ وهل يرفع أسعاره؟', 'Whom do I buy from most, and are they raising prices?'), href: '/app/reports/suppliers', visible: canPurchases },
+                { title: text('الجرد السنوي', 'Annual stocktake'), question: text('عدّ المخزون فعلياً وقارنه بالنظام واعتمد الفروقات', 'Count the stock, compare with the system and approve the differences'), href: '/app/reports/stocktake' },
                 { title: text('المخزون والمستودعات', 'Stock and warehouses'), question: text('الكميات الحالية في كل مستودع', 'Current quantities in every warehouse'), href: '/app/inventory' },
             ],
         },
@@ -169,7 +170,7 @@ export default function ReportsIndex() {
             title: text('الإنتاج', 'Production'),
             icon: Factory,
             links: [
-                { title: text('الإنتاج والوصفات', 'Production and recipes'), question: text('كم أنتجت وما المواد التي استُهلكت؟', 'How much did I produce and which materials were used?'), href: '/app/inventory/production' },
+                { title: text('تقرير الإنتاج', 'Production report'), question: text('كم أنتجت وما المواد التي استُهلكت وكم كلّفت الوحدة؟', 'How much did I produce, which materials were used and what did a unit cost?'), href: '/app/reports/production', visible: canViewReports },
             ],
         },
     ];
@@ -282,7 +283,7 @@ export default function ReportsIndex() {
                                 <ul className="divide-y divide-[var(--ac-line)]">
                                     {links.map((link) => (
                                         <li key={link.title}>
-                                            <Link href={['/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
+                                            <Link href={['/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/production', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
                                                 <span className="min-w-0">
                                                     <span className="block text-sm font-semibold text-[var(--ac-text)] group-hover:text-[var(--ac-accent)]">{link.title}</span>
                                                     <span className="block text-xs text-[var(--ac-text-muted)]">{link.question}</span>

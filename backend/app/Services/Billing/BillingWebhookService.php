@@ -5,6 +5,7 @@ namespace App\Services\Billing;
 use App\Models\BillingAccount;
 use App\Models\BillingInvoice;
 use App\Models\Organization;
+use App\Services\Marketplace\MarketplaceInstallService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -208,6 +209,12 @@ final class BillingWebhookService
         string $type,
         array $object,
     ): void {
+        if (isset($object['metadata']['marketplace_installation_id'])) {
+            app(MarketplaceInstallService::class)->handleStripeEvent($type, $object);
+
+            return;
+        }
+
         match ($type) {
             'checkout.session.completed' => $this->checkoutCompleted($object),
 
