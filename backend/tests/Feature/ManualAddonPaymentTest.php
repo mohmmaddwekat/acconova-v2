@@ -93,6 +93,11 @@ class ManualAddonPaymentTest extends TestCase
 
     public function test_manual_upgrade_opens_a_prorated_request_and_downgrade_is_refused(): void
     {
+        config([
+            'billing.plans.starter.prices.year' => 'price_test_starter_year',
+            'billing.plans.business.prices.year' => 'price_test_business_year',
+        ]);
+
         $organization = $this->manualOrganization();
         BillingAccount::query()->where('organization_id', $organization->id)->update([
             'plan_key' => 'starter',
