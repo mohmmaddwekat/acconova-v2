@@ -65,7 +65,7 @@ final class MarketplaceRuntimeController extends Controller
         $resolved = $this->runtime->resolve($token);
         abort_if($resolved === null, 404);
 
-        return $this->serve($resolved['release'], $path);
+        return $this->serve($resolved['release'], $path, '/marketplace-runtime/'.$token.'/');
     }
 
     /** Same sandboxed document, opened by an admin from a preview token. */
@@ -74,13 +74,13 @@ final class MarketplaceRuntimeController extends Controller
         $release = $this->previews->resolve($token);
         abort_if($release === null, 404);
 
-        return $this->serve($release, $path);
+        return $this->serve($release, $path, '/marketplace-preview/'.$token.'/');
     }
 
     /** Platform script every tool gets for free: the site language, and the frame height when shown inside a page. */
     private const SHIM = "(function(){var p=new URLSearchParams(location.search),l=p.get('lang');if(l){try{Object.defineProperty(navigator,'language',{get:function(){return l}});document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr'}catch(e){}}if(p.get('slot')!==null){var st=document.createElement('style');st.textContent='html,body{background:transparent!important;padding:0!important;margin:0!important}';document.head.appendChild(st);var r=function(){parent.postMessage({type:'acconova:resize',height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*')};addEventListener('load',function(){new ResizeObserver(r).observe(document.documentElement);r()})}})();";
 
-    private function serve(MarketplaceRelease $release, string $path): Response
+    private function serve(MarketplaceRelease $release, string $path, string $base): Response
     {
         $entry = (string) ($release->manifest['entrypoint'] ?? '');
         $headers = [
@@ -97,7 +97,7 @@ final class MarketplaceRuntimeController extends Controller
         }
 
         if ($path === '') {
-            $html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div>'
+            $html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="'.e($base).'"></head><body><div id="root"></div>'
                 .'<script src="__acconova.js"></script><script type="module" src="'.e($entry).'"></script></body></html>';
 
             return response($html, 200, $headers + ['Content-Type' => 'text/html; charset=utf-8']);
