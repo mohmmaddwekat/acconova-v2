@@ -521,7 +521,7 @@ class MarketplaceTest extends TestCase
 
     public function test_uninstalling_a_card_subscription_cancels_it_at_stripe_and_keeps_the_tool_if_stripe_fails(): void
     {
-        config(['billing.enabled' => true, 'billing.enforce_subscription' => false, 'billing.stripe.secret' => 'sk_test_x']);
+        config(['billing.enabled' => true, 'billing.enforce_subscription' => false, 'billing.stripe.secret' => 'sk_test_x', 'billing.stripe.webhook_secret' => 'whsec_x']);
         $tool = $this->liveTool($this->platformAdmin());
         [$owner, $organization] = $this->workspace('Leaver Co');
         $as = fn () => $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
