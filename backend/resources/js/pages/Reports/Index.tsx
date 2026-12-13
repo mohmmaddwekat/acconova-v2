@@ -154,7 +154,7 @@ export default function ReportsIndex() {
             links: [
                 { title: text('صندوق النقدية', 'Cash box'), question: text('كم بقي معي فعلياً؟ المقبوضات والمدفوعات والشيكات', 'How much remains? Receipts, payments and cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
                 { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canCash },
-                { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/finance/petty-expenses', visible: canCash },
+                { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/reports/petty-expenses', visible: canCash },
                 { title: text('الميزانيات', 'Budgets'), question: text('هل التزمت بالميزانية؟', 'Did I stay within the budget?'), href: '/app/finance/budgets', visible: canCash },
             ],
         },
@@ -283,7 +283,7 @@ export default function ReportsIndex() {
                                 <ul className="divide-y divide-[var(--ac-line)]">
                                     {links.map((link) => (
                                         <li key={link.title}>
-                                            <Link href={['/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/production', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
+                                            <Link href={['/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/petty-expenses', '/app/reports/production', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
                                                 <span className="min-w-0">
                                                     <span className="block text-sm font-semibold text-[var(--ac-text)] group-hover:text-[var(--ac-accent)]">{link.title}</span>
                                                     <span className="block text-xs text-[var(--ac-text-muted)]">{link.question}</span>

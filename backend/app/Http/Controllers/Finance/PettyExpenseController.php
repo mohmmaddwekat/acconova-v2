@@ -90,8 +90,8 @@ class PettyExpenseController extends Controller
         FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
 
         $data = $request->validate([
-            'date_from' => ['nullable', 'date'],
-            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
 
         $rows = CashMovement::query()
@@ -100,8 +100,8 @@ class PettyExpenseController extends Controller
             ->whereNull('reversal_of_id')
             ->whereNull('party_id')
             ->whereIn('category', self::CATEGORIES)
-            ->when($data['date_from'] ?? null, fn ($query, $date) => $query->whereDate('movement_date', '>=', $date))
-            ->when($data['date_to'] ?? null, fn ($query, $date) => $query->whereDate('movement_date', '<=', $date))
+            ->when($data['from'] ?? null, fn ($query, $date) => $query->whereDate('movement_date', '>=', $date))
+            ->when($data['to'] ?? null, fn ($query, $date) => $query->whereDate('movement_date', '<=', $date))
             ->orderBy('movement_date')
             ->orderBy('id')
             ->get(['id', 'number', 'category', 'cost_center', 'movement_date', 'amount', 'notes', 'currency']);

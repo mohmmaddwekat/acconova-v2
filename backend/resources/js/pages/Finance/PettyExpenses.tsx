@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { FinanceNav } from './FinanceNav';
-import { PettyItemsReport } from './PettyItemsReport';
 import {
     FinanceHeader,
     FPanel,
@@ -580,8 +579,6 @@ export function PettyExpenses({
                     </div>
                 </FPanel>
             )}
-
-            <PettyItemsReport ar={ar} currency={currency} categoryLabel={categoryLabel} />
 
             <FPanel title={text('السجل', 'Log') + (list ? ' (' + list.meta.total + ')' : '')} icon={Receipt}>
                 {canCorrect && selected.size > 0 && (

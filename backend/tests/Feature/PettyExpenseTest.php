@@ -221,7 +221,7 @@ class PettyExpenseTest extends TestCase
             ],
         ])->assertCreated();
 
-        $report = $this->getJson('/api/finance/petty-expenses/report')->assertOk()->json('data');
+        $report = $this->getJson('/api/reports/petty-expenses')->assertOk()->json('data');
 
         $this->assertSame('200.0000', $report['total']);
         $this->assertCount(3, $report['groups']);
@@ -235,7 +235,7 @@ class PettyExpenseTest extends TestCase
         $this->assertSame('100.0000', $byItem['category:maintenance']['total']);
         $this->assertEquals(50.0, $byItem['category:maintenance']['share']);
 
-        $this->getJson('/api/finance/petty-expenses/report?date_from=2026-06-01')
+        $this->getJson('/api/reports/petty-expenses?from=2026-06-01')
             ->assertOk()->assertJsonPath('data.count', 0);
     }
 }

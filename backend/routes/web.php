@@ -647,6 +647,11 @@ Route::middleware([
     )->name('app.reports.discounts');
 
     Route::get(
+        '/app/reports/petty-expenses',
+        fn () => Inertia::render('Reports/PettyExpenses'),
+    )->name('app.reports.petty-expenses');
+
+    Route::get(
         '/app/reports/builder',
         fn () => Inertia::render('Reports/Builder'),
     )->name('app.reports.builder');
@@ -1453,6 +1458,7 @@ Route::prefix(
         Route::get('reports/payment-behavior', [ReportInsightsController::class, 'paymentBehavior']);
         Route::get('reports/cash-forecast', [ReportInsightsController::class, 'cashForecast']);
         Route::get('reports/discounts', [ReportInsightsController::class, 'discounts']);
+        Route::get('reports/petty-expenses', [PettyExpenseController::class, 'report']);
         Route::get('reports/production', [ReportInsightsController::class, 'production']);
         Route::middleware(EnsureInventoryPermission::class.':view')->group(function (): void {
             Route::get('reports/stocktake', [StocktakeController::class, 'sheet']);
@@ -1640,7 +1646,6 @@ Route::prefix(
         Route::post('finance/partners/distributions', [FinancePartnerController::class, 'distribute']);
         Route::delete('finance/partners/distributions/{distribution}', [FinancePartnerController::class, 'voidDistribution'])->whereNumber('distribution');
         Route::get('finance/petty-expenses/summary', [PettyExpenseController::class, 'summary']);
-        Route::get('finance/petty-expenses/report', [PettyExpenseController::class, 'report']);
         Route::post('finance/petty-expenses', [PettyExpenseController::class, 'store']);
         Route::post('finance/petty-expenses/delete', [PettyExpenseController::class, 'destroyMany']);
         Route::patch('finance/petty-expenses/{movement}', [PettyExpenseController::class, 'update'])->whereNumber('movement');
