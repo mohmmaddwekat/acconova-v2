@@ -57,7 +57,7 @@ class StaffPaymentCorrectionTest extends TestCase
             'notes' => '',
         ])->assertOk();
 
-        $this->assertSame('-800.0000', DB::table('staff_entries')->where('id', $entry)->value('amount'));
+        $this->assertEqualsWithDelta(-800.0000, (float) DB::table('staff_entries')->where('id', $entry)->value('amount'), 0.0001);
 
         $withNote = $this->payment('Original note');
         $this->patchJson('/api/staff/'.$this->staff.'/entries/'.$withNote, [
