@@ -4,11 +4,18 @@
  * The command rail lives on logical start: right in Arabic/RTL and left in
  * English/LTR. Using inset-inline-end therefore keeps the AI button and panel
  * on the opposite side in both languages without hard-coding left or right.
+ * On desktop the panel sits in the layout next to the page, so only the
+ * floating button and the mobile overlay need an offset.
  */
 [data-ai-sidekick] > section {
     left: auto !important;
     right: auto !important;
-    inset-inline-end: 0.75rem !important;
+}
+
+@media (max-width: 767px) {
+    [data-ai-sidekick] > section {
+        inset-inline-end: 0.75rem !important;
+    }
 }
 
 [data-ai-sidekick] > button {
@@ -18,8 +25,44 @@
 }
 
 @media (min-width: 640px) {
-    [data-ai-sidekick] > section,
     [data-ai-sidekick] > button {
         inset-inline-end: 1.5rem !important;
     }
+}
+
+/* Thin, quiet scrollbars for the page card and the AI panel (Shopify style). */
+@supports not selector(::-webkit-scrollbar) {
+    [scroll-region],
+    [data-ai-sidekick] * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+    }
+}
+
+[scroll-region]::-webkit-scrollbar,
+[data-ai-sidekick] *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+[scroll-region]::-webkit-scrollbar-track,
+[data-ai-sidekick] *::-webkit-scrollbar-track {
+    background: transparent;
+    margin: 12px 0;
+}
+
+[scroll-region]::-webkit-scrollbar-thumb,
+[data-ai-sidekick] *::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.35);
+    border-radius: 999px;
+}
+
+[scroll-region]::-webkit-scrollbar-thumb:hover,
+[data-ai-sidekick] *::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.6);
+}
+
+[scroll-region]::-webkit-scrollbar-button,
+[data-ai-sidekick] *::-webkit-scrollbar-button {
+    display: none;
 }

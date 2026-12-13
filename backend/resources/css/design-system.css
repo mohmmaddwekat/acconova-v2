@@ -1571,3 +1571,43 @@ html[data-ac-resolved-theme='dark'] .ac-settings-paper {
 .ac-rail-dark ::-webkit-scrollbar-button {
     display: none;
 }
+
+/* Settings mode in the rail: the panel fades in and the label drops into place. */
+@media (prefers-reduced-motion: no-preference) {
+    @keyframes ac-settings-panel-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    @keyframes ac-settings-label-in {
+        from { opacity: 0; transform: translateY(-14px); }
+        to { opacity: 1; transform: none; }
+    }
+
+    .ac-settings-panel {
+        animation: ac-settings-panel-in 0.18s ease-out both;
+    }
+
+    .ac-settings-label {
+        animation: ac-settings-label-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+}
+
+/* Settings header: the word rolls down to reveal "Back" on hover, and rolls back when the pointer leaves. */
+.ac-flip-b { transform: translateY(-100%); }
+
+@media (prefers-reduced-motion: no-preference) {
+    @keyframes ac-flip-down-out { from { transform: translateY(0); } to { transform: translateY(100%); } }
+    @keyframes ac-flip-down-in { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+    @keyframes ac-flip-up-out { from { transform: translateY(0); } to { transform: translateY(-100%); } }
+
+    .ac-flip[data-flip='in'] .ac-flip-a { animation: ac-flip-down-out 0.2s ease-out forwards; }
+    .ac-flip[data-flip='in'] .ac-flip-b { animation: ac-flip-down-in 0.2s ease-out forwards; }
+    .ac-flip[data-flip='out'] .ac-flip-a { animation: ac-flip-down-in 0.2s ease-out forwards; }
+    .ac-flip[data-flip='out'] .ac-flip-b { animation: ac-flip-up-out 0.2s ease-out forwards; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ac-flip:hover .ac-flip-a { transform: translateY(100%); }
+    .ac-flip:hover .ac-flip-b { transform: translateY(0); }
+}

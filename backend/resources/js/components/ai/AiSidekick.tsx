@@ -1,4 +1,4 @@
-import { router, usePage } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import {
     Bot,
     ExternalLink,
@@ -17,6 +17,7 @@ import {
     type ChangeEvent,
     type FormEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 import {
     aiStateEvent,
@@ -128,8 +129,10 @@ function inferPageContext(): PageContext {
 export function AiSidekick() {
     const locale = useLocale();
     const ar = locale === 'ar';
-    const page = usePage();
-    const pathname = page.url.split('?')[0];
+    /* Lives outside the page tree so navigation never resets the conversation. */
+    const [url, setUrl] = useState(() => window.location.pathname + window.location.search);
+    const pathname = url.split('?')[0];
+    const [slot, setSlot] = useState<HTMLElement | null>(null);
     const hiddenOnFullAssistant = pathname === '/app/ai';
 
     const [authorized, setAuthorized] = useState(false);
@@ -154,8 +157,23 @@ export function AiSidekick() {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
 
-    const context = useMemo(() => inferPageContext(), [page.url, open]);
+    const context = useMemo(() => inferPageContext(), [url, open]);
     const visionEnabled = status?.vision?.enabled !== false;
+
+    useEffect(() => router.on('navigate', event => setUrl(event.detail.page.url)), []);
+
+    useEffect(() => {
+        const onSlot = (event: Event): void => {
+            const element = (event as CustomEvent<HTMLElement | null>).detail;
+
+            if (element) setSlot(element);
+        };
+
+        setSlot(document.getElementById('ai-slot'));
+        window.addEventListener('acconova:ai-slot', onSlot);
+
+        return () => window.removeEventListener('acconova:ai-slot', onSlot);
+    }, []);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -174,7 +192,7 @@ export function AiSidekick() {
             });
 
         return () => controller.abort();
-    }, []);
+    }, [authorized ? 'yes' : url]);
 
     useEffect(() => {
         try {
@@ -437,44 +455,31 @@ export function AiSidekick() {
         window.setTimeout(() => textareaRef.current?.focus(), 50);
     }
 
-    if (! authorized || hiddenOnFullAssistant) return null;
+    if (! authorized || hiddenOnFullAssistant || ! slot) return null;
 
-    return (
-        <div data-ai-sidekick>
+    return createPortal(
+        <>
             {open && (
                 <section
                     aria-label={ar ? 'مساعد AccoNova' : 'AccoNova assistant'}
-                    className="fixed inset-y-0 end-0 z-[60] flex w-full flex-col overflow-hidden border-s border-[var(--ac-line)] bg-[var(--ac-surface)] max-md:z-[90] md:inset-y-1.5 md:end-1.5 md:w-[394px] md:rounded-[16px] md:border-0"
+                    className="flex w-full flex-col overflow-hidden border-s border-[var(--ac-line)] bg-[var(--ac-surface)] max-md:fixed max-md:inset-y-0 max-md:end-0 max-md:z-[90] md:relative md:h-[calc(100dvh-12px)] md:w-[388px] md:shrink-0 md:rounded-[16px] md:border-0"
                 >
-                    <header className="flex items-center justify-between gap-3 border-b border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-3.5">
-                        <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
-                                <Sparkles size={17} />
-                            </span>
-                            <div className="min-w-0">
-                                <p className="truncate text-sm font-bold">AccoNova AI</p>
-                                <p className="truncate text-[10px] text-[var(--ac-text-muted)]">
-                                    {ar
-                                        ? 'يفهم الصفحة والصورة التي تعمل عليها'
-                                        : 'Understands your current page and images'}
-                                </p>
-                            </div>
-                        </div>
+                    <header className="flex items-center justify-between gap-3 px-3 pb-1 pt-3">
+                        <button
+                            type="button"
+                            onClick={newConversation}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3.5 text-xs font-semibold text-[var(--ac-text)] shadow-sm transition hover:bg-[var(--ac-bg-soft)]"
+                        >
+                            <Plus size={14} />
+                            {ar ? 'محادثة جديدة' : 'New chat'}
+                        </button>
 
-                        <div className="flex items-center gap-1">
-                            <button
-                                type="button"
-                                onClick={newConversation}
-                                title={ar ? 'محادثة جديدة' : 'New chat'}
-                                className="flex size-8 items-center justify-center rounded-lg text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-bg-soft)] hover:text-[var(--ac-text)]"
-                            >
-                                <Plus size={15} />
-                            </button>
+                        <div className="flex items-center gap-1.5">
                             <button
                                 type="button"
                                 onClick={() => router.visit('/app/ai')}
                                 title={ar ? 'فتح المساعد الكامل' : 'Open full assistant'}
-                                className="flex size-8 items-center justify-center rounded-lg text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-bg-soft)] hover:text-[var(--ac-text)]"
+                                className="flex size-9 items-center justify-center rounded-full border border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text-soft)] shadow-sm transition hover:bg-[var(--ac-bg-soft)]"
                             >
                                 <ExternalLink size={14} />
                             </button>
@@ -482,26 +487,12 @@ export function AiSidekick() {
                                 type="button"
                                 onClick={() => setOpen(false)}
                                 aria-label={ar ? 'إغلاق المساعد' : 'Close assistant'}
-                                className="flex size-8 items-center justify-center rounded-lg text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-bg-soft)] hover:text-[var(--ac-text)]"
+                                className="flex size-9 items-center justify-center rounded-full border border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text-soft)] shadow-sm transition hover:bg-[var(--ac-bg-soft)]"
                             >
-                                <X size={16} />
+                                <X size={15} />
                             </button>
                         </div>
                     </header>
-
-                    <div className="border-b border-[var(--ac-line)] bg-[var(--ac-bg-soft)] px-4 py-2.5">
-                        <div className="flex items-center gap-2 text-[10px] text-[var(--ac-text-muted)]">
-                            <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
-                            <span className="truncate">
-                                {ar ? 'السياق الحالي:' : 'Current context:'}{' '}
-                                <strong className="font-semibold text-[var(--ac-text)]">
-                                    {context.headings[0]
-                                        || context.section
-                                        || (ar ? 'الصفحة الحالية' : 'Current page')}
-                                </strong>
-                            </span>
-                        </div>
-                    </div>
 
                     <div
                         ref={scrollRef}
@@ -512,17 +503,17 @@ export function AiSidekick() {
                                 <LoaderCircle size={20} className="animate-spin" />
                             </div>
                         ) : messages.length === 0 ? (
-                            <div className="flex min-h-52 flex-col items-center justify-center px-4 text-center">
-                                <span className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
-                                    <Bot size={22} />
+                            <div className="flex h-full min-h-64 flex-col items-center justify-center px-4 text-center">
+                                <span className="mb-4 flex size-14 items-center justify-center rounded-full bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
+                                    <Sparkles size={26} />
                                 </span>
-                                <p className="text-sm font-bold">
-                                    {ar ? 'كيف أساعدك في هذه الصفحة؟' : 'How can I help on this page?'}
+                                <p className="text-2xl font-bold tracking-tight">
+                                    {ar ? 'من وين نبدأ؟' : 'Where should we begin?'}
                                 </p>
-                                <p className="mt-2 max-w-[280px] text-[11px] leading-5 text-[var(--ac-text-muted)]">
+                                <p className="mt-2 max-w-[280px] text-xs leading-5 text-[var(--ac-text-muted)]">
                                     {ar
-                                        ? 'اسأل عن الصفحة أو أرفق صورة. الصورة تُضغط وتُحلل مرة واحدة بتفاصيل منخفضة لتقليل التكلفة.'
-                                        : 'Ask about the page or attach an image. Images are compressed and analyzed once at low detail to reduce cost.'}
+                                        ? `أنا أرى صفحة «${context.headings[0] || context.section || 'الحالية'}». اسأل عنها أو أرفق صورة.`
+                                        : `I can see the "${context.headings[0] || context.section || 'current'}" page. Ask about it or attach an image.`}
                                 </p>
                             </div>
                         ) : (
@@ -584,7 +575,7 @@ export function AiSidekick() {
 
                     <form
                         onSubmit={event => void send(event)}
-                        className="border-t border-[var(--ac-line)] bg-[var(--ac-surface)] p-3"
+                        className="p-3"
                     >
                         <input
                             ref={imageInputRef}
@@ -620,23 +611,7 @@ export function AiSidekick() {
                             </div>
                         )}
 
-                        <div className="flex items-end gap-2 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-bg-soft)] p-2 focus-within:border-[var(--ac-accent)]">
-                            <button
-                                type="button"
-                                onClick={() => imageInputRef.current?.click()}
-                                disabled={
-                                    ! visionEnabled
-                                    || sending
-                                    || preparingImage
-                                    || Boolean(image)
-                                }
-                                title={ar ? 'إرفاق صورة' : 'Attach image'}
-                                className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-[var(--ac-line)] text-[var(--ac-accent)] transition hover:bg-[var(--ac-accent-soft)] disabled:cursor-not-allowed disabled:opacity-35"
-                            >
-                                {preparingImage
-                                    ? <LoaderCircle size={14} className="animate-spin" />
-                                    : <ImagePlus size={15} />}
-                            </button>
+                        <div className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2 shadow-sm focus-within:border-[var(--ac-accent)]">
                             <textarea
                                 ref={textareaRef}
                                 value={draft}
@@ -649,9 +624,26 @@ export function AiSidekick() {
                                 }}
                                 rows={1}
                                 maxLength={12000}
-                                placeholder={ar ? 'اسأل عن هذه الصفحة أو الصورة…' : 'Ask about this page or image…'}
-                                className="max-h-28 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-xs text-[var(--ac-text)] outline-none placeholder:text-[var(--ac-text-muted)]"
+                                placeholder={ar ? 'اسأل AccoNova AI…' : 'Work with AccoNova AI…'}
+                                className="max-h-40 min-h-[56px] w-full resize-none bg-transparent px-2 py-2 text-xs text-[var(--ac-text)] outline-none placeholder:text-[var(--ac-text-muted)]"
                             />
+                            <div className="flex items-center justify-between px-1 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => imageInputRef.current?.click()}
+                                disabled={
+                                    ! visionEnabled
+                                    || sending
+                                    || preparingImage
+                                    || Boolean(image)
+                                }
+                                title={ar ? 'إرفاق صورة' : 'Attach image'}
+                                className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--ac-accent)] transition hover:bg-[var(--ac-accent-soft)] disabled:cursor-not-allowed disabled:opacity-35"
+                            >
+                                {preparingImage
+                                    ? <LoaderCircle size={14} className="animate-spin" />
+                                    : <ImagePlus size={15} />}
+                            </button>
                             <button
                                 type="submit"
                                 disabled={
@@ -660,18 +652,19 @@ export function AiSidekick() {
                                     || preparingImage
                                     || ! status?.configured
                                 }
-                                className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ac-accent)] text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--ac-accent)] text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                                 aria-label={ar ? 'إرسال' : 'Send'}
                             >
                                 {sending
                                     ? <LoaderCircle size={15} className="animate-spin" />
                                     : <Send size={15} />}
                             </button>
+                            </div>
                         </div>
                     </form>
                 </section>
             )}
-
-        </div>
+        </>,
+        slot,
     );
 }

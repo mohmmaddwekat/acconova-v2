@@ -1,96 +1,146 @@
 import { GuideEntryCard } from '@/components/guide/GuideEntryCard';
 import { searchGuide } from '@/features/guide';
+import type { GuideEntry } from '@/features/guide';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
-import { Head } from '@inertiajs/react';
-import { BookOpen, Search } from 'lucide-react';
+import { Head, Link } from '@inertiajs/react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+
+type View = { kind: 'home' } | { kind: 'topic'; id: string } | { kind: 'entry'; id: string };
+
+const linkClass = 'text-start text-[14px] leading-6 text-[var(--ac-text-soft)] transition hover:text-[var(--ac-accent)] hover:underline';
 
 export default function GuideIndex() {
     const locale = useLocale();
     const ar = locale === 'ar';
     const [query, setQuery] = useState('');
+    const [view, setView] = useState<View>({ kind: 'home' });
     const sections = useMemo(() => searchGuide(query, locale), [query, locale]);
-    const [openId, setOpenId] = useState<string | null>(null);
-    /** Searching shows every match; otherwise only the section the reader picked, in place. */
-    const visibleSections = query.trim() === '' ? sections.filter(section => section.id === openId) : sections;
+    const searching = query.trim() !== '';
+    const Back = ar ? ArrowRight : ArrowLeft;
+    const Next = ar ? ChevronLeft : ChevronRight;
+
+    const go = (next: View): void => {
+        setQuery('');
+        setView(next);
+    };
+
+    const allEntries = useMemo(() => sections.flatMap(section => section.entries.map(entry => ({ entry, section }))), [sections]);
+    const openEntry = view.kind === 'entry' ? allEntries.find(item => item.entry.id === view.id) : undefined;
+    const openTopic = view.kind === 'topic' ? sections.find(section => section.id === view.id) : undefined;
+
+    const entryLink = (entry: GuideEntry) => (
+        <li key={entry.id}>
+            <button type="button" className={linkClass} onClick={() => go({ kind: 'entry', id: entry.id })}>{entry.title[locale]}</button>
+        </li>
+    );
 
     return (
         <AppShell>
-            <Head title={ar ? 'دليل الاستخدام — AccoNova' : 'User guide — AccoNova'} />
+            <Head title={ar ? 'مركز المساعدة — AccoNova' : 'Help center — AccoNova'} />
 
-            <main className="mx-auto w-full max-w-[1100px] px-3 py-5 sm:px-5 sm:py-8 lg:px-8 lg:py-10">
-                <div className="flex items-start gap-3">
-                    <div className="flex size-11 items-center justify-center rounded-[15px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
-                        <BookOpen size={18} />
-                    </div>
-                    <div>
-                        <h1 className="text-2xl font-semibold tracking-[-0.04em] sm:text-3xl">{ar ? 'دليل الاستخدام' : 'User guide'}</h1>
-                        <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--ac-text-soft)]">
-                            {ar ? 'اختر اللي بدك تعمله، وبنوريك الخطوات واحدة واحدة.' : 'Pick what you want to do and we will show you the steps one by one.'}
-                        </p>
-                    </div>
-                </div>
+            <main className="mx-auto w-full max-w-[1040px] px-4 pb-16 pt-10 sm:px-6 sm:pt-14">
+                {view.kind === 'home' || searching ? (
+                    <h1 className="text-center text-[34px] font-bold tracking-[-0.03em] sm:text-[44px]">{ar ? 'كيف نقدر نساعدك؟' : 'How can we help?'}</h1>
+                ) : (
+                    <button type="button" onClick={() => go({ kind: 'home' })} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--ac-accent)] hover:underline">
+                        <Back size={15} />{ar ? 'كل المواضيع' : 'All topics'}
+                    </button>
+                )}
 
-                <label className="relative mt-6 block">
-                    <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--ac-text-muted)]" />
+                <label className="relative mx-auto mt-7 block max-w-[1040px]">
+                    <Search size={16} className="pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 text-[var(--ac-text-muted)]" />
                     <input
                         type="search"
                         value={query}
                         onChange={event => setQuery(event.target.value)}
-                        placeholder={ar ? 'ابحث: مثلاً "تحويل" أو "تالف"' : 'Search, e.g. "transfer" or "damaged"'}
-                        className="h-11 w-full rounded-[13px] border border-[var(--ac-line)] bg-[var(--ac-surface)] ps-10 pe-3 text-sm outline-none focus:border-[var(--ac-accent)]"
+                        placeholder={ar ? 'اسأل أي شي: مثلاً "تحويل" أو "تالف"' : 'Ask anything, e.g. "transfer" or "damaged"'}
+                        className="h-12 w-full rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface)] ps-11 pe-4 text-sm shadow-sm outline-none focus:border-[var(--ac-accent)]"
                     />
                 </label>
 
-                {query.trim() === '' && (
-                    <nav aria-label={ar ? 'فهرس الدليل' : 'Guide contents'} className="mt-6">
-                        <h2 className="text-sm font-semibold text-[var(--ac-text-muted)]">{ar ? 'الأقسام' : 'Sections'}</h2>
-                        <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                            {sections.map((section, index) => (
-                                <li key={section.id}>
-                                    <button
-                                        type="button"
-                                        aria-pressed={openId === section.id}
-                                        onClick={() => setOpenId(openId === section.id ? null : section.id)}
-                                        className={`flex h-full w-full gap-3 rounded-[14px] border p-3 text-start transition hover:border-[var(--ac-accent)] ${openId === section.id ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]' : 'border-[var(--ac-line)] bg-[var(--ac-surface)]'}`}
-                                    >
-                                        <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[var(--ac-accent-soft)] text-sm font-bold text-[var(--ac-accent)]">{index + 1}</span>
-                                        <span className="min-w-0">
-                                            <span className="block text-sm font-semibold">{section.title[locale]}</span>
-                                            {section.description && <span className="mt-0.5 block text-xs leading-5 text-[var(--ac-text-soft)]">{section.description[locale]}</span>}
-                                            <span className="mt-1 block text-[11px] text-[var(--ac-text-muted)]">{ar ? `${section.entries.length} شرح` : `${section.entries.length} guides`}</span>
-                                        </span>
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    </nav>
-                )}
-
-                {sections.length === 0 && (
-                    <p className="mt-8 rounded-[14px] border border-dashed border-[var(--ac-line)] p-6 text-center text-sm text-[var(--ac-text-soft)]">
-                        {ar ? 'ما لقينا شرح مطابق. جرّب كلمة ثانية.' : 'No matching guide found. Try another word.'}
-                    </p>
-                )}
-
-                {query.trim() === '' && openId === null && (
-                    <p className="mt-8 rounded-[14px] border border-dashed border-[var(--ac-line)] p-6 text-center text-sm text-[var(--ac-text-soft)]">
-                        {ar ? 'اضغط على قسم من الأعلى لتشوف شروحاته هون.' : 'Click a section above to see its guides here.'}
-                    </p>
-                )}
-
-                {visibleSections.map(section => (
-                    <section key={section.id} id={section.id} className="mt-8">
-                        <h2 className="flex items-center gap-2 text-lg font-semibold">
-                            {section.title[locale]}
-                        </h2>
-                        {section.description && <p className="mt-1 text-sm text-[var(--ac-text-soft)]">{section.description[locale]}</p>}
-                        <div className="mt-3 grid gap-4 md:grid-cols-2">
-                            {section.entries.map(entry => <GuideEntryCard key={entry.id} entry={entry} locale={locale} />)}
-                        </div>
+                {searching ? (
+                    <section className="mt-10">
+                        <h2 className="text-lg font-bold">{ar ? `نتائج البحث (${allEntries.length})` : `Search results (${allEntries.length})`}</h2>
+                        {allEntries.length === 0 ? (
+                            <p className="mt-4 rounded-[14px] border border-dashed border-[var(--ac-line)] p-6 text-center text-sm text-[var(--ac-text-soft)]">{ar ? 'ما لقينا شرح مطابق. جرّب كلمة ثانية.' : 'No matching guide found. Try another word.'}</p>
+                        ) : (
+                            <ul className="mt-4 divide-y divide-[var(--ac-line)] border-y border-[var(--ac-line)]">
+                                {allEntries.map(({ entry, section }) => (
+                                    <li key={entry.id}>
+                                        <button type="button" onClick={() => go({ kind: 'entry', id: entry.id })} className="flex w-full items-center gap-3 py-3.5 text-start transition hover:bg-[var(--ac-bg-soft)]">
+                                            <span className="min-w-0 flex-1">
+                                                <strong className="block text-sm">{entry.title[locale]}</strong>
+                                                <span className="mt-0.5 block text-xs text-[var(--ac-text-muted)]">{section.title[locale]} · {entry.benefit[locale]}</span>
+                                            </span>
+                                            <Next size={15} className="shrink-0 text-[var(--ac-text-muted)]" />
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
                     </section>
-                ))}
+                ) : view.kind === 'entry' ? (
+                    <section className="mx-auto mt-8 max-w-[760px]">
+                        {openEntry ? (
+                            <>
+                                <button type="button" onClick={() => go({ kind: 'topic', id: openEntry.section.id })} className="text-xs font-semibold text-[var(--ac-text-muted)] hover:text-[var(--ac-accent)]">{openEntry.section.title[locale]}</button>
+                                <div className="mt-3"><GuideEntryCard entry={openEntry.entry} locale={locale} /></div>
+                            </>
+                        ) : <p className="text-sm text-[var(--ac-text-soft)]">{ar ? 'الشرح غير موجود.' : 'Guide not found.'}</p>}
+                    </section>
+                ) : view.kind === 'topic' ? (
+                    <section className="mt-10">
+                        {openTopic ? (
+                            <>
+                                <h2 className="text-2xl font-bold tracking-[-0.02em]">{openTopic.title[locale]}</h2>
+                                {openTopic.description && <p className="mt-1 text-sm text-[var(--ac-text-soft)]">{openTopic.description[locale]}</p>}
+                                <ul className="mt-5 divide-y divide-[var(--ac-line)] border-y border-[var(--ac-line)]">
+                                    {openTopic.entries.map(entry => (
+                                        <li key={entry.id}>
+                                            <button type="button" onClick={() => go({ kind: 'entry', id: entry.id })} className="flex w-full items-center gap-3 py-3.5 text-start transition hover:bg-[var(--ac-bg-soft)]">
+                                                <span className="min-w-0 flex-1">
+                                                    <strong className="block text-sm">{entry.title[locale]}</strong>
+                                                    <span className="mt-0.5 block text-xs text-[var(--ac-text-muted)]">{entry.benefit[locale]}</span>
+                                                </span>
+                                                <Next size={15} className="shrink-0 text-[var(--ac-text-muted)]" />
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </>
+                        ) : <p className="text-sm text-[var(--ac-text-soft)]">{ar ? 'الموضوع غير موجود.' : 'Topic not found.'}</p>}
+                    </section>
+                ) : (
+                    <>
+                        <Link href="/app/quick-entry" className="group mt-8 flex min-h-[170px] flex-col justify-between overflow-hidden rounded-[20px] bg-gradient-to-br from-[#0b1b3a] via-[#10265a] to-[#1b3d86] p-7 text-white sm:p-9">
+                            <span>
+                                <span className="text-xs font-semibold uppercase tracking-[0.14em] text-white/70">AccoNova</span>
+                                <strong className="mt-2 block max-w-lg text-2xl font-bold leading-tight sm:text-3xl">{ar ? 'سجّل أول عملية لك بدقيقة' : 'Record your first transaction in a minute'}</strong>
+                            </span>
+                            <span className="mt-6 inline-flex w-fit items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-[#0b1b3a] transition group-hover:gap-2.5">{ar ? 'افتح الإدخال السريع' : 'Open quick entry'}<Next size={13} /></span>
+                        </Link>
+
+                        <h2 className="mb-6 mt-14 text-2xl font-bold tracking-[-0.02em]">{ar ? 'تصفّح حسب الموضوع' : 'Browse by topic'}</h2>
+
+                        <div className="grid gap-x-12 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+                            {sections.map(section => (
+                                <section key={section.id}>
+                                    <button type="button" onClick={() => go({ kind: 'topic', id: section.id })} className="text-start text-[15px] font-bold hover:text-[var(--ac-accent)]">{section.title[locale]}</button>
+                                    <ul className="mt-3 space-y-1.5">
+                                        {section.entries.slice(0, 3).map(entryLink)}
+                                    </ul>
+                                    {section.entries.length > 3 && (
+                                        <button type="button" onClick={() => go({ kind: 'topic', id: section.id })} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[var(--ac-accent)] hover:underline">
+                                            {ar ? `عرض الكل (${section.entries.length})` : `View all (${section.entries.length})`}<Next size={12} />
+                                        </button>
+                                    )}
+                                </section>
+                            ))}
+                        </div>
+                    </>
+                )}
             </main>
         </AppShell>
     );

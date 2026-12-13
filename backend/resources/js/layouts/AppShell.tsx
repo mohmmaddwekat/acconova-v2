@@ -1,4 +1,5 @@
 import {
+    useCallback,
     useEffect,
     useState,
     type PropsWithChildren,
@@ -8,7 +9,6 @@ import {
     usePage,
 } from '@inertiajs/react';
 
-import { AiSidekick } from '@/components/ai/AiSidekick';
 import { GoogleImportSourceBar } from '@/components/imports/GoogleImportSourceBar';
 import { MarketplaceProvider, MarketplaceZone } from '@/components/marketplace/MarketplaceSlot';
 import { CommandRail } from '@/components/navigation/CommandRail';
@@ -36,14 +36,30 @@ export function AppShell({ children }: PropsWithChildren) {
     const [railExpanded, setRailExpanded] = useState(false);
     const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
     const page = usePage();
+    const aiSlotRef = useCallback((element: HTMLDivElement | null) => {
+        if (element) window.dispatchEvent(new CustomEvent('acconova:ai-slot', { detail: element }));
+    }, []);
 
     useLiveWatcher();
     const livePending = useLivePending();
     const liveAr = useLocale() === 'ar';
 
+    /* A visit's target is applied to the shell at once, so the rail switches before the page arrives. */
+    const [pendingPath, setPendingPath] = useState<string | null>(null);
+
+    useEffect(() => {
+        const offStart = router.on('start', event => setPendingPath(event.detail.visit.method === 'get' ? event.detail.visit.url.pathname : null));
+        const offFinish = router.on('finish', () => setPendingPath(null));
+
+        return () => {
+            offStart();
+            offFinish();
+        };
+    }, []);
+
     const currentPath = page.url.split('?')[0];
     const organizationRole = (page.props as { workspace?: { activeOrganization?: { role?: string } | null } }).workspace?.activeOrganization?.role ?? '';
-    const settingsMode = currentPath.startsWith('/app/settings') && ['owner', 'admin'].includes(organizationRole);
+    const settingsMode = (pendingPath ?? currentPath).startsWith('/app/settings') && ['owner', 'admin'].includes(organizationRole);
     const showsTools = currentPath.startsWith('/app') && ! currentPath.startsWith('/app/marketplace');
     const supportsGoogleImportSource = currentPath.endsWith('/import')
         || currentPath === '/app/finance/bank-reconciliation';
@@ -228,6 +244,7 @@ export function AppShell({ children }: PropsWithChildren) {
 
             <CommandRail
                 expanded={railExpanded}
+                settingsMode={settingsMode}
                 mobileOpen={mobileNavigationOpen}
                 onExpandedChange={setRailExpanded}
                 onMobileOpenChange={setMobileNavigationOpen}
@@ -235,7 +252,7 @@ export function AppShell({ children }: PropsWithChildren) {
 
             <div
                 className={[
-                    'min-h-dvh min-w-0 transition-[padding] duration-300 ease-out md:h-dvh md:overflow-hidden md:py-1.5 md:pe-[calc(var(--ac-ai-width,0px)+6px)]',
+                    'min-h-dvh min-w-0 transition-[padding] duration-300 ease-out md:flex md:h-dvh md:gap-2 md:overflow-hidden md:py-1.5 md:pe-1.5',
                     settingsMode
                         ? 'md:ps-[280px]'
                         : railExpanded
@@ -243,7 +260,7 @@ export function AppShell({ children }: PropsWithChildren) {
                             : 'md:ps-[64px]',
                 ].join(' ')}
             >
-                <div scroll-region="" className="min-h-dvh min-w-0 bg-[var(--ac-bg)] md:h-[calc(100dvh-12px)] md:min-h-0 md:overflow-y-auto md:overflow-x-clip md:rounded-[16px]">
+                <div scroll-region="" className="min-h-dvh min-w-0 bg-[var(--ac-bg)] md:flex-1 md:h-[calc(100dvh-12px)] md:min-h-0 md:overflow-y-auto md:overflow-x-clip md:rounded-[16px]">
                     <PlatformAnnouncementBar />
 
                     <ContextBar
@@ -255,9 +272,9 @@ export function AppShell({ children }: PropsWithChildren) {
                         {showsTools ? <MarketplaceProvider><MarketplaceZone position="top" />{children}<MarketplaceZone position="bottom" /></MarketplaceProvider> : children}
                     </div>
                 </div>
-            </div>
 
-            <AiSidekick />
+                <div id="ai-slot" data-ai-sidekick="" ref={aiSlotRef} className="md:contents" />
+            </div>
         </div>
     );
 }

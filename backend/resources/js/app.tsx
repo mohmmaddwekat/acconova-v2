@@ -1,3 +1,4 @@
+import { AiSidekick } from '@/components/ai/AiSidekick';
 import { ManualPaymentRequestLauncher } from '@/components/billing/ManualPaymentRequestLauncher';
 import { ToastProvider } from '@/components/feedback/ToastProvider';
 import { useLiveRemountKey } from '@/lib/live';
@@ -189,6 +190,7 @@ void createInertiaApp({
             <ToastProvider>
                 <App {...props} />
                 <ManualPaymentRequestLauncher />
+                <AiSidekick />
             </ToastProvider>,
         );
     },

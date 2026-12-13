@@ -314,7 +314,7 @@ export function ContextBar({
 
     return (
         <header className="ac-app-header sticky top-0 z-40 border-b border-[var(--ac-line)] bg-[var(--ac-chrome)]">
-            <div className="mx-auto flex min-h-14 w-full max-w-[1760px] min-w-0 flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 sm:h-16 sm:flex-nowrap sm:gap-3 sm:px-5 sm:py-0 lg:px-8">
+            <div className="mx-auto flex min-h-14 w-full max-w-[1760px] min-w-0 flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 sm:min-h-16 sm:gap-3 sm:px-5 lg:px-8">
                 <button
                     type="button"
                     aria-label={t(
@@ -361,7 +361,7 @@ export function ContextBar({
                     </button>
                 )}
 
-                <div className="min-w-0 flex-1 basis-0">
+                <div className="min-w-[180px] flex-1 basis-0">
                     <WorkspaceSwitcher />
                 </div>
 

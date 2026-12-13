@@ -100,6 +100,9 @@ type CommandRailProps = {
     onMobileOpenChange: (
         open: boolean,
     ) => void;
+
+    /** Decided by the shell so the rail can switch before the page has loaded. */
+    settingsMode?: boolean;
 };
 
 /**
@@ -185,6 +188,7 @@ export function CommandRail({
     mobileOpen,
     onExpandedChange,
     onMobileOpenChange,
+    settingsMode,
 }: CommandRailProps) {
     const locale =
         useLocale();
@@ -658,7 +662,7 @@ export function CommandRail({
 
     const [palette, setPalette] = useState<string | null>(null);
 
-    const inSettings = page.url.startsWith('/app/settings') && ['owner', 'admin'].includes(activeOrganization?.role ?? '');
+    const inSettings = settingsMode ?? (page.url.startsWith('/app/settings') && ['owner', 'admin'].includes(activeOrganization?.role ?? ''));
     const expanded = expandedPreference && ! inSettings;
     const onSettingsPage = page.url.split('?')[0] === '/app/settings';
     const sectionList = settingsSectionList(locale === 'ar');
@@ -917,19 +921,21 @@ export function CommandRail({
                 </div>
 
                 {inSettings && (
-                    <div className="flex h-full w-[216px] shrink-0 flex-col border-s border-white/[0.07]">
-                        <div className="flex h-14 shrink-0 items-center gap-2 px-3">
-                            <Link
-                                href="/app"
-                                title={locale === 'ar' ? 'رجوع' : 'Back'}
-                                className="flex size-8 items-center justify-center rounded-[9px] text-[var(--ac-text-soft)] transition hover:bg-white/[0.08] hover:text-white"
-                            >
-                                {locale === 'ar' ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
-                            </Link>
-                            <span className="text-sm font-semibold text-[var(--ac-text)]">
-                                {locale === 'ar' ? 'الإعدادات' : 'Settings'}
+                    <div className="ac-settings-panel flex h-full w-[216px] shrink-0 flex-col border-s border-white/[0.07]">
+                        <Link
+                            href="/app"
+                            prefetch="hover"
+                            data-flip="idle"
+                            onMouseEnter={(event) => { event.currentTarget.dataset.flip = 'in'; }}
+                            onMouseLeave={(event) => { event.currentTarget.dataset.flip = 'out'; }}
+                            className="ac-flip flex h-14 shrink-0 items-center gap-2 px-4 text-[var(--ac-text)]"
+                        >
+                            {locale === 'ar' ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
+                            <span className="ac-settings-label relative block h-5 overflow-hidden text-sm font-semibold leading-5">
+                                <span className="ac-flip-a block">{locale === 'ar' ? 'الإعدادات' : 'Settings'}</span>
+                                <span className="ac-flip-b absolute inset-x-0 top-0 block">{locale === 'ar' ? 'رجوع' : 'Back'}</span>
                             </span>
-                        </div>
+                        </Link>
 
                         <label className="relative mx-3 mb-2 block">
                             <Search size={13} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--ac-text-muted)]" />
@@ -1184,6 +1190,8 @@ function DesktopNavigationItem({
     return (
         <Link
             href={item.href}
+            prefetch="hover"
+            cacheFor="60s"
             title={expanded ? undefined : item.label}
             className={[
                 base,
