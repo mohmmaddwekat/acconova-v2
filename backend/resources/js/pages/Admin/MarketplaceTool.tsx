@@ -1,4 +1,5 @@
 import { AdminShell } from '@/layouts/AdminShell';
+import { createPortal } from 'react-dom';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { Select } from '@/components/ui/Select';
@@ -278,8 +279,8 @@ export default function MarketplaceTool({ adminEmail, tools: initialTools, toolI
                         </div>
                     )}
                 </div>
-            {preview && tool && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4" role="dialog" aria-modal="true">
+            {preview && tool && createPortal(
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/70 p-4" role="dialog" aria-modal="true">
                         <div className="flex h-[88vh] w-full max-w-5xl flex-col rounded-2xl bg-white p-4 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <strong>{text('معاينة تجريبية', 'Test preview')} · v{preview.release.version} <span className="text-xs font-normal text-slate-500">{text('بيانات وهمية فقط', 'Demo data only')}</span></strong>
@@ -290,7 +291,8 @@ export default function MarketplaceTool({ adminEmail, tools: initialTools, toolI
                             </div>
                             <iframe key={preview.plan} ref={previewFrame} title="preview" src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" className="mt-3 w-full flex-1 rounded-xl border border-slate-200 bg-white" />
                         </div>
-                    </div>
+                    </div>,
+                    document.body,
                 )}
             </AdminShell>
         </>
