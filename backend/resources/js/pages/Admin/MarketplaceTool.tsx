@@ -98,7 +98,8 @@ export default function MarketplaceTool({ adminEmail, tools: initialTools, toolI
     }
 
     function publish(release: Release): void {
-        const notes = window.prompt(text('ملاحظات الإصدار (10 أحرف على الأقل):', 'Release notes (at least 10 characters):'));
+        const written = (ar ? release.changelog?.ar || release.changelog?.en : release.changelog?.en || release.changelog?.ar) || '';
+        const notes = window.prompt(text('ملاحظات الإصدار (10 أحرف على الأقل). مأخوذة من الأداة، عدّلها إن أردت:', 'Release notes (at least 10 characters). Taken from the tool, edit if you like:'), written || `${tool?.name_en ?? ''} v${release.version}`.trim());
         if (notes) void run(() => post(`/admin/marketplace/releases/${release.id}/publish`, { notes }), text('تم النشر', 'Published'));
     }
 
@@ -167,18 +168,26 @@ export default function MarketplaceTool({ adminEmail, tools: initialTools, toolI
                                     </div>
                                 )}
                                 <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
-                                    <h3 className="text-sm font-bold">{text('أماكن الظهور داخل الموقع', 'Places inside the site')}</h3>
-                                    <p className="mt-1 text-xs text-slate-500">{text('الأداة تظهر دائماً في صفحتها الخاصة في المتجر. وهذه أماكن إضافية داخل النظام، وأي صفحة تدعم الأدوات، ويمكن للأداة أن تظهر في كل الصفحات معاً: الأداة تطلبها في manifest.json وأنت تفعّل ما تريد. العميل الذي ثبّت الأداة وخطته تشملها يراها هناك.', 'A tool always has its own page in the store. These are extra places in the system. Every page supports tools, and a tool can also appear on all pages at once: the tool asks for them in manifest.json and you switch on the ones you want. A customer who installed the tool and whose plan includes it sees it there.')}</p>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 className="text-sm font-bold">{text('أماكن ظهور الأداة داخل النظام', 'Where the tool appears in the system')}</h3>
+                                        <a href="/admin/marketplace/guide#placements" className="text-xs font-semibold text-blue-600 hover:underline">{text('كيف تعمل الأماكن؟', 'How placements work')}</a>
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-500">{text('أنت من يقرر. الأداة تظهر دائماً في صفحتها بالمتجر، وهنا تختار أي صفحة تظهر فيها وبأي شكل: أعلى الصفحة، أسفلها، أو كزر في أعلى الصفحة يفتح الأداة. إلغاء التفعيل يزيلها من الموقع فوراً. لا يراها إلا العميل الذي ثبّتها وخطته تشملها.', 'You decide. The tool always has its own page in the store; here you pick which pages show it and how: above the page, below it, or as a button that opens it. Unticking removes it from the site at once. Only customers who installed it and whose plan includes it see it.')}</p>
+                                    {editing.declared_placements.length > 0 && <p className="mt-1 text-xs text-slate-500">{text('الأداة تقترح: ', 'The tool suggests: ')}{editing.declared_placements.map(slot => options.placements[slot] ? text(options.placements[slot][1], options.placements[slot][0]) : slot).join('، ')}</p>}
                                     <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                                         {Object.entries(options.placements).map(([slot, info]) => {
-                                            const asked = editing.declared_placements.includes(slot);
+                                            const rule = editing.enabled_placements.find(item => item.slot === slot);
+                                            const change = (next: { slot: string; position: string }[]): void => patchDraft({ enabled_placements: next });
 
                                             return (
-                                                <label key={slot} className={`rounded-[10px] border p-3 text-sm ${asked ? 'cursor-pointer border-slate-200 dark:border-slate-700' : 'border-dashed border-slate-200 opacity-60 dark:border-slate-700'}`}>
-                                                    <span className="flex items-center gap-2 font-semibold"><input type="checkbox" disabled={! asked} checked={editing.enabled_placements.includes(slot)} onChange={event => patchDraft({ enabled_placements: event.target.checked ? [...editing.enabled_placements, slot] : editing.enabled_placements.filter(item => item !== slot) })} />{text(info[1], info[0])}</span>
-                                                    <span className="mt-1 block text-xs text-slate-500">{text('تظهر في: ', 'Shows in: ')}{text(info[5], info[4])}</span>
-                                                    <span className="mt-2 flex items-center justify-between text-xs">{asked ? <span className="font-semibold text-emerald-600">{text('الأداة تطلب هذا المكان', 'The tool asks for this place')}</span> : <span className="text-slate-500">{text('الأداة لا تطلب هذا المكان', 'The tool does not ask for this place')}</span>}<a href={info[3] ?? '/app'} target="_blank" rel="noreferrer" className="font-semibold text-blue-600 hover:underline">{text('شاهد الصفحة', 'Open page')}</a></span>
-                                                </label>
+                                                <div key={slot} className={`rounded-[10px] border p-3 text-sm ${rule ? 'border-blue-300 bg-blue-50/40 dark:border-blue-500/50 dark:bg-blue-500/5' : 'border-slate-200 dark:border-slate-700'}`}>
+                                                    <label className="flex cursor-pointer items-center gap-2 font-semibold"><input type="checkbox" checked={Boolean(rule)} onChange={event => change(event.target.checked ? [...editing.enabled_placements, { slot, position: slot.startsWith('form.') ? 'inline' : 'bottom' }] : editing.enabled_placements.filter(item => item.slot !== slot))} />{text(info[1], info[0])}</label>
+                                                    <span className="mt-1 block text-xs text-slate-500">{text(info[5], info[4])}</span>
+                                                    {slot.startsWith('form.') ? <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{text('داخل النموذج، بجانب الحقل', 'Inside the form, next to the field')}</p> : <Select className={`${input} mt-2 ${rule ? '' : 'opacity-50'}`} value={rule?.position ?? 'bottom'} disabled={! rule} aria-label={text('الموضع', 'Position')} onChange={event => change(editing.enabled_placements.map(item => item.slot === slot ? { ...item, position: event.target.value } : item))}>
+                                                        {options.positions.filter(position => position !== 'inline').map(position => <option key={position} value={position}>{position === 'top' ? text('أعلى الصفحة', 'Top of page') : position === 'bottom' ? text('أسفل الصفحة', 'Bottom of page') : text('زر في أعلى الصفحة يفتح الأداة', 'Button that opens the tool')}</option>)}
+                                                    </Select>}
+                                                    <a href={info[3] ?? '/app'} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-blue-600 hover:underline">{text('شاهد الصفحة', 'Open page')}</a>
+                                                </div>
                                             );
                                         })}
                                     </div>

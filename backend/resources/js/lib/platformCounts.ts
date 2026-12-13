@@ -11,6 +11,12 @@ export type PlatformCounts = {
 
 const EMPTY_COUNTS: PlatformCounts = { manual_payments: 0, contacts: 0, notifications: 0 };
 const REFRESH_INTERVAL = 15000;
+const REFRESH_EVENT = 'platform-counts-refresh';
+
+/** Ask the admin shell to reload its counters right away, e.g. after handling an item. */
+export function refreshPlatformCounts(): void {
+    window.dispatchEvent(new Event(REFRESH_EVENT));
+}
 
 /**
  * Pending-work counters for the platform-admin shell.
@@ -48,11 +54,13 @@ export function usePlatformCounts(): PlatformCounts {
 
         const timer = window.setInterval(refresh, REFRESH_INTERVAL);
         document.addEventListener('visibilitychange', refresh);
+        window.addEventListener(REFRESH_EVENT, refresh);
 
         return () => {
             active = false;
             window.clearInterval(timer);
             document.removeEventListener('visibilitychange', refresh);
+            window.removeEventListener(REFRESH_EVENT, refresh);
         };
     }, []);
 

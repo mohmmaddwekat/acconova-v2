@@ -15,7 +15,6 @@ use App\Models\Warehouse;
 use App\Services\Parties\PartyOffsetService;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class FinanceDocumentService
@@ -172,7 +171,7 @@ class FinanceDocumentService
                 ]);
             }
 
-            if (Schema::hasTable('return_requests') && DB::table('return_requests')->where('financial_document_id', $locked->id)->exists()) {
+            if (DB::table('return_requests')->where('financial_document_id', $locked->id)->exists()) {
                 throw ValidationException::withMessages([
                     'returns' => [$this->message(
                         'هذه الفاتورة مرتبطة بطلب إرجاع، لذلك لا يمكن حذفها.',
@@ -643,7 +642,8 @@ class FinanceDocumentService
             ->where('status', PartyAdjustment::STATUS_POSTED)
             ->sum('amount');
 
-        $total = (float) $document->total;
+        $paid = round($paid, 4);
+        $total = round((float) $document->total, 4);
         $balance = max($total - $paid, 0);
         $credit = max($paid - $total, 0);
 

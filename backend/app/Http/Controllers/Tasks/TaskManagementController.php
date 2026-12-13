@@ -1490,15 +1490,6 @@ class TaskManagementController extends Controller
     public function storeTeam(
         Request $request,
     ): JsonResponse {
-        abort_unless(
-            Schema::hasTable('task_teams')
-            && Schema::hasTable('task_team_members')
-            && Schema::hasTable('task_team_projects')
-            && Schema::hasColumn('task_teams', 'parent_task_team_id'),
-            503,
-            'Task team hierarchy is not initialized yet. Run the database migrations and try again.',
-        );
-
         $tenant =
             app(
                 TenantContext::class,
@@ -1827,14 +1818,6 @@ class TaskManagementController extends Controller
         Request $request,
         string $team,
     ): JsonResponse {
-        abort_unless(
-            Schema::hasTable('task_teams')
-            && Schema::hasTable('task_team_members')
-            && Schema::hasTable('task_team_projects')
-            && Schema::hasColumn('task_teams', 'parent_task_team_id'),
-            503,
-        );
-
         $item =
             TaskTeam::query()
                 ->with([
@@ -2479,17 +2462,6 @@ class TaskManagementController extends Controller
         Request $request,
         string $team,
     ): JsonResponse {
-        abort_unless(
-            Schema::hasTable(
-                'task_teams',
-            )
-            && Schema::hasColumn(
-                'task_teams',
-                'parent_task_team_id',
-            ),
-            503,
-        );
-
         $item =
             TaskTeam::findOrFail(
                 $team,
@@ -3020,15 +2992,6 @@ class TaskManagementController extends Controller
                 'teams.view',
                 $request->user(),
             )
-            && Schema::hasTable(
-                'task_teams',
-            )
-            && Schema::hasTable(
-                'task_team_members',
-            )
-            && Schema::hasTable(
-                'task_team_projects',
-            )
         ) {
             $teamQuery =
                 TaskTeam::query()
@@ -3042,20 +3005,13 @@ class TaskManagementController extends Controller
                         'name',
                     );
 
-            if (
-                Schema::hasColumn(
-                    'task_teams',
-                    'parent_task_team_id',
+            $teamQuery
+                ->with(
+                    'parent:id,name',
                 )
-            ) {
-                $teamQuery
-                    ->with(
-                        'parent:id,name',
-                    )
-                    ->withCount(
-                        'children',
-                    );
-            }
+                ->withCount(
+                    'children',
+                );
 
             $scopeIds =
                 $this->teamScopeIds(
@@ -3271,21 +3227,14 @@ class TaskManagementController extends Controller
                         $ledTeams,
                     );
 
-            if (
-                Schema::hasColumn(
-                    'task_teams',
-                    'parent_task_team_id',
-                )
+            foreach (
+                $ledTeams as $ledTeamId
             ) {
-                foreach (
-                    $ledTeams as $ledTeamId
-                ) {
-                    $ids = $ids->merge(
-                        $this->teamDescendantIds(
-                            $ledTeamId,
-                        ),
-                    );
-                }
+                $ids = $ids->merge(
+                    $this->teamDescendantIds(
+                        $ledTeamId,
+                    ),
+                );
             }
         }
 
@@ -3306,15 +3255,6 @@ class TaskManagementController extends Controller
     private function teamDescendantIds(
         int $teamId,
     ): array {
-        if (
-            ! Schema::hasColumn(
-                'task_teams',
-                'parent_task_team_id',
-            )
-        ) {
-            return [];
-        }
-
         $descendants = [];
         $frontier = [
             $teamId,
@@ -3478,27 +3418,16 @@ class TaskManagementController extends Controller
 
         $team->refresh();
 
-        if (
-            Schema::hasColumn(
-                'task_teams',
-                'parent_task_team_id',
+        $relations[] =
+            'parent:id,name';
+
+        return $team
+            ->load(
+                $relations,
             )
-        ) {
-            $relations[] =
-                'parent:id,name';
-
-            return $team
-                ->load(
-                    $relations,
-                )
-                ->loadCount(
-                    'children',
-                );
-        }
-
-        return $team->load(
-            $relations,
-        );
+            ->loadCount(
+                'children',
+            );
     }
 
     /**
@@ -3509,12 +3438,6 @@ class TaskManagementController extends Controller
     private function serializeTeam(
         TaskTeam $team,
     ): array {
-        $hierarchyReady =
-            Schema::hasColumn(
-                'task_teams',
-                'parent_task_team_id',
-            );
-
         return [
             'id' => (int) $team->id,
 
@@ -3526,21 +3449,16 @@ class TaskManagementController extends Controller
 
             'department' => $team->department?->name,
 
-            'parent_team_id' => $hierarchyReady
-                && $team->parent_task_team_id !== null
-                    ? (int) $team->parent_task_team_id
-                    : null,
-
-            'parent_team_name' => $hierarchyReady
-                ? $team->parent?->name
+            'parent_team_id' => $team->parent_task_team_id !== null
+                ? (int) $team->parent_task_team_id
                 : null,
 
-            'child_count' => $hierarchyReady
-                ? (int) (
-                    $team->children_count
-                    ?? 0
-                )
-                : 0,
+            'parent_team_name' => $team->parent?->name,
+
+            'child_count' => (int) (
+                $team->children_count
+                ?? 0
+            ),
 
             'leader_id' => $team->leader_staff_member_id !== null
                 ? (int) $team->leader_staff_member_id

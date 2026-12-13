@@ -14,6 +14,7 @@ return [
         'plans',
         'manual-payments',
         'promotions',
+        'releases',
         'tools',
         'website',
         'seo',
@@ -29,9 +30,9 @@ return [
     'presets' => [
         'full' => [
             'overview', 'organizations', 'users', 'subscriptions', 'plans', 'manual-payments',
-            'promotions', 'tools', 'website', 'seo', 'contacts', 'team', 'system', 'settings', 'features', 'restore',
+            'promotions', 'releases', 'tools', 'website', 'seo', 'contacts', 'team', 'system', 'settings', 'features', 'restore',
         ],
-        'marketing' => ['overview', 'promotions', 'website', 'seo', 'contacts'],
+        'marketing' => ['overview', 'promotions', 'releases', 'website', 'seo', 'contacts'],
         'support' => ['overview', 'organizations', 'users', 'subscriptions', 'contacts'],
         'finance' => ['overview', 'subscriptions', 'plans', 'manual-payments', 'promotions', 'team'],
     ],

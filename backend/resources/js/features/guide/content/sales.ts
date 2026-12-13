@@ -1,0 +1,106 @@
+import type { GuideSection } from '../types';
+import { b } from './helpers';
+
+export const salesSection: GuideSection = {
+    id: 'sales',
+    title: b('المبيعات والمشتريات والفواتير', 'Sales, purchases & invoices'),
+    entries: [
+        {
+            id: 'sales-invoice',
+            paths: ['/app/invoices/sales/create', '/app/invoices'],
+            href: '/app/invoices/sales/create',
+            title: b('بدي أعمل فاتورة بيع لعميل', 'I want to create a sales invoice for a customer'),
+            benefit: b('بتطلع فاتورة جاهزة، وبيتحدث رصيد العميل والمخزون تلقائياً.', 'Get a ready invoice, with the customer balance and stock updated automatically.'),
+            steps: [
+                b('من "المالية" افتح "فواتير البيع" واضغط "إنشاء فاتورة بيع" (أو من الرئيسية "فاتورة بيع جديدة").', 'From Finance open "Sales invoices" and click "Create sales invoice" (or "New sales invoice" on the home page).'),
+                b('في "معلومات الفاتورة" اختر "العميل" (أو أضفه من نفس الخانة)، و"تاريخ الإصدار"، و"تاريخ الاستحقاق" إن بدك.', 'Under "Invoice information" choose the customer (or add one right there), the issue date and optionally the due date.'),
+                b('اضغط "إضافة بند" واختر المنتج وحدد الكمية والسعر. للخدمات والمصاريف استخدم "بند يدوي / خدمة / مصروف".', 'Click "Add line", choose the product, set quantity and price. For services and expenses use "Manual / service / expense line".'),
+                b('راجع الإجمالي والخصم والضريبة، وانتبه لأي تنبيه يظهر (سعر أقل من التكلفة، أو العميل تجاوز حد الائتمان).', 'Review the total, discount and tax, and heed any warning (price below cost, or customer over the credit limit).'),
+                b('اضغط "حفظ كمسودة" لو بدك تكمل بعدين، أو "اعتماد وإصدار" لإصدارها، أو "إصدار وتسجيل مقبوض" لو العميل دفع.', 'Click "Save as draft" to finish later, "Approve and issue" to issue it, or "Issue and record receipt" if the customer paid.'),
+            ],
+            tips: [b('المسودة ما بتأثر على أي رصيد إلا بعد ما تصدرها.', 'A draft does not affect any balance until you issue it.')],
+            audience: ['shop', 'factory'],
+        },
+        {
+            id: 'purchase-invoice',
+            paths: ['/app/invoices/purchases'],
+            href: '/app/invoices/purchases/create',
+            title: b('اشتريت بضاعة من مورد، كيف أسجل فاتورة الشراء؟', 'I bought goods from a supplier, how do I record the purchase invoice?'),
+            benefit: b('بتزيد الكمية بالمخزون وبيتسجل الدين للمورد.', 'Stock goes up and the amount you owe the supplier is recorded.'),
+            steps: [
+                b('افتح "فواتير الشراء" واضغط "إنشاء فاتورة شراء".', 'Open "Purchase invoices" and click "Create purchase invoice".'),
+                b('اختر "المورد"، واكتب "رقم فاتورة المورد" إن وجد، وحدد "تاريخ الإصدار".', 'Choose the supplier, type the supplier invoice number if any, and set the issue date.'),
+                b('اختر "المستودع الافتراضي" اللي رح تدخل فيه البضاعة.', 'Choose the default warehouse the goods will go into.'),
+                b('اضغط "إضافة بند" وأدخل المنتج والكمية وسعر الشراء.', 'Click "Add line" and enter the product, quantity and purchase price.'),
+                b('اضغط "اعتماد وإصدار"، أو "إصدار وتسجيل دفعة" لو دفعت للمورد.', 'Click "Approve and issue", or "Issue and record payment" if you paid the supplier.'),
+            ],
+            audience: ['shop', 'factory'],
+        },
+        {
+            id: 'misc-sales',
+            paths: ['/app/misc-sales'],
+            href: '/app/misc-sales/create',
+            title: b('بعت شي بسيط ومش بدي فاتورة كاملة (مبيعات متفرقات)', 'I sold something small and do not need a full invoice (misc sales)'),
+            benefit: b('بتسجل بيعات صغيرة أو نقدية بسرعة بدون ما تحتاج عميل مسجل.', 'Record small or cash sales quickly without a registered customer.'),
+            steps: [
+                b('افتح "مبيعات متفرقات" من "المالية".', 'Open "Misc sales" from Finance.'),
+                b('اضغط "إضافة فاتورة متفرقات".', 'Click "Add misc invoice".'),
+                b('اكتب البيان والمبلغ وطريقة الدفع، ثم احفظ.', 'Type the description, amount and payment method, then save.'),
+            ],
+            audience: ['shop'],
+        },
+        {
+            id: 'sales-documents',
+            paths: ['/app/sales/quotations', '/app/sales/proforma', '/app/sales/orders', '/app/sales/backorders'],
+            href: '/app/sales/quotations',
+            title: b('بدي أرسل عرض سعر أو أستلم طلب قبل ما أعمل الفاتورة', 'I want to send a quote or take an order before invoicing'),
+            benefit: b('بتتابع الطلب من عرض السعر لحد الفاتورة بدون ما تعيد كتابة البيانات.', 'Follow a deal from quote to invoice without retyping the details.'),
+            steps: [
+                b('من "المالية" افتح "عروض الأسعار".', 'From Finance open "Quotations".'),
+                b('في نموذج "إضافة سجل جديد" اختر العميل، واكتب "تاريخ الإصدار" وصلاحية العرض.', 'In the "Create new record" form choose the customer and type the issue date and validity.'),
+                b('تحت "بنود المستند" اضغط "إضافة بند" واكتب "الوصف" و"الكمية" و"سعر الوحدة"، ثم "حفظ".', 'Under "Document lines" click "Add line" and type description, quantity and unit price, then "Save".'),
+                b('لما ترسله للعميل اضغط "تحديد كمُرسل". وإذا وافق اضغط "تم القبول"، وإذا رفض "مرفوض".', 'When you send it click "Mark sent". If the customer agrees click "Accepted", otherwise "Rejected".'),
+                b('بعد القبول اضغط "تحويل إلى فاتورة" وبتتحول لمسودة فاتورة بيع بدون ما تعيد الكتابة.', 'After acceptance click "Convert to invoice" and it becomes a draft sales invoice with no retyping.'),
+            ],
+            tips: [
+                b('"الفواتير المبدئية" بنفس الطريقة، ولا بتأثر على حساباتك إلا بعد ما تتحول لفاتورة بيع.', '"Proforma invoices" work the same way and do not affect your accounts until converted to a sales invoice.'),
+                b('"أوامر البيع": سجّل الطلب ثم اضغط "تأكيد الطلب"، وبتتابع الكمية المطلوبة والمسلّمة والمفوترة، ثم "تحويل إلى فاتورة".', '"Sales orders": record the order then click "Confirm order"; you track ordered, delivered and invoiced quantity, then "Convert to invoice".'),
+                b('"الطلبات المؤجلة" صفحة عرض فقط: بتبين الكميات اللي طلبها العملاء ولسا ما انسلمت.', '"Backorders" is view-only: it shows quantities customers ordered that are not yet delivered.'),
+            ],
+            audience: ['shop', 'factory'],
+        },
+        {
+            id: 'purchase-orders',
+            paths: ['/app/purchases/orders', '/app/purchases/requisitions', '/app/purchases/landed-costs'],
+            href: '/app/purchases/orders',
+            title: b('بدي أطلب بضاعة من مورد وأتابع الطلب', 'I want to order from a supplier and follow the order'),
+            benefit: b('بتعرف شو طلبت وشو وصل وشو لسا، قبل ما تصدر فاتورة الشراء.', 'Know what you ordered, what arrived and what is pending before the purchase invoice.'),
+            steps: [
+                b('افتح "طلبات الشراء" واضغط "طلب جديد".', 'Open "Purchase requisitions" and click "New request".'),
+                b('اكتب "وصف المطلوب" (أو اختر "منتج اختياري")، و"الكمية"، و"تكلفة متوقعة"، و"مورد مفضل اختياري"، وأي "ملاحظة"، ثم "إرسال الطلب".', 'Type what is needed (or pick an optional product), the quantity, expected cost, optional preferred supplier and any note, then "Submit request".'),
+                b('المسؤول بيفتح الطلب ويضغط "موافقة" أو "رفض".', 'The person in charge opens the request and clicks "Approve" or "Reject".'),
+                b('بعد الموافقة اضغط "إنشاء مسودة شراء"، ثم "فتح الفاتورة" لتكمل فاتورة الشراء.', 'After approval click "Create purchase draft", then "Open invoice" to finish the purchase invoice.'),
+            ],
+            tips: [
+                b('"أوامر الشراء": سجّل الأمر للمورد وتابع الكمية المطلوبة والمستلمة والمفوترة، وبعدين "تحويل إلى فاتورة".', '"Purchase orders": record the order to the supplier and track ordered, received and invoiced quantity, then "Convert to invoice".'),
+                b('"تكلفة الاستيراد والتوريد" لإضافة الشحن والجمارك لتكلفة البضاعة.', '"Landed costs" adds shipping and customs to the goods cost.'),
+            ],
+            audience: ['shop', 'factory'],
+        },
+        {
+            id: 'returns',
+            paths: ['/app/returns'],
+            href: '/app/returns',
+            title: b('زبون رجّع بضاعة، أو أنا رجعت لمورد', 'A customer returned goods, or I returned goods to a supplier'),
+            benefit: b('الكمية بترجع للمخزون ورصيد الطرف بيتصحح تلقائياً.', 'Stock goes back and the party balance is corrected automatically.'),
+            steps: [
+                b('افتح "المرتجعات / RMA" من "المالية".', 'Open "Returns / RMA" from Finance.'),
+                b('في نموذج "إضافة سجل جديد" اختر نوع المرتجع (بيع أو شراء)، والفاتورة الأصلية، والجهة، واكتب السبب والكمية، ثم "حفظ".', 'In the "Create new record" form choose the kind (sale or purchase), the original invoice, the party, type the reason and quantity, then "Save".'),
+                b('اضغط "اعتماد RMA" للموافقة، أو "رفض الطلب".', 'Click "Approve RMA" to accept, or "Reject".'),
+                b('لما توصلك البضاعة اضغط "تم استلام المرتجع".', 'When the goods reach you click "Mark received".'),
+                b('اضغط "إكمال المرتجع" لإنهاء العملية.', 'Click "Complete return" to finish.'),
+            ],
+            audience: ['shop', 'factory'],
+        },
+    ],
+};

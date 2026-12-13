@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Organization;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -158,6 +159,37 @@ class BillingWebhookTest extends TestCase
             'provider_event_id' => 'evt_invoice_123',
             'type' => 'invoice.paid',
         ]);
+    }
+
+    public function test_a_failed_event_rolls_back_its_writes_and_runs_once_when_retried(): void
+    {
+        $organization = Organization::create(['name' => 'Retry Workspace']);
+        $this->configureBilling();
+
+        $subscription = [
+            'id' => 'sub_retry', 'customer' => 'cus_retry', 'status' => 'active',
+            'metadata' => ['organization_id' => (string) $organization->id, 'plan' => 'starter', 'interval' => 'month'],
+            'items' => ['data' => [['quantity' => 1, 'price' => ['id' => 'price_starter_monthly', 'unit_amount' => 1900, 'currency' => 'usd', 'recurring' => ['interval' => 'month']]]]],
+            'current_period_start' => 1790035200, 'current_period_end' => 1792627200, 'cancel_at_period_end' => false, 'trial_end' => null, 'canceled_at' => null,
+        ];
+        Http::fake(['https://billing.example.test/v1/subscriptions/sub_retry*' => Http::sequence()->push(['error' => 'down'], 500)->push($subscription)]);
+
+        $event = ['id' => 'evt_retry', 'type' => 'checkout.session.completed', 'data' => ['object' => [
+            'id' => 'cs_retry', 'client_reference_id' => (string) $organization->id, 'customer' => 'cus_retry', 'subscription' => 'sub_retry',
+            'metadata' => ['organization_id' => (string) $organization->id, 'plan' => 'starter', 'interval' => 'month'],
+        ]]];
+
+        $this->sendSignedWebhook($event)->assertStatus(500);
+        $this->assertDatabaseCount('billing_accounts', 0);
+        $this->assertDatabaseHas('billing_webhook_events', ['provider_event_id' => 'evt_retry', 'processed_at' => null, 'attempts' => 1]);
+        $this->assertNotNull(DB::table('billing_webhook_events')->where('provider_event_id', 'evt_retry')->value('last_error'));
+
+        $this->sendSignedWebhook($event)->assertOk();
+        $this->sendSignedWebhook($event)->assertOk();
+
+        $this->assertDatabaseHas('billing_accounts', ['organization_id' => $organization->id, 'provider_subscription_id' => 'sub_retry', 'status' => 'active']);
+        $this->assertSame(2, (int) DB::table('billing_webhook_events')->where('provider_event_id', 'evt_retry')->value('attempts'));
+        Http::assertSentCount(2);
     }
 
     public function test_invalid_webhook_signature_is_rejected(): void

@@ -7,12 +7,12 @@ use App\Services\Marketplace\MarketplaceInstallService;
 use App\Services\Platform\PlatformAccess;
 use App\Services\Platform\PlatformAdminCounts;
 use App\Services\Platform\PlatformAnnouncement;
+use App\Services\Platform\PlatformReleaseService;
 use App\Services\Tasks\TaskAccess;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -64,6 +64,8 @@ class HandleInertiaRequests extends Middleware
 
             'marketplaceBadge' => fn (): int => $this->marketplaceBadge($request),
 
+            'platformReleases' => fn (): array => $this->releaseData($request),
+
             'platformAnnouncement' => fn (): ?array => $user ? PlatformAnnouncement::active() : null,
 
             'platformCounts' => fn (): ?array => $request->is('admin', 'admin/*')
@@ -85,12 +87,28 @@ class HandleInertiaRequests extends Middleware
      *     activeOrganization: array{id: int, name: string, role: string}|null
      * }
      */
+    /** @return array{banners: list<array<string, mixed>>, newPaths: list<string>} */
+    private function releaseData(Request $request): array
+    {
+        $user = $request->user();
+        $organizationId = (int) $request->session()->get(OrganizationAccess::SESSION_KEY);
+
+        if (! $user || $request->is('admin', 'admin/*')) {
+            return ['banners' => [], 'newPaths' => []];
+        }
+
+        $service = app(PlatformReleaseService::class);
+        $organizationId = $organizationId > 0 && $user->organizations()->whereKey($organizationId)->exists() ? $organizationId : null;
+
+        return ['banners' => $service->bannersFor($organizationId), 'newPaths' => $service->newPathsFor($organizationId)];
+    }
+
     private function marketplaceBadge(Request $request): int
     {
         $user = $request->user();
         $organizationId = (int) $request->session()->get(OrganizationAccess::SESSION_KEY);
 
-        if (! $user || $organizationId < 1 || ! Schema::hasTable('marketplace_installations') || ! $user->organizations()->whereKey($organizationId)->exists()) {
+        if (! $user || $organizationId < 1 || ! $user->organizations()->whereKey($organizationId)->exists()) {
             return 0;
         }
 

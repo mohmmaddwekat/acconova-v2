@@ -3,7 +3,6 @@
 namespace App\Services\Platform;
 
 use App\Models\PlatformAuditLog;
-use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
@@ -17,10 +16,6 @@ final class PlatformAudit
     public static function record(string $action, ?string $subject = null, array $meta = []): void
     {
         try {
-            if (! Schema::hasTable('platform_audit_logs')) {
-                return;
-            }
-
             PlatformAuditLog::query()->create([
                 'user_id' => auth()->id(),
                 'action' => $action,

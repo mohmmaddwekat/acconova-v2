@@ -9,6 +9,7 @@ export const sectionLabels: Record<string, [string, string]> = {
     subscriptions: ['الاشتراكات', 'Subscriptions'],
     plans: ['الباقات والسعات', 'Plans & capacity'],
     'manual-payments': ['الدفعات اليدوية', 'Manual payments'],
+    releases: ['الإصدارات والإعلانات', 'Releases & announcements'],
     promotions: ['العروض وأكواد الخصم', 'Offers & promo codes'],
     tools: ['متجر الأدوات', 'Tools marketplace'],
     website: ['الموقع والصفحات', 'Website & pages'],

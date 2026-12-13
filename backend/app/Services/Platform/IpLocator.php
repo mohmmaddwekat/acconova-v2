@@ -4,7 +4,6 @@ namespace App\Services\Platform;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
@@ -22,7 +21,7 @@ final class IpLocator
      */
     public function locate(?string $ip): ?array
     {
-        if (! $ip || ! Schema::hasTable('ip_locations')) {
+        if (! $ip) {
             return null;
         }
 

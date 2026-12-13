@@ -3,7 +3,7 @@ import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { Head } from '@inertiajs/react';
 import { Plus, RefreshCcw, ShieldCheck, Tags, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Select } from '@/components/ui/Select';
 
 type FieldDef = {
@@ -88,6 +88,17 @@ function friendly(value: string, ar: boolean): string {
 }
 
 export default function Customization() {
+    return <CustomizationWorkspace />;
+}
+
+/**
+ * Workspace customization without the page chrome, for embedding in Settings.
+ */
+export function CustomizationPanel() {
+    return <CustomizationWorkspace embedded />;
+}
+
+function CustomizationWorkspace({ embedded = false }: { embedded?: boolean }) {
     const ar = useLocale() === 'ar';
     const [tab, setTab] = useState<Tab>('fields');
     const [payload, setPayload] = useState<Payload>({
@@ -283,15 +294,17 @@ export default function Customization() {
         }));
     }
 
+    const Shell = embedded ? Fragment : AppShell;
+
     return (
-        <AppShell>
-            <Head title={ar ? 'تخصيص النظام' : 'Workspace customization'} />
+        <Shell>
+            {! embedded && <Head title={ar ? 'تخصيص النظام' : 'Workspace customization'} />}
 
             <main
                 dir={ar ? 'rtl' : 'ltr'}
-                className="mx-auto w-full max-w-[1680px] px-3 py-5 sm:px-5 lg:px-8"
+                className={embedded ? 'w-full' : 'mx-auto w-full max-w-[1680px] px-3 py-5 sm:px-5 lg:px-8'}
             >
-                <section className="rounded-[24px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)]">
+                {! embedded && <section className="rounded-[24px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)]">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
                             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--ac-accent)]">
@@ -319,7 +332,7 @@ export default function Customization() {
                             {ar ? 'تحديث' : 'Refresh'}
                         </button>
                     </div>
-                </section>
+                </section>}
 
                 {error && (
                     <div className="mt-4 rounded-[14px] border border-red-300/40 bg-red-500/10 p-4 text-sm text-red-300">
@@ -327,7 +340,7 @@ export default function Customization() {
                     </div>
                 )}
 
-                <div className="mt-4 flex flex-wrap gap-2 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2">
+                <div className={[embedded ? '' : 'mt-4', 'flex flex-wrap gap-2 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2'].join(' ')}>
                     {([
                         ['fields', ar ? 'الحقول الخاصة' : 'Custom fields'],
                         ['statuses', ar ? 'الحالات الخاصة' : 'Custom statuses'],
@@ -740,7 +753,7 @@ export default function Customization() {
                     </section>
                 )}
             </main>
-        </AppShell>
+        </Shell>
     );
 }
 

@@ -12,7 +12,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 
@@ -39,26 +38,23 @@ final class WorkspaceSecurityController extends Controller
                 ->all()
             : [];
 
-        $events = [];
-        if (Schema::hasTable('security_events')) {
-            $events = DB::table('security_events')
-                ->where('organization_id', $this->context->id())
-                ->when(! $canManageMembers, fn ($query) => $query->where(function ($own) use ($user): void {
-                    $own->where('actor_user_id', $user->id)->orWhere('target_user_id', $user->id);
-                }))
-                ->latest('id')
-                ->limit(25)
-                ->get()
-                ->map(fn ($event): array => [
-                    'id' => (int) $event->id,
-                    'event' => (string) $event->event,
-                    'actor_user_id' => $event->actor_user_id ? (int) $event->actor_user_id : null,
-                    'target_user_id' => $event->target_user_id ? (int) $event->target_user_id : null,
-                    'ip_address' => $event->ip_address,
-                    'created_at' => $event->created_at,
-                ])
-                ->all();
-        }
+        $events = DB::table('security_events')
+            ->where('organization_id', $this->context->id())
+            ->when(! $canManageMembers, fn ($query) => $query->where(function ($own) use ($user): void {
+                $own->where('actor_user_id', $user->id)->orWhere('target_user_id', $user->id);
+            }))
+            ->latest('id')
+            ->limit(25)
+            ->get()
+            ->map(fn ($event): array => [
+                'id' => (int) $event->id,
+                'event' => (string) $event->event,
+                'actor_user_id' => $event->actor_user_id ? (int) $event->actor_user_id : null,
+                'target_user_id' => $event->target_user_id ? (int) $event->target_user_id : null,
+                'ip_address' => $event->ip_address,
+                'created_at' => $event->created_at,
+            ])
+            ->all();
 
         return response()->json([
             'account' => [

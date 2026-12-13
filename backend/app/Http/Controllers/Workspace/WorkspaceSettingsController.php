@@ -71,6 +71,9 @@ class WorkspaceSettingsController extends Controller
             'validate_check_date' => (bool) ($preferences['validate_check_date'] ?? true),
             'post_dated_checks_pending' => (bool) ($preferences['post_dated_checks_pending'] ?? true),
             'bank_accounts' => array_values($preferences['bank_accounts'] ?? []),
+            'currency_rates' => array_values($preferences['currency_rates'] ?? []),
+            'currency_rates_auto' => (bool) ($preferences['currency_rates_auto'] ?? true),
+            'currency_rates_checked_at' => $preferences['currency_rates_checked_at'] ?? null,
 
             'invoice_template' => $preferences['invoice_template'] ?? 'professional',
             'purchase_template' => $preferences['purchase_template'] ?? 'professional',
@@ -173,6 +176,12 @@ class WorkspaceSettingsController extends Controller
             'bank_accounts.*.iban' => ['nullable', 'string', 'max:80'],
             'bank_accounts.*.account_number' => ['nullable', 'string', 'max:80'],
             'bank_accounts.*.is_primary' => ['required', 'boolean'],
+
+            'currency_rates' => ['sometimes', 'array', 'max:30'],
+            'currency_rates_auto' => ['sometimes', 'boolean'],
+            'currency_rates.*.manual' => ['sometimes', 'boolean'],
+            'currency_rates.*.code' => ['required', 'string', 'regex:/^[A-Za-z0-9]{3}$/'],
+            'currency_rates.*.rate' => ['required', 'numeric', 'gt:0', 'max:999999999'],
 
             'invoice_template' => ['sometimes', Rule::in(['professional', 'classic', 'modern', 'simple'])],
             'purchase_template' => ['sometimes', Rule::in(['professional', 'classic', 'modern', 'simple'])],
@@ -277,6 +286,19 @@ class WorkspaceSettingsController extends Controller
             }
 
             $preferences['bank_accounts'] = $accounts;
+        }
+
+        if (isset($data['currency_rates'])) {
+            $base = strtoupper((string) ($preferences['currency'] ?? 'ILS'));
+            $before = collect((array) ($organization->preferences['currency_rates'] ?? []))->keyBy('code');
+
+            $preferences['currency_rates'] = collect($data['currency_rates'])
+                ->map(fn (array $row): array => ['code' => strtoupper($row['code']), 'rate' => (string) (0 + $row['rate']), 'manual' => (bool) ($row['manual'] ?? false)])
+                ->reject(fn (array $row): bool => $row['code'] === $base)
+                ->unique('code')
+                ->map(fn (array $row): array => $row + ['updated_at' => (string) ($before->get($row['code'])['rate'] ?? null) === $row['rate'] ? $before->get($row['code'])['updated_at'] : now()->toDateString()])
+                ->values()
+                ->all();
         }
 
         $organization->preferences = $preferences;

@@ -12,7 +12,6 @@ use App\Services\Platform\PlatformAudit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -25,17 +24,9 @@ final class PlatformUserDetailController extends Controller
         $organizations = $user->organizations()->get();
         $organizationIds = $organizations->pluck('id')->all();
 
-        $accounts = Schema::hasTable('billing_accounts')
-            ? BillingAccount::query()->whereIn('organization_id', $organizationIds)->get()->keyBy('organization_id')
-            : collect();
-
-        $logins = Schema::hasTable('user_login_events')
-            ? DB::table('user_login_events')->where('user_id', $user->id)->orderByDesc('id')->limit(25)->get()
-            : collect();
-
-        $firstLogin = Schema::hasTable('user_login_events')
-            ? DB::table('user_login_events')->where('user_id', $user->id)->orderBy('id')->first()
-            : null;
+        $accounts = BillingAccount::query()->whereIn('organization_id', $organizationIds)->get()->keyBy('organization_id');
+        $logins = DB::table('user_login_events')->where('user_id', $user->id)->orderByDesc('id')->limit(25)->get();
+        $firstLogin = DB::table('user_login_events')->where('user_id', $user->id)->orderBy('id')->first();
 
         $sessions = DB::table('sessions')->where('user_id', $user->id)->orderByDesc('last_activity')->limit(10)->get();
 
@@ -71,34 +62,30 @@ final class PlatformUserDetailController extends Controller
                     'interval' => $account?->billing_interval,
                 ];
             })->values()->all(),
-            'payments' => Schema::hasTable('billing_manual_payments')
-                ? BillingManualPayment::query()->whereIn('organization_id', $organizationIds)->latest('id')->limit(20)->get()
-                    ->map(fn (BillingManualPayment $payment): array => [
-                        'id' => $payment->id,
-                        'organization_id' => $payment->organization_id,
-                        'receipt_number' => $payment->receipt_number,
-                        'plan_key' => $payment->plan_key,
-                        'method' => $payment->method,
-                        'status' => $payment->status,
-                        'amount_minor' => (int) $payment->amount_minor,
-                        'currency' => $payment->currency,
-                        'at' => ($payment->paid_at ?? $payment->requested_at ?? $payment->created_at)?->toIso8601String(),
-                    ])->all()
-                : [],
-            'invoices' => Schema::hasTable('billing_invoices')
-                ? BillingInvoice::query()->whereIn('organization_id', $organizationIds)->latest('id')->limit(20)->get()
-                    ->map(fn (BillingInvoice $invoice): array => [
-                        'id' => $invoice->id,
-                        'organization_id' => $invoice->organization_id,
-                        'number' => $invoice->number,
-                        'status' => $invoice->status,
-                        'amount_paid_minor' => (int) $invoice->amount_paid_minor,
-                        'amount_due_minor' => (int) $invoice->amount_due_minor,
-                        'currency' => $invoice->currency,
-                        'at' => ($invoice->paid_at ?? $invoice->issued_at ?? $invoice->created_at)?->toIso8601String(),
-                        'url' => $invoice->hosted_invoice_url,
-                    ])->all()
-                : [],
+            'payments' => BillingManualPayment::query()->whereIn('organization_id', $organizationIds)->latest('id')->limit(20)->get()
+                ->map(fn (BillingManualPayment $payment): array => [
+                    'id' => $payment->id,
+                    'organization_id' => $payment->organization_id,
+                    'receipt_number' => $payment->receipt_number,
+                    'plan_key' => $payment->plan_key,
+                    'method' => $payment->method,
+                    'status' => $payment->status,
+                    'amount_minor' => (int) $payment->amount_minor,
+                    'currency' => $payment->currency,
+                    'at' => ($payment->paid_at ?? $payment->requested_at ?? $payment->created_at)?->toIso8601String(),
+                ])->all(),
+            'invoices' => BillingInvoice::query()->whereIn('organization_id', $organizationIds)->latest('id')->limit(20)->get()
+                ->map(fn (BillingInvoice $invoice): array => [
+                    'id' => $invoice->id,
+                    'organization_id' => $invoice->organization_id,
+                    'number' => $invoice->number,
+                    'status' => $invoice->status,
+                    'amount_paid_minor' => (int) $invoice->amount_paid_minor,
+                    'amount_due_minor' => (int) $invoice->amount_due_minor,
+                    'currency' => $invoice->currency,
+                    'at' => ($invoice->paid_at ?? $invoice->issued_at ?? $invoice->created_at)?->toIso8601String(),
+                    'url' => $invoice->hosted_invoice_url,
+                ])->all(),
             'first_login' => $firstLogin ? $this->loginRow($firstLogin) : null,
             'logins' => $logins->map(fn ($row): array => $this->loginRow($row))->all(),
             'sessions' => $sessions->map(fn ($row): array => [

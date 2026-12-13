@@ -2,20 +2,30 @@
 
 namespace Tests\Feature;
 
+use App\Enums\OrganizationRole;
+use App\Enums\ProductType;
 use App\Models\BillingAccount;
+use App\Models\FinancialDocument;
 use App\Models\MarketplaceInstallation;
 use App\Models\MarketplaceRelease;
 use App\Models\MarketplaceTool;
 use App\Models\Organization;
+use App\Models\Party;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\Marketplace\MarketplaceFeatureGate;
+use App\Services\Marketplace\MarketplaceGatewayService;
 use App\Services\Marketplace\MarketplaceInstallService;
+use App\Services\Marketplace\MarketplacePackageInspector;
 use App\Tenancy\OrganizationAccess;
+use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use ReflectionMethod;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -255,6 +265,155 @@ class MarketplaceTest extends TestCase
         $this->actingAs($owner)->withSession($session)->postJson("/api/marketplace/installations/{$installation->id}/launch")->assertForbidden();
     }
 
+    public function test_product_margins_capability_needs_the_costs_permission_and_returns_margin(): void
+    {
+        $tool = $this->liveTool($this->platformAdmin());
+        [$owner, $organization] = $this->workspace('Margin Co');
+        $session = [OrganizationAccess::SESSION_KEY => $organization->id];
+
+        $this->actingAs($owner)->withSession($session)->postJson("/api/marketplace/tools/{$tool->id}/subscribe", ['plan' => 'free'])->assertCreated();
+        $installation = MarketplaceInstallation::query()->sole();
+        $gateway = fn () => $this->actingAs($owner)->withSession($session)->postJson("/api/marketplace/installations/{$installation->id}/gateway", ['capability' => 'products.margins']);
+
+        $gateway()->assertForbidden();
+
+        $release = $tool->releases()->first();
+        $release->forceFill(['manifest' => array_merge($release->manifest, ['permissions' => ['read_costs']])])->save();
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        Product::create(['type' => ProductType::Product, 'name' => 'Widget', 'unit' => 'piece', 'unit_price' => 12.5, 'cost_price' => 7.5, 'tax_rate' => 0]);
+        Product::create(['type' => ProductType::Product, 'name' => 'No cost', 'unit' => 'piece', 'unit_price' => 5, 'tax_rate' => 0]);
+
+        $gateway()->assertOk()->assertJsonCount(1, 'data.products')->assertJsonPath('data.products.0.margin_percent', '40.00')->assertJsonPath('data.products.0.cost_price', '7.5000');
+    }
+
+    public function test_manifest_plans_and_placements_become_editable_defaults_without_overriding_admin_edits(): void
+    {
+        $admin = $this->platformAdmin();
+
+        $this->upload($admin, $this->package([
+            'slug' => 'suggests-more',
+            'help' => ['en' => ['steps' => ['Open it', ''], 'terms' => [['term' => 'Margin', 'text' => 'Price minus cost'], ['term' => '', 'text' => 'dropped']], 'faq' => [['q' => 'Why?', 'a' => 'Because.']]]],
+            'changelog' => ['en' => 'First release notes.', 'ar' => 'ملاحظات الإصدار الأول.'],
+            'plans' => [
+                ['key' => 'free', 'name' => ['en' => 'Free'], 'billing_type' => 'free', 'features' => ['reminders']],
+                ['key' => 'pro', 'name' => ['en' => 'Pro', 'ar' => 'احترافي'], 'billing_type' => 'subscription', 'monthly' => 5, 'yearly' => 50, 'features' => ['reminders', 'reports']],
+            ],
+            'placements' => [['slot' => 'reports.section', 'position' => 'top'], 'dashboard.widget'],
+        ]))->assertCreated();
+
+        $tool = MarketplaceTool::query()->where('slug', 'suggests-more')->sole();
+        $help = $tool->releases()->sole()->manifest['help'];
+        $this->assertSame(['Open it'], $help['en']['steps']);
+        $this->assertCount(1, $help['en']['terms']);
+        $this->assertSame([], $help['ar']['faq']);
+        $this->assertSame('First release notes.', $tool->releases()->sole()->manifest['changelog']['en']);
+        $this->assertSame(['reminders'], $tool->plans()->where('key', 'free')->sole()->feature_keys);
+        $pro = $tool->plans()->where('key', 'pro')->sole();
+        $this->assertSame(['reminders', 'reports'], $pro->feature_keys);
+        $this->assertSame(500, $pro->monthly_minor);
+        $this->assertSame([['slot' => 'reports.section', 'position' => 'top'], ['slot' => 'dashboard.widget', 'position' => 'bottom']], $tool->placementRules());
+
+        $pro->update(['name_en' => 'Edited by admin']);
+        $tool->forceFill(['enabled_placements' => [['slot' => 'page.invoices', 'position' => 'button']]])->save();
+
+        $this->actingAs($admin)->post("/admin/marketplace/tools/{$tool->id}/upload", ['package' => $this->package(['slug' => 'suggests-more', 'version' => '1.1.0', 'plans' => [['key' => 'pro', 'name' => ['en' => 'Pro'], 'billing_type' => 'free', 'features' => ['reports']], ['key' => 'team', 'name' => ['en' => 'Team'], 'billing_type' => 'once', 'once' => 20, 'features' => ['reminders']]], 'placements' => ['reports.section']])], ['Accept' => 'application/json'])->assertCreated();
+
+        $this->assertSame('Edited by admin', $tool->plans()->where('key', 'pro')->sole()->name_en);
+        $this->assertSame(2000, $tool->plans()->where('key', 'team')->sole()->once_minor);
+        $this->assertSame([['slot' => 'page.invoices', 'position' => 'button']], $tool->fresh()->placementRules());
+
+        $this->upload($admin, $this->package(['slug' => 'bad-plan', 'plans' => [['key' => 'x', 'billing_type' => 'free', 'features' => ['nope']]]]))->assertStatus(422);
+    }
+
+    public function test_form_slot_loads_only_when_a_form_asks_and_bank_accounts_need_their_permission(): void
+    {
+        $admin = $this->platformAdmin();
+        $tool = $this->liveTool($admin);
+        [$owner, $organization] = $this->workspace('Form Co');
+        $organization->forceFill(['preferences' => ['bank_accounts' => [['id' => 'a', 'bank_name' => 'Demo Bank', 'account_name' => 'Demo Co', 'iban' => 'JO00DEMO', 'account_number' => '123', 'is_primary' => true]]]])->save();
+        $as = fn () => $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $payload = ['name_en' => 'Smart Collections', 'systems' => ['crm'], 'currency' => 'USD', 'license_scope' => 'workspace', 'visibility' => 'public', 'plans' => [['key' => 'free', 'name_en' => 'Free', 'billing_type' => 'free', 'feature_keys' => ['reminders']]]];
+
+        $as()->postJson("/api/marketplace/tools/{$tool->id}/subscribe", ['plan' => 'free'])->assertCreated();
+        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => [['slot' => 'form.document.notes', 'position' => 'inline']]])->assertOk();
+
+        $as()->getJson('/api/marketplace/placements?path=/app/invoices/sales/create')->assertOk()->assertJsonCount(0, 'data');
+        $as()->getJson('/api/marketplace/placements?path=/app/invoices/sales/create&slots[]=form.document.notes')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.position', 'inline');
+        $as()->getJson('/api/marketplace/placements?path=/app&slots[]=dashboard.widget')->assertOk()->assertJsonCount(0, 'data');
+
+        $installation = MarketplaceInstallation::query()->sole();
+        $bank = fn () => $as()->postJson("/api/marketplace/installations/{$installation->id}/gateway", ['capability' => 'settings.bank_accounts']);
+
+        $bank()->assertForbidden();
+
+        $release = $tool->releases()->first();
+        $release->forceFill(['manifest' => array_merge($release->manifest, ['permissions' => ['read_settings']])])->save();
+        $bank()->assertOk()->assertJsonPath('data.bank_accounts.0.iban', 'JO00DEMO')->assertJsonPath('data.bank_accounts.0.is_primary', true);
+    }
+
+    public function test_currency_rates_saved_in_settings_are_read_through_the_gateway(): void
+    {
+        $tool = $this->liveTool($this->platformAdmin());
+        [$owner, $organization] = $this->workspace('Rates Co');
+        $as = fn () => $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+
+        $as()->patchJson('/api/workspace-settings', ['currency' => 'JOD', 'currency_rates_auto' => false, 'currency_rates' => [
+            ['code' => 'usd', 'rate' => '0.71'], ['code' => 'USD', 'rate' => '0.9'], ['code' => 'JOD', 'rate' => '1'], ['code' => 'EUR', 'rate' => '0.77'],
+        ]])->assertOk()->assertJsonCount(2, 'currency_rates')->assertJsonPath('currency_rates.0.code', 'USD')->assertJsonPath('currency_rates.0.rate', '0.71');
+
+        $as()->patchJson('/api/workspace-settings', ['currency_rates' => [['code' => 'USD', 'rate' => 0]]])->assertStatus(422);
+        $as()->patchJson('/api/workspace-settings', ['currency_rates' => [['code' => 'US', 'rate' => 1]]])->assertStatus(422);
+
+        $organization->refresh();
+        $preferences = $organization->preferences;
+        $preferences['currency_rates'][0]['updated_at'] = '2026-01-01';
+        $organization->forceFill(['preferences' => $preferences])->save();
+
+        $as()->patchJson('/api/workspace-settings', ['currency_rates' => [['code' => 'USD', 'rate' => '0.71'], ['code' => 'EUR', 'rate' => '0.80']]])->assertOk()
+            ->assertJsonPath('currency_rates.0.updated_at', '2026-01-01')
+            ->assertJsonPath('currency_rates.1.updated_at', now()->toDateString());
+
+        $as()->postJson("/api/marketplace/tools/{$tool->id}/subscribe", ['plan' => 'free'])->assertCreated();
+        $installation = MarketplaceInstallation::query()->sole();
+        $rates = fn () => $as()->postJson("/api/marketplace/installations/{$installation->id}/gateway", ['capability' => 'currencies.rates']);
+
+        $rates()->assertForbidden();
+
+        $release = $tool->releases()->first();
+        $release->forceFill(['manifest' => array_merge($release->manifest, ['permissions' => ['read_currency_rates']])])->save();
+        $rates()->assertOk()->assertJsonPath('data.base', 'JOD')->assertJsonCount(3, 'data.rates')->assertJsonPath('data.rates.0.code', 'JOD')->assertJsonPath('data.rates.0.rate', '1')->assertJsonPath('data.rates.2.rate', '0.8');
+    }
+
+    public function test_currency_rates_refresh_from_the_internet_and_keep_the_last_saved_rate_when_it_fails(): void
+    {
+        $tool = $this->liveTool($this->platformAdmin());
+        [$owner, $organization] = $this->workspace('Live Rates Co');
+        $as = fn () => $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $as()->patchJson('/api/workspace-settings', ['currency' => 'JOD', 'currency_rates' => [['code' => 'USD', 'rate' => '0.5'], ['code' => 'XYZ', 'rate' => '2'], ['code' => 'EUR', 'rate' => '0.9', 'manual' => true]]])->assertOk()->assertJsonPath('currency_rates_auto', true);
+
+        $as()->postJson("/api/marketplace/tools/{$tool->id}/subscribe", ['plan' => 'free'])->assertCreated();
+        $installation = MarketplaceInstallation::query()->sole();
+        $release = $tool->releases()->first();
+        $release->forceFill(['manifest' => array_merge($release->manifest, ['permissions' => ['read_currency_rates']])])->save();
+        $rates = fn () => $as()->postJson("/api/marketplace/installations/{$installation->id}/gateway", ['capability' => 'currencies.rates']);
+
+        Http::fake(['open.er-api.com/*' => Http::response(['result' => 'success', 'rates' => ['USD' => 1.25, 'EUR' => 1.1]])]);
+        Artisan::call('currency:refresh-rates');
+        $rates()->assertOk()->assertJsonPath('data.rates.2.code', 'USD')->assertJsonPath('data.rates.2.rate', '0.8')->assertJsonPath('data.rates.3.rate', '2')->assertJsonPath('data.rates.1.rate', '0.9');
+        Http::assertSentCount(1);
+
+        $rates()->assertOk()->assertJsonPath('data.rates.2.rate', '0.8');
+        Http::assertSentCount(1);
+
+        $organization->refresh();
+        $preferences = $organization->preferences;
+        $preferences['currency_rates_checked_at'] = now()->subHours(7)->toIso8601String();
+        $organization->forceFill(['preferences' => $preferences])->save();
+
+        Http::fake(['open.er-api.com/*' => Http::response('down', 500)]);
+        $rates()->assertOk()->assertJsonPath('data.rates.2.rate', '0.8');
+    }
+
     public function test_antivirus_scan_blocks_flagged_packages_and_is_skipped_when_off(): void
     {
         $admin = $this->platformAdmin();
@@ -360,6 +519,92 @@ class MarketplaceTest extends TestCase
         Http::assertSent(fn ($request) => str_contains($request->url(), 'subscriptions/sub_1') && $request['cancel_at_period_end'] === 'false');
     }
 
+    public function test_uninstalling_a_card_subscription_cancels_it_at_stripe_and_keeps_the_tool_if_stripe_fails(): void
+    {
+        config(['billing.enabled' => true, 'billing.enforce_subscription' => false, 'billing.stripe.secret' => 'sk_test_x']);
+        $tool = $this->liveTool($this->platformAdmin());
+        [$owner, $organization] = $this->workspace('Leaver Co');
+        $as = fn () => $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+
+        $as()->postJson("/api/marketplace/tools/{$tool->id}/subscribe", ['plan' => 'free'])->assertCreated();
+        $installation = MarketplaceInstallation::query()->sole();
+        $installation->forceFill(['provider_subscription_id' => 'sub_9'])->save();
+
+        Http::fake(['*subscriptions/*' => Http::sequence()->push(['error' => ['message' => 'down']], 500)->push(['id' => 'sub_9'])]);
+        $as()->deleteJson("/api/marketplace/installations/{$installation->id}")->assertStatus(422);
+        $this->assertDatabaseHas('marketplace_installations', ['id' => $installation->id]);
+
+        $installation->forceFill(['requested_plan_key' => 'pro', 'requested_cycle' => 'monthly'])->save();
+        $as()->deleteJson("/api/marketplace/installations/{$installation->id}")->assertStatus(422)->assertJsonValidationErrors('installation');
+        Http::assertSentCount(1);
+        $installation->forceFill(['requested_plan_key' => null, 'requested_cycle' => null])->save();
+
+        $as()->deleteJson("/api/marketplace/installations/{$installation->id}")->assertOk();
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE' && str_contains($request->url(), 'subscriptions/sub_9'));
+        $this->assertDatabaseMissing('marketplace_installations', ['id' => $installation->id]);
+    }
+
+    public function test_invoice_reports_add_up_in_the_database_for_every_open_invoice(): void
+    {
+        [, $organization] = $this->workspace('Report Co');
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $zaid = Party::create(['type' => 'company', 'company_name' => 'Zaid', 'name' => 'Zaid']);
+        $amal = Party::create(['type' => 'company', 'company_name' => 'Amal', 'name' => 'Amal']);
+
+        $invoice = fn (string $number, Party $party, string $dueOffset, string $balance, string $currency = 'ILS') => FinancialDocument::create([
+            'kind' => 'sale_invoice', 'number' => $number, 'party_id' => $party->id, 'status' => 'issued', 'issue_date' => now()->subDays(100)->toDateString(),
+            'due_date' => now()->modify($dueOffset)->toDateString(), 'currency' => $currency, 'total' => $balance, 'paid_total' => '0', 'balance_due' => $balance, 'credit_total' => '0',
+        ]);
+
+        $invoice('S-1', $zaid, '+5 days', '100');
+        $invoice('S-2', $zaid, '-10 days', '200');
+        $invoice('S-3', $amal, '-45 days', '300');
+        $invoice('S-4', $amal, '-200 days', '400');
+        $invoice('S-5', $amal, '-10 days', '50', 'USD');
+
+        for ($i = 0; $i < 5100; $i++) {
+            $rows[] = ['organization_id' => $organization->id, 'kind' => 'sale_invoice', 'number' => 'B-'.$i, 'party_id' => $zaid->id, 'status' => 'issued', 'issue_date' => now()->toDateString(), 'due_date' => now()->toDateString(), 'currency' => 'EUR', 'total' => 1, 'paid_total' => 0, 'balance_due' => 1, 'credit_total' => 0, 'created_at' => now(), 'updated_at' => now()];
+        }
+        foreach (array_chunk($rows, 500) as $chunk) {
+            FinancialDocument::withoutGlobalScopes()->insert($chunk);
+        }
+
+        $gateway = app(MarketplaceGatewayService::class);
+        $call = fn (string $method, array $args = []) => (new ReflectionMethod($gateway, $method))->invoke($gateway, ...$args);
+
+        $aging = $call('aging')['currencies'];
+        $this->assertEquals([100.0, 200.0, 300.0, 0.0, 400.0], $aging['ILS']['buckets']);
+        $this->assertEquals(1000.0, $aging['ILS']['total']);
+        $this->assertEquals([0.0, 50.0, 0.0, 0.0, 0.0], $aging['USD']['buckets']);
+        $this->assertEquals(5100.0, $aging['EUR']['total']);
+
+        $debtors = $call('debtors')['currencies'];
+        $this->assertSame(['name' => 'Amal', 'outstanding' => 700.0], $debtors['ILS'][0]);
+        $this->assertSame(['name' => 'Zaid', 'outstanding' => 300.0], $debtors['ILS'][1]);
+
+        $csv = $call('export')['csv'];
+        $this->assertStringContainsString('ILS,"Amal",700.00', $csv);
+        $this->assertStringContainsString('EUR,"Zaid",5100.00', $csv);
+
+        $summary = $call('salesSummary', [['days' => 365]]);
+        $this->assertSame(5105, $summary['count']);
+        $this->assertSame('5100.0000', $summary['by_currency']['EUR']['total']);
+    }
+
+    public function test_a_trial_cannot_be_restarted_by_uninstalling_and_installing_again(): void
+    {
+        $tool = $this->liveTool($this->platformAdmin());
+        [$owner, $organization] = $this->workspace('Trial Co');
+        $as = fn () => $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+
+        $as()->postJson("/api/marketplace/tools/{$tool->id}/subscribe", ['plan' => 'pro', 'cycle' => 'monthly'])->assertCreated();
+        $this->assertNotNull(MarketplaceInstallation::query()->sole()->trial_ends_at);
+
+        $as()->deleteJson('/api/marketplace/installations/'.MarketplaceInstallation::query()->sole()->id)->assertOk();
+        $as()->postJson("/api/marketplace/tools/{$tool->id}/subscribe", ['plan' => 'pro', 'cycle' => 'monthly'])->assertCreated()->assertJsonPath('status', 'pending_payment');
+        $this->assertNull(MarketplaceInstallation::query()->sole()->trial_ends_at);
+    }
+
     public function test_card_payment_is_refused_when_stripe_is_not_configured(): void
     {
         config(['billing.enabled' => false]);
@@ -394,7 +639,7 @@ class MarketplaceTest extends TestCase
         $this->assertNotContains('dist/helper.js', array_column($this->actingAs($admin)->getJson("/admin/marketplace/releases/{$release->id}/files")->json('files'), 'path'));
     }
 
-    public function test_tool_appears_in_a_site_placement_only_when_declared_enabled_and_installed(): void
+    public function test_tool_appears_where_an_admin_places_it_and_vanishes_when_removed(): void
     {
         $admin = $this->platformAdmin();
         $tool = $this->liveTool($admin);
@@ -406,19 +651,22 @@ class MarketplaceTest extends TestCase
         $as()->getJson('/api/marketplace/placements?path=/app')->assertOk()->assertJsonCount(0, 'data');
         $as()->getJson('/api/marketplace/placements?path=/app/reports')->assertOk()->assertJsonCount(0, 'data');
 
-        $release = $tool->releases()->first();
-        $release->forceFill(['manifest' => array_merge($release->manifest, ['placements' => ['dashboard.widget']])])->save();
-        $as()->getJson('/api/marketplace/placements?path=/app')->assertOk()->assertJsonCount(0, 'data');
-
-        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => ['dashboard.widget']])->assertOk();
+        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => [['slot' => 'dashboard.widget', 'position' => 'top']]])->assertOk();
+        $as()->getJson('/api/marketplace/placements?path=/app')->assertJsonPath('data.0.position', 'top');
         $as()->getJson('/api/marketplace/placements?path=/app')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.installation_id', MarketplaceInstallation::query()->sole()->id);
         $as()->getJson('/api/marketplace')->assertOk()->assertJsonPath('data.tools.0.placements.0.slot', 'dashboard.widget')->assertJsonPath('data.tools.0.placements.0.path', '/app');
-        $release->forceFill(['manifest' => array_merge($release->manifest, ['placements' => ['dashboard.widget', 'site.global']])])->save();
-        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => ['dashboard.widget', 'site.global']])->assertOk();
+        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => [['slot' => 'dashboard.widget', 'position' => 'bottom'], ['slot' => 'site.global', 'position' => 'button']]])->assertOk();
         $as()->getJson('/api/marketplace/placements?path=/app/invoices/9/edit')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.slot', 'site.global');
         $as()->getJson('/api/marketplace/placements?path=/app')->assertOk()->assertJsonCount(2, 'data');
-        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => ['nope']])->assertStatus(422);
+        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => [['slot' => 'nope', 'position' => 'top']]])->assertStatus(422);
+        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => [['slot' => 'site.global', 'position' => 'sideways']]])->assertStatus(422);
 
+        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => []])->assertOk();
+        $as()->getJson('/api/marketplace/placements?path=/app')->assertOk()->assertJsonCount(0, 'data');
+        $as()->getJson('/api/marketplace')->assertOk()->assertJsonCount(0, 'data.tools.0.placements');
+
+        $this->actingAs($admin)->putJson("/admin/marketplace/tools/{$tool->id}", $payload + ['enabled_placements' => [['slot' => 'dashboard.widget', 'position' => 'bottom']]])->assertOk();
+        $as()->getJson('/api/marketplace/placements?path=/app')->assertOk()->assertJsonCount(1, 'data');
         MarketplaceInstallation::query()->sole()->forceFill(['enabled' => false])->save();
         $as()->getJson('/api/marketplace/placements?path=/app')->assertOk()->assertJsonCount(0, 'data');
     }
@@ -431,6 +679,11 @@ class MarketplaceTest extends TestCase
 
         $this->actingAs($admin)->get('/admin/marketplace')->assertOk()->assertInertia(fn ($page) => $page->component('Admin/Marketplace'));
         $this->actingAs($admin)->get("/admin/marketplace/tools/{$tool->id}")->assertOk()->assertInertia(fn ($page) => $page->component('Admin/MarketplaceTool')->where('toolId', $tool->id));
+        $this->actingAs($admin)->get('/admin/marketplace/guide')->assertOk()->assertInertia(fn ($page) => $page->component('Admin/MarketplaceGuide')->has('placements')->has('positions'));
+        $starter = $this->actingAs($admin)->get('/admin/marketplace/starter.zip')->assertOk();
+        $path = tempnam(sys_get_temp_dir(), 'starter').'.zip';
+        file_put_contents($path, $starter->baseResponse->getFile()->getContent());
+        $this->assertSame([], app(MarketplacePackageInspector::class)->inspect($path)['errors']);
         $this->actingAs($admin)->get("/admin/marketplace/releases/{$release->id}/editor")->assertOk()->assertInertia(fn ($page) => $page->component('Admin/MarketplaceEditor')->where('release.id', $release->id)->has('files'));
     }
 

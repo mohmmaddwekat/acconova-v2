@@ -1,7 +1,7 @@
 export type Check = { status: 'passed' | 'failed' | 'pending'; detail: string };
 export type Release = {
     id: number; version: string; status: string; checks: Record<string, Check>; permissions: string[]; notes: string | null;
-    package_name: string; package_size: number; previewed: boolean; published_at: string | null; created_at: string | null;
+    package_name: string; package_size: number; previewed: boolean; changelog: { en: string; ar: string }; published_at: string | null; created_at: string | null;
 };
 export type Feature = { key: string; name_en: string; name_ar: string | null };
 export type Plan = {
@@ -11,11 +11,11 @@ export type Plan = {
 export type Tool = {
     id: number; slug: string; name_en: string; name_ar: string | null; description_en: string | null; description_ar: string | null;
     systems: string[]; permissions: string[]; currency: string; license_scope: 'workspace' | 'user'; visibility: 'public' | 'private';
-    access: 'everyone' | 'selected' | 'plans'; allowed_account_plans: string[]; enabled_placements: string[]; declared_placements: string[]; organizations: { id: number; name: string }[];
+    access: 'everyone' | 'selected' | 'plans'; allowed_account_plans: string[]; enabled_placements: { slot: string; position: string }[]; declared_placements: string[]; organizations: { id: number; name: string }[];
     live_release_id: number | null; installs_count: number; features: Feature[]; plans: Plan[]; releases: Release[];
 };
 export type Pending = { id: number; organization: string | null; tool: string | null; plan_key: string; cycle: string | null; amount_minor: number | null; currency: string | null; method: string | null; reference: string | null; notes: string | null };
-export type Options = { systems: string[]; currencies: string[]; permissions: string[]; placements: Record<string, [string, string, number, string | null, string, string]>; accountPlans: { key: string; name: string }[] };
+export type Options = { systems: string[]; currencies: string[]; permissions: string[]; positions: string[]; placements: Record<string, [string, string, number, string | null, string, string]>; accountPlans: { key: string; name: string }[] };
 
 export const STATUS_LABELS: Record<string, [string, string]> = { draft: ['مسودة', 'Draft'], awaiting: ['بانتظار الاعتماد', 'Awaiting sign-off'], failed: ['فشل الفحص', 'Failed'], ready: ['جاهز للنشر', 'Ready'], live: ['منشور', 'Live'], previous: ['سابق', 'Previous'], rolled_back: ['متراجَع عنه', 'Rolled back'] };
 

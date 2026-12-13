@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Key/value settings a platform admin can change without a deployment.
@@ -20,10 +19,6 @@ class PlatformSetting extends Model
      */
     public static function snapshot(): array
     {
-        if (! Schema::hasTable('platform_settings')) {
-            return [];
-        }
-
         return Cache::remember(self::CACHE_KEY, 300, fn (): array => static::query()
             ->pluck('value', 'key')
             ->all());

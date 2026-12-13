@@ -4,7 +4,6 @@ namespace App\Services\Platform;
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
@@ -15,10 +14,6 @@ final class LoginHistory
     public static function record(User $user, string $channel = 'web'): void
     {
         try {
-            if (! Schema::hasTable('user_login_events')) {
-                return;
-            }
-
             $ip = request()->ip();
 
             $recent = DB::table('user_login_events')

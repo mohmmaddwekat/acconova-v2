@@ -7,9 +7,11 @@ use App\Models\FinancialDocument;
 use App\Models\Organization;
 use App\Models\PartyAdjustment;
 use App\Models\User;
+use App\Services\Finance\FinanceDocumentService;
 use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class PartyAdjustmentTest extends TestCase
@@ -170,6 +172,35 @@ class PartyAdjustmentTest extends TestCase
 
         $this->postJson("/api/parties/{$customerId}/adjustments/{$first}/void", ['reason' => 'خطأ'])->assertOk();
         $this->assertSame('100.0000', $invoice->fresh()->balance_due);
+    }
+
+    public function test_an_invoice_paid_by_a_payment_plus_a_discount_is_paid_not_overpaid(): void
+    {
+        $customerId = $this->seedWorkspace(['customer']);
+        $tenant = app(TenantContext::class);
+        $tenant->set(Organization::query()->firstOrFail(), OrganizationRole::Owner);
+        $organizationId = Organization::query()->firstOrFail()->id;
+        $invoice = FinancialDocument::create([
+            'party_id' => $customerId, 'kind' => 'sale_invoice', 'number' => 'INV-FLOAT', 'status' => 'issued',
+            'issue_date' => '2026-10-01', 'currency' => 'ILS', 'total' => '0.3', 'paid_total' => '0', 'balance_due' => '0.3', 'credit_total' => '0',
+        ]);
+        $movementId = DB::table('cash_movements')->insertGetId([
+            'organization_id' => $organizationId, 'party_id' => $customerId, 'number' => 'RC-FLOAT', 'direction' => 'in', 'status' => 'posted',
+            'category' => 'customer_payment', 'amount' => '0.1', 'currency' => 'ILS', 'movement_date' => '2026-10-02', 'method' => 'cash',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('cash_allocations')->insert([
+            'organization_id' => $organizationId, 'cash_movement_id' => $movementId, 'financial_document_id' => $invoice->id,
+            'amount' => '0.1', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        PartyAdjustment::factory()->create([
+            'organization_id' => $organizationId, 'party_id' => $customerId, 'financial_document_id' => $invoice->id, 'amount' => '0.2', 'created_by' => User::query()->firstOrFail()->id,
+        ]);
+
+        app(FinanceDocumentService::class)->recalculatePaymentState($invoice->fresh());
+
+        $this->assertSame('paid', $invoice->fresh()->status);
+        $this->assertSame('0.0000', $invoice->fresh()->credit_total);
     }
 
     public function test_a_difference_entry_can_be_edited_instead_of_voided_and_retyped(): void

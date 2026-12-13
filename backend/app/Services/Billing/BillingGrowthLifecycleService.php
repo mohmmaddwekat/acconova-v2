@@ -6,7 +6,6 @@ use App\Models\BillingAccount;
 use App\Models\BillingInvoice;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -18,10 +17,6 @@ final class BillingGrowthLifecycleService
 
     public function process(Organization $organization): void
     {
-        if (! Schema::hasTable('billing_growth_profiles')) {
-            return;
-        }
-
         $organizationId = (int) $organization->id;
         $account = BillingAccount::query()
             ->where('organization_id', $organizationId)

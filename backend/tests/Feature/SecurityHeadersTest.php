@@ -26,6 +26,14 @@ class SecurityHeadersTest extends TestCase
         $this->assertStringContainsString("base-uri 'self'", $policy);
     }
 
+    /** Marketplace tools run in a sandboxed frame; this directive is what stops one from navigating itself to another site. */
+    public function test_frames_may_only_navigate_to_this_site(): void
+    {
+        $policy = (string) $this->get('/login')->headers->get('Content-Security-Policy');
+
+        $this->assertStringContainsString("frame-src 'self' blob:", $policy);
+    }
+
     public function test_the_oauth_consent_screen_is_left_out_of_the_strict_policy(): void
     {
         $policy = (string) $this->get('/oauth/authorize')->headers->get('Content-Security-Policy');

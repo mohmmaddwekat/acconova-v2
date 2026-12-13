@@ -45,17 +45,23 @@ final class MarketplaceRuntimeService
 
         $installation = MarketplaceInstallation::query()->with('tool')->find((int) ($data['i'] ?? 0));
 
-        if ($installation === null || ! $installation->enabled || ! $installation->isUsable()) {
+        $release = $installation === null ? null : $this->releaseFor($installation);
+
+        return $release === null ? null : ['installation' => $installation, 'release' => $release];
+    }
+
+    /** The approved release an installation runs, or null when the tool is off, unpaid, or its release is withdrawn. */
+    public function releaseFor(MarketplaceInstallation $installation): ?MarketplaceRelease
+    {
+        if (! $installation->enabled || ! $installation->isUsable()) {
             return null;
         }
 
-        $release = $installation->tool->releases()
+        return $installation->tool->releases()
             ->where('version', $installation->version)
             ->whereIn('status', ['live', 'previous'])
             ->whereNotNull('permissions_approved_at')
             ->first();
-
-        return $release === null ? null : ['installation' => $installation, 'release' => $release];
     }
 
     /** @return array{body: string, mime: string}|null */

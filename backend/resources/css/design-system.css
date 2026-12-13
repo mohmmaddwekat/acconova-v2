@@ -1523,3 +1523,51 @@ html[data-ac-resolved-theme='dark'] .ac-settings-paper {
         border-color: #e2e8f0 !important;
     }
 }
+
+/*
+ * Dark navigation rail (Shopify-style frame). Scoped custom properties so every
+ * token used inside the rail resolves to the dark palette in both themes.
+ */
+.ac-rail-dark {
+    --ac-text: #f3f4f6;
+    --ac-text-soft: #d5d8de;
+    --ac-text-muted: #9aa1ad;
+    --ac-line: rgba(255, 255, 255, 0.09);
+    --ac-line-strong: rgba(255, 255, 255, 0.16);
+    --ac-button-hover-bg: rgba(255, 255, 255, 0.08);
+    --ac-bg-soft: rgba(255, 255, 255, 0.08);
+    --ac-surface: #23272e;
+    --ac-surface-soft: rgba(255, 255, 255, 0.06);
+    --ac-chrome: #15181d;
+    background-color: #15181d;
+    color: #f3f4f6;
+}
+
+/* Thin dark scrollbars inside the rail (Shopify-style). */
+.ac-rail-dark,
+.ac-rail-dark * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.ac-rail-dark ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.ac-rail-dark ::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.ac-rail-dark ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+}
+
+.ac-rail-dark ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.ac-rail-dark ::-webkit-scrollbar-button {
+    display: none;
+}

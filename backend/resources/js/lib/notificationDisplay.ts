@@ -24,6 +24,7 @@ export function noticeTitle(
         payment_soon: ['دفعة قريبة', 'Payment due soon'],
         payment_recorded: ['تم تسجيل دفعة', 'Payment recorded'],
         collection_alert: ['عميل متأخر بالدفع', 'Customer late on payment'],
+        product_update: ['جديد في AccoNova', 'New in AccoNova'],
     };
 
     if (titles[notice.kind]) {
@@ -57,6 +58,14 @@ function firstText(data: NotificationData, keys: string[]): string {
 
 export function notificationDisplay(notice: { kind: string; data?: NotificationData }, ar: boolean) {
     const kind = noticeTitle(notice, ar);
+    if (notice.kind === 'product_update') {
+        const phase = notice.data?.phase === 'coming_soon' ? (ar ? 'قريباً: ' : 'Coming soon: ') : '';
+        const title = firstText(notice.data, [ar ? 'title_ar' : 'title_en', 'title_en', 'title_ar']);
+        const body = firstText(notice.data, [ar ? 'body_ar' : 'body_en', 'body_en', 'body_ar']);
+
+        return { title: kind, name: phase + title, detail: body, amount: '' };
+    }
+
     const name = firstText(notice.data, ['name', 'title', 'subject', 'label', 'product_name', 'party_name', 'party', 'document_number', 'number']);
     const detail = notice.kind === 'collection_alert'
         ? collectionAlertDetail(notice.data, ar)

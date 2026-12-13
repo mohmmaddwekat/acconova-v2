@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { ExternalLink, Globe2 } from 'lucide-react';
 import { useEffect, type PropsWithChildren } from 'react';
 
+import { AdminHeaderControls } from '@/components/navigation/AdminHeaderControls';
 import { AdminNotificationBell } from '@/components/navigation/AdminNotificationBell';
 import { AdminSidebar } from '@/components/navigation/AdminSidebar';
 import { useLocale } from '@/lib/i18n';
@@ -137,6 +138,7 @@ export function AdminShell({
                         >
                             <ExternalLink size={14} /> {text('فتح التطبيق', 'Open app')}
                         </Link>
+                        <AdminHeaderControls />
                         <AdminNotificationBell counts={counts} />
                     </div>
 

@@ -461,6 +461,20 @@ final class StripeBillingGateway
         $this->post('/v1/subscriptions/'.rawurlencode($subscriptionId), ['cancel_at_period_end' => $cancel ? 'true' : 'false']);
     }
 
+    /** Ends a subscription now. Used when the thing it paid for is removed. */
+    public function cancelSubscription(string $subscriptionId): void
+    {
+        $this->ensureConfigured();
+
+        try {
+            $this->client()->delete($this->url('/v1/subscriptions/'.rawurlencode($subscriptionId)))->throw();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            throw new RuntimeException('The billing service is temporarily unavailable.', previous: $exception);
+        }
+    }
+
     private function ensureConfigured(): void
     {
         if (! $this->configured()) {

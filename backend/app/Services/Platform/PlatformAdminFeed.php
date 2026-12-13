@@ -11,7 +11,6 @@ use App\Models\PlatformStaffCommission;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Activity feed for platform admins, assembled from the records the platform
@@ -84,52 +83,44 @@ final class PlatformAdminFeed
                 'user:'.$user->id, 'user_registered', $user->created_at, '/admin/users', $user->name, $user->email,
             )));
 
-        if (Schema::hasTable('billing_manual_payments')) {
-            BillingManualPayment::query()->with('organization:id,name')->latest('id')->limit(self::PER_SOURCE)->get()
-                ->each(function (BillingManualPayment $payment) use ($events): void {
-                    $isPending = $payment->status === 'pending';
-                    $at = $isPending ? ($payment->requested_at ?? $payment->created_at) : ($payment->confirmed_at ?? $payment->created_at);
+        BillingManualPayment::query()->with('organization:id,name')->latest('id')->limit(self::PER_SOURCE)->get()
+            ->each(function (BillingManualPayment $payment) use ($events): void {
+                $isPending = $payment->status === 'pending';
+                $at = $isPending ? ($payment->requested_at ?? $payment->created_at) : ($payment->confirmed_at ?? $payment->created_at);
 
-                    if (! in_array($payment->status, ['pending', 'confirmed'], true) || ! $at) {
-                        return;
-                    }
+                if (! in_array($payment->status, ['pending', 'confirmed'], true) || ! $at) {
+                    return;
+                }
 
-                    $events->push($this->event(
-                        'payment:'.$payment->id.':'.$payment->status,
-                        $isPending ? 'manual_payment_requested' : 'manual_payment_confirmed',
-                        $at,
-                        '/admin/manual-payments',
-                        (string) $payment->organization?->name,
-                        null,
-                        (int) $payment->amount_minor,
-                        (string) $payment->currency,
-                    ));
-                });
-        }
+                $events->push($this->event(
+                    'payment:'.$payment->id.':'.$payment->status,
+                    $isPending ? 'manual_payment_requested' : 'manual_payment_confirmed',
+                    $at,
+                    '/admin/manual-payments',
+                    (string) $payment->organization?->name,
+                    null,
+                    (int) $payment->amount_minor,
+                    (string) $payment->currency,
+                ));
+            });
 
-        if (Schema::hasTable('marketing_contact_messages')) {
-            MarketingContactMessage::query()->latest('id')->limit(self::PER_SOURCE)->get()
-                ->each(fn (MarketingContactMessage $message) => $events->push($this->event(
-                    'contact:'.$message->id, 'contact_message', $message->created_at, '/admin/contacts', $message->name, $message->subject,
-                )));
-        }
+        MarketingContactMessage::query()->latest('id')->limit(self::PER_SOURCE)->get()
+            ->each(fn (MarketingContactMessage $message) => $events->push($this->event(
+                'contact:'.$message->id, 'contact_message', $message->created_at, '/admin/contacts', $message->name, $message->subject,
+            )));
 
-        if (Schema::hasTable('billing_accounts')) {
-            BillingAccount::query()->with('organization:id,name')->whereIn('status', ['past_due', 'unpaid'])
-                ->latest('updated_at')->limit(self::PER_SOURCE)->get()
-                ->each(fn (BillingAccount $account) => $events->push($this->event(
-                    'billing:'.$account->id.':'.$account->status, 'payment_problem', $account->updated_at, '/admin/subscriptions', (string) $account->organization?->name, $account->status,
-                )));
-        }
+        BillingAccount::query()->with('organization:id,name')->whereIn('status', ['past_due', 'unpaid'])
+            ->latest('updated_at')->limit(self::PER_SOURCE)->get()
+            ->each(fn (BillingAccount $account) => $events->push($this->event(
+                'billing:'.$account->id.':'.$account->status, 'payment_problem', $account->updated_at, '/admin/subscriptions', (string) $account->organization?->name, $account->status,
+            )));
 
-        if (Schema::hasTable('platform_staff_commissions')) {
-            PlatformStaffCommission::query()->with(['staff:id,name', 'organization:id,name'])->latest('id')->limit(self::PER_SOURCE)->get()
-                ->each(fn (PlatformStaffCommission $commission) => $events->push($this->event(
-                    'commission:'.$commission->id, 'commission_earned', $commission->earned_at, '/admin/team',
-                    (string) $commission->staff?->name, (string) $commission->organization?->name,
-                    $commission->commission_minor, $commission->currency,
-                )));
-        }
+        PlatformStaffCommission::query()->with(['staff:id,name', 'organization:id,name'])->latest('id')->limit(self::PER_SOURCE)->get()
+            ->each(fn (PlatformStaffCommission $commission) => $events->push($this->event(
+                'commission:'.$commission->id, 'commission_earned', $commission->earned_at, '/admin/team',
+                (string) $commission->staff?->name, (string) $commission->organization?->name,
+                $commission->commission_minor, $commission->currency,
+            )));
 
         $allowed = $viewer ? PlatformAccess::keysFor($viewer) : null;
 

@@ -32,6 +32,7 @@ import {
     Package,
     Pencil,
     Search,
+    Settings2,
     ShieldCheck,
     Sparkles,
     UserCog,
@@ -40,17 +41,20 @@ import {
     X,
 } from 'lucide-react';
 import {
+    Fragment,
     useEffect,
     useMemo,
     useState,
     type FormEvent,
+    type ReactNode,
 } from 'react';
 import { Select } from '@/components/ui/Select';
 
 type RolesView =
     | 'members'
     | 'assignment'
-    | 'roles';
+    | 'roles'
+    | 'customization';
 
 type Role = {
     id: number;
@@ -928,9 +932,41 @@ export default function RolesPage() {
 }
 
 /**
+ * Roles & permissions without the page chrome, for embedding in Settings.
+ */
+export function RolesPanel({
+    customizationTab,
+}: {
+    customizationTab?: ReactNode;
+}) {
+    const {
+        workspace,
+    } =
+        usePage<AppPageProps>().props;
+
+    return (
+        <RoleWorkspace
+            embedded
+            customizationTab={customizationTab}
+            key={
+                workspace
+                    .activeOrganization
+                    ?.id
+            }
+        />
+    );
+}
+
+/**
  * Render custom roles, employee promotion, and protected Owner information.
  */
-function RoleWorkspace() {
+function RoleWorkspace({
+    embedded = false,
+    customizationTab,
+}: {
+    embedded?: boolean;
+    customizationTab?: ReactNode;
+}) {
     const locale =
         useLocale();
 
@@ -2289,16 +2325,20 @@ function RoleWorkspace() {
         }
     }
 
-    return (
-        <AppShell>
-            <Head
-                title={
-                    copy.title
-                }
-            />
+    const Shell = embedded ? Fragment : AppShell;
 
-            <main className="mx-auto w-full max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 lg:px-7">
-                <header className="rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-5 py-4 sm:px-6">
+    return (
+        <Shell>
+            {! embedded && (
+                <Head
+                    title={
+                        copy.title
+                    }
+                />
+            )}
+
+            <main className={embedded ? 'w-full space-y-4' : 'mx-auto w-full max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 lg:px-7'}>
+                {! embedded && <header className="rounded-[20px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-5 py-4 sm:px-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="flex items-center gap-3">
                             <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-bg)] text-[var(--ac-accent)]">
@@ -2316,7 +2356,7 @@ function RoleWorkspace() {
                             </div>
                         </div>
                     </div>
-                </header>
+                </header>}
 
                 {! allowed ? (
                     <div className="rounded-[22px] border border-amber-500/20 bg-amber-500/10 p-5 text-sm text-[var(--ac-text-soft)]">
@@ -2365,7 +2405,7 @@ function RoleWorkspace() {
                             </div>
                         )}
 
-                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        <div className={workspaceView === 'customization' ? 'hidden' : 'grid gap-3 sm:grid-cols-2 xl:grid-cols-4'}>
                             <SummaryCard
                                 icon={
                                     Sparkles
@@ -2447,6 +2487,15 @@ function RoleWorkspace() {
                                         ? 'تصميم الأدوار'
                                         : 'Role designer',
                                 ],
+                                ...(customizationTab
+                                    ? [[
+                                        'customization',
+                                        Settings2,
+                                        ar
+                                            ? 'تخصيص النظام'
+                                            : 'Customization',
+                                    ] as const]
+                                    : []),
                             ] as const).map(
                                 ([
                                     view,
@@ -2477,6 +2526,8 @@ function RoleWorkspace() {
                                 ),
                             )}
                         </nav>
+
+                        {workspaceView === 'customization' && customizationTab}
 
                         {workspaceView === 'members' && (
                         <MemberAccessMatrix
@@ -3624,7 +3675,7 @@ function RoleWorkspace() {
                     void revokeMember()
                 }
             />
-        </AppShell>
+        </Shell>
     );
 }
 
@@ -3720,6 +3771,9 @@ function MemberAccessMatrix({
 
     const [expandedGroups, setExpandedGroups] =
         useState<string[]>([]);
+
+    const [showAllGroups, setShowAllGroups] =
+        useState(false);
 
     useEffect(() => {
         if (
@@ -4414,7 +4468,11 @@ function MemberAccessMatrix({
                         </div>
 
                         <div className="flex max-h-[640px] flex-col gap-1.5 overflow-auto p-3">
-                            {permissionGroups.map(
+                            {permissionGroups.filter(
+                                group => group.permissions.some(
+                                    permission => permissionKeys.includes(permission),
+                                ),
+                            ).slice(0, showAllGroups ? undefined : 5).map(
                                 group => {
                                     const available =
                                         group.permissions.filter(
@@ -4606,6 +4664,34 @@ function MemberAccessMatrix({
                                     );
                                 },
                             )}
+
+                            {(() => {
+                                const total = permissionGroups.filter(
+                                    group => group.permissions.some(
+                                        permission => permissionKeys.includes(permission),
+                                    ),
+                                ).length;
+
+                                if (total <= 5) {
+                                    return null;
+                                }
+
+                                return (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAllGroups(current => ! current)}
+                                        className="mt-1 flex h-10 shrink-0 items-center justify-center gap-2 rounded-[12px] border border-dashed border-[var(--ac-line-strong)] text-xs font-semibold text-[var(--ac-accent)] transition hover:bg-[var(--ac-accent-soft)]"
+                                    >
+                                        {showAllGroups
+                                            ? (ar ? 'عرض أقل' : 'Show less')
+                                            : (ar ? 'عرض باقي الوحدات (' + (total - 5) + ')' : 'Show remaining modules (' + (total - 5) + ')')}
+                                        <ChevronDown
+                                            size={14}
+                                            className={showAllGroups ? 'rotate-180' : ''}
+                                        />
+                                    </button>
+                                );
+                            })()}
 
                             {selected.access_mode === 'built_in' && (
                                 <div className="mt-2 hidden rounded-[15px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] p-4 text-xs leading-5 text-[var(--ac-text-muted)] xl:block">

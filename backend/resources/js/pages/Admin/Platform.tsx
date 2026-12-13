@@ -1,3 +1,4 @@
+import { refreshPlatformCounts } from '@/lib/platformCounts';
 import { GiftDaysDialog } from '@/components/admin/GiftDaysDialog';
 import { PlatformSettingsForms, type PlatformSettingsData } from '@/components/admin/PlatformSettingsForms';
 import { PasswordInput } from '@/components/ui/PasswordInput';
@@ -271,6 +272,7 @@ export default function PlatformAdmin(props: Props) {
             setContacts(current => current.map(item => item.id === id
                 ? { ...item, ...response.data }
                 : item));
+            refreshPlatformCounts();
         } finally {
             setBusyContact(null);
         }

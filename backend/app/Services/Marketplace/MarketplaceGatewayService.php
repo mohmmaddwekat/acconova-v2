@@ -10,8 +10,8 @@ use App\Models\Organization;
 use App\Models\Party;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Finance\CurrencyRateRefresher;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
-use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -34,6 +34,9 @@ final class MarketplaceGatewayService
         'sales.summary' => ['read_sales', null, 'finance.sales.view'],
         'parties.list' => ['read_parties', null, 'parties.view'],
         'products.list' => ['read_inventory', null, 'products.view'],
+        'products.margins' => ['read_costs', null, 'products.view'],
+        'settings.bank_accounts' => ['read_settings', null, null],
+        'currencies.rates' => ['read_currency_rates', null, null],
     ];
 
     public function __construct(private readonly MarketplaceFeatureGate $gate) {}
@@ -76,6 +79,9 @@ final class MarketplaceGatewayService
             'sales.summary' => $this->salesSummary($params),
             'parties.list' => $this->parties($params),
             'products.list' => $this->products($params),
+            'products.margins' => $this->productMargins($params),
+            'settings.bank_accounts' => $this->bankAccounts($organization),
+            'currencies.rates' => $this->currencyRates($organization),
         };
     }
 
@@ -115,25 +121,29 @@ final class MarketplaceGatewayService
         ])->all()];
     }
 
-    /** @return Collection<int, FinancialDocument> */
-    private function openInvoices(): Collection
-    {
-        return FinancialDocument::query()->where('kind', 'sale_invoice')->where('balance_due', '>', 0)->with('party:id,name')
-            ->limit(5000)->get(['id', 'party_id', 'currency', 'issue_date', 'due_date', 'balance_due']);
-    }
-
-    /** @return array<string, mixed> */
+    /**
+     * Open balances per currency, split into "not due" and 1-30, 31-60, 61-90, 90+ days late. The database does the
+     * adding, so every open invoice counts however many there are.
+     *
+     * @return array<string, mixed>
+     */
     private function aging(): array
     {
         $today = now()->startOfDay();
+        $due = 'COALESCE(due_date, issue_date)';
+        $bucket = "CASE WHEN {$due} >= ? THEN 0 WHEN {$due} >= ? THEN 1 WHEN {$due} >= ? THEN 2 WHEN {$due} >= ? THEN 3 ELSE 4 END";
+        $edges = [$today->toDateString(), $today->subDays(30)->toDateString(), $today->subDays(60)->toDateString(), $today->subDays(90)->toDateString()];
+
+        $rows = FinancialDocument::query()->where('kind', 'sale_invoice')->where('balance_due', '>', 0)
+            ->selectRaw("currency, {$bucket} as bucket, SUM(balance_due) as outstanding", $edges)
+            ->groupBy('currency', 'bucket')->get();
+
         $out = [];
 
-        foreach ($this->openInvoices() as $d) {
-            $days = (int) ($d->due_date ?? $d->issue_date)->startOfDay()->diffInDays($today, false);
-            $bucket = $days <= 0 ? 0 : ($days <= 30 ? 1 : ($days <= 60 ? 2 : ($days <= 90 ? 3 : 4)));
-            $out[$d->currency] ??= ['buckets' => [0.0, 0.0, 0.0, 0.0, 0.0], 'total' => 0.0];
-            $out[$d->currency]['buckets'][$bucket] += (float) $d->balance_due;
-            $out[$d->currency]['total'] += (float) $d->balance_due;
+        foreach ($rows as $row) {
+            $out[$row->currency] ??= ['buckets' => [0.0, 0.0, 0.0, 0.0, 0.0], 'total' => 0.0];
+            $out[$row->currency]['buckets'][(int) $row->bucket] = (float) $row->outstanding;
+            $out[$row->currency]['total'] = round($out[$row->currency]['total'] + (float) $row->outstanding, 4);
         }
 
         return ['currencies' => $out];
@@ -142,11 +152,14 @@ final class MarketplaceGatewayService
     /** @return array<string, array<string, float>> outstanding per customer, grouped by currency */
     private function debtorTotals(): array
     {
+        $rows = FinancialDocument::query()->where('kind', 'sale_invoice')->where('balance_due', '>', 0)
+            ->selectRaw('currency, party_id, SUM(balance_due) as outstanding')->groupBy('currency', 'party_id')->get();
+        $names = Party::query()->whereIn('id', $rows->pluck('party_id')->filter()->unique()->all())->pluck('name', 'id');
         $totals = [];
 
-        foreach ($this->openInvoices() as $d) {
-            $name = $d->party?->name ?? '-';
-            $totals[$d->currency][$name] = ($totals[$d->currency][$name] ?? 0) + (float) $d->balance_due;
+        foreach ($rows as $row) {
+            $name = (string) ($names[$row->party_id] ?? '-');
+            $totals[$row->currency][$name] = ($totals[$row->currency][$name] ?? 0) + (float) $row->outstanding;
         }
 
         return $totals;
@@ -188,14 +201,15 @@ final class MarketplaceGatewayService
 
         $rows = FinancialDocument::query()
             ->where('kind', 'sale_invoice')
-            ->whereDate('issue_date', '>=', now()->subDays($days)->toDateString())
-            ->get(['currency', 'total', 'paid_total', 'balance_due']);
+            ->where('issue_date', '>=', now()->subDays($days)->toDateString())
+            ->selectRaw('currency, COUNT(*) as invoices, SUM(total) as total, SUM(paid_total) as paid, SUM(balance_due) as outstanding')
+            ->groupBy('currency')->get();
 
-        return ['days' => $days, 'count' => $rows->count(), 'by_currency' => $rows->groupBy('currency')->map(fn ($group): array => [
-            'total' => number_format((float) $group->sum('total'), 4, '.', ''),
-            'paid' => number_format((float) $group->sum('paid_total'), 4, '.', ''),
-            'outstanding' => number_format((float) $group->sum('balance_due'), 4, '.', ''),
-        ])->all()];
+        return ['days' => $days, 'count' => (int) $rows->sum('invoices'), 'by_currency' => $rows->mapWithKeys(fn ($row): array => [$row->currency => [
+            'total' => number_format((float) $row->total, 4, '.', ''),
+            'paid' => number_format((float) $row->paid, 4, '.', ''),
+            'outstanding' => number_format((float) $row->outstanding, 4, '.', ''),
+        ]])->all()];
     }
 
     /**
@@ -217,6 +231,67 @@ final class MarketplaceGatewayService
             'type' => $p->type?->value,
             'email' => $p->email,
             'phone' => $p->phone,
+        ])->all()];
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    /**
+     * The workspace currency (rate 1) and the rates its owner keeps in Settings, each as how much of the base currency one unit is worth.
+     *
+     * @return array<string, mixed>
+     */
+    private function currencyRates(Organization $organization): array
+    {
+        app(CurrencyRateRefresher::class)->refreshIfDue($organization);
+        $organization->refresh();
+        $preferences = $organization->preferences ?? [];
+        $base = strtoupper((string) ($preferences['currency'] ?? 'ILS'));
+
+        return ['base' => $base, 'rates' => collect([['code' => $base, 'rate' => '1', 'updated_at' => null]])->merge(collect((array) ($preferences['currency_rates'] ?? []))->map(fn (array $row): array => [
+            'code' => (string) ($row['code'] ?? ''),
+            'rate' => (string) ($row['rate'] ?? '0'),
+            'updated_at' => $row['updated_at'] ?? null,
+        ]))->values()->all()];
+    }
+
+    /**
+     * The bank accounts the workspace prints on its documents.
+     *
+     * @return array<string, mixed>
+     */
+    private function bankAccounts(Organization $organization): array
+    {
+        return ['bank_accounts' => collect((array) (($organization->preferences ?? [])['bank_accounts'] ?? []))->map(fn (array $account): array => [
+            'id' => (string) ($account['id'] ?? ''),
+            'bank_name' => (string) ($account['bank_name'] ?? ''),
+            'account_name' => (string) ($account['account_name'] ?? ''),
+            'iban' => (string) ($account['iban'] ?? ''),
+            'account_number' => (string) ($account['account_number'] ?? ''),
+            'is_primary' => (bool) ($account['is_primary'] ?? false),
+        ])->values()->all()];
+    }
+
+    /**
+     * Selling price against cost for products that have a cost, so a tool can work out margins.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    private function productMargins(array $params): array
+    {
+        $products = Product::query()->whereNotNull('cost_price')->where('unit_price', '>', 0)->orderBy('name')->limit($this->limit($params))->get();
+
+        return ['products' => $products->map(fn (Product $p): array => [
+            'id' => $p->id,
+            'name' => $p->name,
+            'sku' => $p->sku,
+            'unit' => $p->unit,
+            'unit_price' => (string) $p->unit_price,
+            'cost_price' => (string) $p->cost_price,
+            'margin_percent' => number_format(((float) $p->unit_price - (float) $p->cost_price) / (float) $p->unit_price * 100, 2, '.', ''),
         ])->all()];
     }
 

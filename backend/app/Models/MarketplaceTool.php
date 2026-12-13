@@ -23,6 +23,25 @@ class MarketplaceTool extends Model
         ];
     }
 
+    /**
+     * Where an admin put this tool in the site: a place plus a position (top, bottom or a toolbar button).
+     * Older records stored only the place name, which means the bottom of that page.
+     *
+     * @return list<array{slot: string, position: string}>
+     */
+    public function placementRules(): array
+    {
+        $known = (array) config('marketplace.placements');
+
+        return collect((array) $this->enabled_placements)
+            ->map(fn (mixed $rule): array => is_array($rule)
+                ? ['slot' => (string) ($rule['slot'] ?? ''), 'position' => (string) ($rule['position'] ?? 'bottom')]
+                : ['slot' => (string) $rule, 'position' => 'bottom'])
+            ->filter(fn (array $rule): bool => isset($known[$rule['slot']]) && in_array($rule['position'], (array) config('marketplace.positions'), true))
+            ->values()
+            ->all();
+    }
+
     /** @return HasMany<MarketplaceFeature, $this> */
     public function features(): HasMany
     {

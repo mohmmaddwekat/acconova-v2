@@ -10,7 +10,7 @@ import {
 
 import { AiSidekick } from '@/components/ai/AiSidekick';
 import { GoogleImportSourceBar } from '@/components/imports/GoogleImportSourceBar';
-import { MarketplaceSlot } from '@/components/marketplace/MarketplaceSlot';
+import { MarketplaceProvider, MarketplaceZone } from '@/components/marketplace/MarketplaceSlot';
 import { CommandRail } from '@/components/navigation/CommandRail';
 import { PlatformAnnouncementBar } from '@/components/navigation/PlatformAnnouncementBar';
 import { ContextBar } from '@/components/navigation/ContextBar';
@@ -42,6 +42,9 @@ export function AppShell({ children }: PropsWithChildren) {
     const liveAr = useLocale() === 'ar';
 
     const currentPath = page.url.split('?')[0];
+    const organizationRole = (page.props as { workspace?: { activeOrganization?: { role?: string } | null } }).workspace?.activeOrganization?.role ?? '';
+    const settingsMode = currentPath.startsWith('/app/settings') && ['owner', 'admin'].includes(organizationRole);
+    const showsTools = currentPath.startsWith('/app') && ! currentPath.startsWith('/app/marketplace');
     const supportsGoogleImportSource = currentPath.endsWith('/import')
         || currentPath === '/app/finance/bank-reconciliation';
 
@@ -191,7 +194,7 @@ export function AppShell({ children }: PropsWithChildren) {
     }, []);
 
     return (
-        <div className="ac-app-shell relative min-h-dvh min-w-0 overflow-x-clip bg-[var(--ac-bg)] text-[var(--ac-text)]">
+        <div className="ac-app-shell relative min-h-dvh min-w-0 overflow-x-clip bg-[var(--ac-bg)] text-[var(--ac-text)] md:bg-[#15181d]">
             {livePending && (
                 <div
                     role="status"
@@ -232,22 +235,25 @@ export function AppShell({ children }: PropsWithChildren) {
 
             <div
                 className={[
-                    'min-h-dvh min-w-0 transition-[padding] duration-300 ease-out md:pe-[var(--ac-ai-width,0px)]',
-                    railExpanded
-                        ? 'md:ps-[248px]'
-                        : 'md:ps-[84px]',
+                    'min-h-dvh min-w-0 transition-[padding] duration-300 ease-out md:h-dvh md:overflow-hidden md:py-1.5 md:pe-[calc(var(--ac-ai-width,0px)+6px)]',
+                    settingsMode
+                        ? 'md:ps-[280px]'
+                        : railExpanded
+                            ? 'md:ps-[232px]'
+                            : 'md:ps-[64px]',
                 ].join(' ')}
             >
-                <PlatformAnnouncementBar />
+                <div scroll-region="" className="min-h-dvh min-w-0 bg-[var(--ac-bg)] md:h-[calc(100dvh-12px)] md:min-h-0 md:overflow-y-auto md:overflow-x-clip md:rounded-[16px]">
+                    <PlatformAnnouncementBar />
 
-                <ContextBar
-                    onOpenNavigation={() => setMobileNavigationOpen(true)}
-                />
+                    <ContextBar
+                        onOpenNavigation={() => setMobileNavigationOpen(true)}
+                    />
 
-                <div className="min-w-0">
-                    {supportsGoogleImportSource && <GoogleImportSourceBar />}
-                    {children}
-                    {currentPath.startsWith('/app') && ! currentPath.startsWith('/app/marketplace') && <MarketplaceSlot />}
+                    <div className="min-w-0">
+                        {supportsGoogleImportSource && <GoogleImportSourceBar />}
+                        {showsTools ? <MarketplaceProvider><MarketplaceZone position="top" />{children}<MarketplaceZone position="bottom" /></MarketplaceProvider> : children}
+                    </div>
                 </div>
             </div>
 

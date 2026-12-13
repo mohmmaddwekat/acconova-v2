@@ -228,14 +228,58 @@ final class MarketplacePackageInspector
 
         $placements = [];
 
-        foreach ((array) ($manifest['placements'] ?? []) as $slot) {
+        $positions = [];
+
+        foreach ((array) ($manifest['placements'] ?? []) as $entry) {
+            $slot = is_array($entry) ? ($entry['slot'] ?? null) : $entry;
+            $position = is_array($entry) ? (string) ($entry['position'] ?? 'bottom') : 'bottom';
+
             if (! is_string($slot) || ! array_key_exists($slot, (array) config('marketplace.placements'))) {
                 $errors[] = 'Unknown placement: '.(is_string($slot) ? $slot : 'invalid');
 
                 continue;
             }
 
+            if (! in_array($position, (array) config('marketplace.positions'), true)) {
+                $errors[] = 'Unknown position for '.$slot.': '.$position;
+
+                continue;
+            }
+
             $placements[] = $slot;
+            $positions[$slot] = $position;
+        }
+
+        $plans = [];
+
+        foreach ((array) ($manifest['plans'] ?? []) as $plan) {
+            $planKey = (string) (is_array($plan) ? ($plan['key'] ?? '') : '');
+            $billing = (string) (is_array($plan) ? ($plan['billing_type'] ?? 'free') : '');
+            $planFeatures = is_array($plan) ? array_values(array_map('strval', (array) ($plan['features'] ?? []))) : [];
+
+            if (preg_match('/^[a-z0-9_-]{2,30}$/', $planKey) !== 1 || isset($plans[$planKey]) || ! in_array($billing, ['free', 'once', 'subscription'], true)) {
+                $errors[] = 'Every plan needs a unique key and a billing_type of free, once or subscription.';
+
+                continue;
+            }
+
+            if (array_diff($planFeatures, array_keys($features)) !== []) {
+                $errors[] = 'Plan '.$planKey.' lists a feature the tool does not declare.';
+
+                continue;
+            }
+
+            $planName = $this->localized($plan['name'] ?? null);
+            $plans[$planKey] = [
+                'key' => $planKey,
+                'name' => $planName['en'] === '' ? ['en' => $planKey, 'ar' => null] : $planName,
+                'billing_type' => $billing,
+                'features' => $planFeatures,
+                'monthly' => max(0, (float) ($plan['monthly'] ?? 0)),
+                'yearly' => max(0, (float) ($plan['yearly'] ?? 0)),
+                'once' => max(0, (float) ($plan['once'] ?? 0)),
+                'trial_days' => max(0, min(90, (int) ($plan['trial_days'] ?? 0))),
+            ];
         }
 
         $dependencies = array_map('strval', array_keys((array) ($manifest['dependencies'] ?? [])));
@@ -250,10 +294,31 @@ final class MarketplacePackageInspector
             'permissions' => $permissions,
             'systems' => $systems,
             'features' => array_values($features),
+            'help' => ['en' => $this->help($manifest['help']['en'] ?? null), 'ar' => $this->help($manifest['help']['ar'] ?? null)],
+            'changelog' => $this->localized(is_string($manifest['changelog'] ?? null) ? ['en' => $manifest['changelog']] : ($manifest['changelog'] ?? null)),
             'tests' => array_values(array_filter(array_map('strval', (array) ($manifest['tests'] ?? [])))),
             'dependencies' => $dependencies,
             'feature_gates' => $gates,
             'placements' => array_values(array_unique($placements)),
+            'placement_positions' => $positions,
+            'plans' => array_values($plans),
+        ];
+    }
+
+    /**
+     * Usage help the store and the tool page show: numbered steps, a glossary and questions with answers.
+     *
+     * @return array{steps: list<string>, terms: list<array{term: string, text: string}>, faq: list<array{q: string, a: string}>}
+     */
+    private function help(mixed $value): array
+    {
+        $value = is_array($value) ? $value : [];
+        $clip = fn (mixed $text, int $max): string => mb_substr(trim(is_scalar($text) ? (string) $text : ''), 0, $max);
+
+        return [
+            'steps' => array_values(array_filter(array_map(fn ($step): string => $clip($step, 400), array_slice((array) ($value['steps'] ?? []), 0, 12)))),
+            'terms' => array_values(array_filter(array_map(fn ($row): array => ['term' => $clip(is_array($row) ? ($row['term'] ?? '') : '', 80), 'text' => $clip(is_array($row) ? ($row['text'] ?? '') : '', 500)], array_slice((array) ($value['terms'] ?? []), 0, 20)), fn (array $row): bool => $row['term'] !== '' && $row['text'] !== '')),
+            'faq' => array_values(array_filter(array_map(fn ($row): array => ['q' => $clip(is_array($row) ? ($row['q'] ?? '') : '', 200), 'a' => $clip(is_array($row) ? ($row['a'] ?? '') : '', 800)], array_slice((array) ($value['faq'] ?? []), 0, 15)), fn (array $row): bool => $row['q'] !== '' && $row['a'] !== '')),
         ];
     }
 

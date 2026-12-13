@@ -57,6 +57,7 @@ final class MarketplaceReleaseService
             $tool ??= $this->createTool($manifest);
 
             $this->addMissingFeatures($tool, $manifest);
+            $this->applySuggestions($tool, $manifest);
 
             $path = $file->storeAs('marketplace/'.$tool->id, $manifest['version'].'.zip', 'local');
 
@@ -194,17 +195,57 @@ final class MarketplaceReleaseService
 
         $this->addMissingFeatures($tool, $manifest);
 
-        MarketplacePlan::query()->create([
-            'marketplace_tool_id' => $tool->id,
-            'key' => 'free',
-            'name_en' => 'Free',
-            'name_ar' => 'مجاني',
-            'billing_type' => 'free',
-            'feature_keys' => array_column($manifest['features'], 'key'),
-            'sort' => 0,
-        ]);
-
         return $tool;
+    }
+
+    /**
+     * Turns the tool's suggestions into editable defaults: plans it declares are added when missing (never overwriting
+     * the administrator's edits), a tool with no plans at all gets a free plan with every feature, and places are
+     * suggested only while the administrator has not chosen any.
+     *
+     * @param  array<string, mixed>  $manifest
+     */
+    private function applySuggestions(MarketplaceTool $tool, array $manifest): void
+    {
+        $sort = (int) $tool->plans()->max('sort');
+        $declared = (array) ($manifest['plans'] ?? []);
+
+        foreach ($declared as $plan) {
+            if ($tool->plans()->where('key', $plan['key'])->exists()) {
+                continue;
+            }
+
+            $subscription = $plan['billing_type'] === 'subscription';
+
+            $tool->plans()->create([
+                'key' => $plan['key'],
+                'name_en' => $plan['name']['en'],
+                'name_ar' => $plan['name']['ar'],
+                'billing_type' => $plan['billing_type'],
+                'monthly_minor' => $subscription ? (int) round($plan['monthly'] * 100) : 0,
+                'yearly_minor' => $subscription ? (int) round($plan['yearly'] * 100) : 0,
+                'once_minor' => $plan['billing_type'] === 'once' ? (int) round($plan['once'] * 100) : 0,
+                'trial_days' => $subscription ? $plan['trial_days'] : 0,
+                'feature_keys' => $plan['features'],
+                'sort' => ++$sort,
+            ]);
+        }
+
+        if ($tool->plans()->count() === 0) {
+            MarketplacePlan::query()->create([
+                'marketplace_tool_id' => $tool->id,
+                'key' => 'free',
+                'name_en' => 'Free',
+                'name_ar' => 'مجاني',
+                'billing_type' => 'free',
+                'feature_keys' => array_column($manifest['features'], 'key'),
+                'sort' => 0,
+            ]);
+        }
+
+        if ($tool->placementRules() === [] && ($manifest['placement_positions'] ?? []) !== []) {
+            $tool->forceFill(['enabled_placements' => collect($manifest['placement_positions'])->map(fn (string $position, string $slot): array => ['slot' => $slot, 'position' => $position])->values()->all()])->save();
+        }
     }
 
     /** @param  array<string, mixed>  $manifest */

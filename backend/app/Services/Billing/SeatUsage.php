@@ -5,7 +5,6 @@ namespace App\Services\Billing;
 use App\Models\BillingAccount;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Seats are the people the workspace pays for: every login account, plus every active
@@ -50,11 +49,9 @@ final class SeatUsage
 
         $limit = max(0, (int) $limits['seats']);
 
-        if (Schema::hasTable('billing_growth_addons')) {
-            foreach ($this->addons->activeForOrganization($organizationId) as $key => $active) {
-                if (config('billing_growth.addons.'.$key.'.unit') === 'seats') {
-                    $limit += max(0, (int) ($active['entitlement'] ?? 0));
-                }
+        foreach ($this->addons->activeForOrganization($organizationId) as $key => $active) {
+            if (config('billing_growth.addons.'.$key.'.unit') === 'seats') {
+                $limit += max(0, (int) ($active['entitlement'] ?? 0));
             }
         }
 

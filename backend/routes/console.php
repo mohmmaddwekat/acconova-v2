@@ -1,11 +1,14 @@
 <?php
 
 use App\Enums\OrganizationRole;
+use App\Models\BackupJob;
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\Backup\WorkspaceBackupService;
 use App\Services\Billing\BillingGrowthLifecycleService;
 use App\Services\Billing\BillingGrowthService;
 use App\Services\Billing\StripeSubscriptionManager;
+use App\Services\Finance\CurrencyRateRefresher;
 use App\Services\Finance\FinanceArchiveService;
 use App\Services\Finance\InvoiceAutomationService;
 use App\Services\Notifications\NotificationCenter;
@@ -193,9 +196,28 @@ Artisan::command('finance:purge-archive', function (): void {
 
 Schedule::command('finance:purge-archive')->monthly()->withoutOverlapping();
 
+Artisan::command('currency:refresh-rates', function (): void {
+    $refresher = app(CurrencyRateRefresher::class);
+
+    Organization::query()->each(fn (Organization $organization) => $refresher->refreshIfDue($organization));
+})->purpose('Refresh the saved currency rates of every workspace from the internet (skips those that opted out or were refreshed in the last 6 hours)');
+
+Schedule::command('currency:refresh-rates')->everySixHours()->withoutOverlapping();
+
 Artisan::command('billing:revenue-report', function (): void {
     $metrics = app(BillingGrowthService::class)->platformMetrics();
     $this->table(['Metric', 'Value'], collect($metrics)->map(
         fn ($value, $key): array => [(string) $key, (string) $value],
     )->values()->all());
 })->purpose('Show internal AccoNova subscription revenue and recovery metrics');
+
+Artisan::command('backups:run-due', function (): void {
+    $service = app(WorkspaceBackupService::class);
+
+    BackupJob::query()->where('run_type', 'scheduler')->where('next_run_at', '<=', now())->each(function (BackupJob $job) use ($service): void {
+        $job->forceFill(['next_run_at' => $service->nextRun($job)])->save();
+        $service->execute($service->start($job, null, 'scheduler'));
+    });
+})->purpose('Run the workspace backup jobs that are due');
+
+Schedule::command('backups:run-due')->everyMinute()->withoutOverlapping();

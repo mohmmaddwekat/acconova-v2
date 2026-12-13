@@ -847,7 +847,7 @@ export function BillingPanel() {
                         />
                     </section>
 
-                    <section className="grid gap-3 lg:grid-cols-2">
+                    <section className="grid items-start gap-3 lg:grid-cols-2">
                         <article className={panel + ' overflow-hidden'}>
                             <div className="flex items-start justify-between gap-3 border-b border-[var(--acs-line)] px-5 py-4">
                                 <div className="flex items-start gap-3">
@@ -924,7 +924,11 @@ export function BillingPanel() {
                                 )}
                             </div>
                             {overview.invoices.length === 0 ? (
-                                <div className="p-5 text-xs text-[var(--acs-text-muted)]">{text('لا توجد فواتير سابقة بعد.', 'No previous invoices yet.')}</div>
+                                <div className="flex flex-col items-center px-5 py-9 text-center">
+                                    <span className="flex size-11 items-center justify-center rounded-[13px] bg-[var(--acs-surface-soft)] text-[var(--acs-text-muted)]"><FileText size={20} /></span>
+                                    <p className="mt-3 text-xs font-bold text-[var(--acs-text)]">{text('لا توجد فواتير بعد', 'No invoices yet')}</p>
+                                    <p className="mt-1 text-[11px] text-[var(--acs-text-muted)]">{text('ستظهر هنا فواتير اشتراكك بعد أول دفعة.', 'Your subscription invoices appear here after the first payment.')}</p>
+                                </div>
                             ) : (
                                 <div className="divide-y divide-[var(--acs-line)]">
                                     {(showAllInvoices ? overview.invoices : overview.invoices.slice(0, 2)).map(invoice => (
@@ -1017,7 +1021,6 @@ export function BillingPanel() {
                             <p className="mt-1 text-xs text-[var(--acs-text-muted)]">{text('إجابات سريعة عن الباقة والإضافات والدفع.', 'Quick answers about plans, add-ons and billing.')}</p>
                         </div>
                     </div>
-                    <ShieldCheck size={17} className="text-[var(--acs-accent)]" />
                 </div>
                 <div className="mt-4 grid gap-2 lg:grid-cols-2">
                     {[

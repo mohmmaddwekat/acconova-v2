@@ -140,3 +140,16 @@ Before relying on a package's API, confirm its installed version:
 - Run `vendor/bin/phpunit` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
 
 </laravel-boost-guidelines>
+
+## AccoNova: New Feature Checklist
+
+This section is project-specific and sits outside the generated Laravel Boost block above.
+
+Whenever a new feature or tool is requested, plan and build these without waiting to be asked:
+
+1. **Placements inside the system.** Decide where the feature appears: sidebar/CommandRail entry, dashboard widget or slot, settings, notifications, context actions, mobile. Do not ship only a standalone page. Marketplace tools declare `placements` in `manifest.json` and render through `<MarketplaceSlot slot="..."/>`, toggled per tool by the platform admin.
+2. **Plans and features.** Decide which subscription plans get it (all, or selected plans) with an admin-editable control. Marketplace tools use `access` (`all` | `plans`) plus `allowed_account_plans` from `config/billing.plans`. Also consider the plan feature lists (`features_ar` / `features_en` in `config/billing.php`) and workspace permission keys (`WorkspaceFeaturePermissions`) so roles can be allowed or denied.
+3. **Styling.** Match the existing site: reuse shared components (for example `components/ui/Select`), the `--ac-*` design tokens, and sibling pages. Keep it professional and honour any design the user already approved.
+4. **Admin access.** Admin screens need a section in `config/platform_roles.php` (sections and presets), a `platform.can:<section>` route guard, a sidebar entry in `AdminSidebar.tsx`, and an audit entry through `PlatformAudit::record()` for sensitive actions.
+5. **Announcing it.** Offer the Releases announcement (`/admin/releases`) so users get a notification and a "New" badge when the feature launches.
+6. **Finish.** Run `vendor/bin/pint --dirty --format agent`, the narrowest relevant tests, and `npm run build` for frontend changes. In the summary, state which placements and plan rules were chosen.

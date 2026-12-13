@@ -22,7 +22,7 @@ class WorkspaceNotificationController extends Controller
         $query = WorkspaceNotification::query()->where('user_id', $request->user()->id);
         $custom = WorkspacePermissions::custom($request->user()->id, app(TenantContext::class)->id());
         if ($custom) {
-            $categories = ['messages'];
+            $categories = ['messages', 'product'];
             $permissions = $custom->permissions;
 
             if (in_array('inventory.view', $permissions, true)) {
@@ -51,7 +51,7 @@ class WorkspaceNotificationController extends Controller
                 array_values(array_unique($categories)),
             );
         } elseif (app(TenantContext::class)->role() === OrganizationRole::Employee) {
-            $query->whereIn('category', ['stock', 'messages']);
+            $query->whereIn('category', ['stock', 'messages', 'product']);
         }
 
         return $query;
@@ -60,7 +60,7 @@ class WorkspaceNotificationController extends Controller
     public function index(Request $request, NotificationCenter $center): AnonymousResourceCollection
     {
         $data = $request->validate(['page' => ['sometimes', 'integer', 'min:1'], 'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'], 'unread' => ['sometimes', 'boolean'],
-            'category' => ['nullable', Rule::in(['stock', 'payments', 'activity', 'messages'])]]);
+            'category' => ['nullable', Rule::in(['stock', 'payments', 'activity', 'messages', 'product'])]]);
         $center->syncDue(app(TenantContext::class)->id());
 
         return WorkspaceNotificationResource::collection($this->query($request)

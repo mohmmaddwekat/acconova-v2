@@ -11,7 +11,6 @@ use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -35,16 +34,13 @@ final class BillingManualPaymentRequestController extends Controller
 
         $organization = app(TenantContext::class)->organization();
 
-        $payment = Schema::hasTable('billing_manual_payments')
-            && Schema::hasColumn('billing_manual_payments', 'requested_at')
-            ? BillingManualPayment::query()
-                ->where('organization_id', $organization->id)
-                ->where('status', 'pending')
-                ->whereNull('addon_key')
-                ->latest('requested_at')
-                ->latest('id')
-                ->first()
-            : null;
+        $payment = BillingManualPayment::query()
+            ->where('organization_id', $organization->id)
+            ->where('status', 'pending')
+            ->whereNull('addon_key')
+            ->latest('requested_at')
+            ->latest('id')
+            ->first();
 
         return response()->json([
             'data' => [
@@ -59,13 +55,6 @@ final class BillingManualPaymentRequestController extends Controller
         WorkspaceFeaturePermissions::authorize(
             $request->user(),
             'workspace.settings.manage',
-        );
-
-        abort_unless(
-            Schema::hasTable('billing_manual_payments')
-                && Schema::hasColumn('billing_manual_payments', 'requested_at'),
-            503,
-            'Run the latest billing migrations first.',
         );
 
         $planKeys = array_keys((array) config('billing.plans', []));

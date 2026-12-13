@@ -92,10 +92,6 @@ final class PasswordSecurityService
         Request $request,
         array $metadata = [],
     ): void {
-        if (! Schema::hasTable('security_events')) {
-            return;
-        }
-
         DB::table('security_events')->insert([
             'organization_id' => $organizationId,
             'actor_user_id' => $actor?->id,

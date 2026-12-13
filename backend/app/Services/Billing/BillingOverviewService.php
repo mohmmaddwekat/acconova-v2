@@ -6,7 +6,6 @@ use App\Models\BillingAccount;
 use App\Models\BillingInvoice;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 final class BillingOverviewService
 {
@@ -36,27 +35,23 @@ final class BillingOverviewService
         $aiTokensUsed = 0;
         $aiMessages = 0;
 
-        if (Schema::hasTable('ai_messages')) {
-            $aiUsage = DB::table('ai_messages')
-                ->where('organization_id', $organizationId)
-                ->whereBetween('created_at', [
-                    $periodStart,
-                    $periodEnd,
-                ])
-                ->selectRaw(
-                    'COALESCE(SUM(total_tokens), 0) as total_tokens, COUNT(*) as messages_count',
-                )
-                ->first();
+        $aiUsage = DB::table('ai_messages')
+            ->where('organization_id', $organizationId)
+            ->whereBetween('created_at', [
+                $periodStart,
+                $periodEnd,
+            ])
+            ->selectRaw(
+                'COALESCE(SUM(total_tokens), 0) as total_tokens, COUNT(*) as messages_count',
+            )
+            ->first();
 
-            $aiTokensUsed = (int) ($aiUsage?->total_tokens ?? 0);
-            $aiMessages = (int) ($aiUsage?->messages_count ?? 0);
-        }
+        $aiTokensUsed = (int) ($aiUsage?->total_tokens ?? 0);
+        $aiMessages = (int) ($aiUsage?->messages_count ?? 0);
 
-        $account = Schema::hasTable('billing_accounts')
-            ? BillingAccount::query()
-                ->where('organization_id', $organizationId)
-                ->first()
-            : null;
+        $account = BillingAccount::query()
+            ->where('organization_id', $organizationId)
+            ->first();
 
         /*
          * A seat/storage purchase can require additional customer
@@ -67,7 +62,6 @@ final class BillingOverviewService
         if (
             $account?->provider_subscription_id
             && $this->billing->configured()
-            && Schema::hasTable('billing_growth_addons')
         ) {
             rescue(
                 fn () => $this->addons->reconcileAccount($account),
@@ -97,9 +91,7 @@ final class BillingOverviewService
             ? max(0, (int) $limits['storage_bytes'])
             : null;
 
-        $activeAddons = Schema::hasTable('billing_growth_addons')
-            ? $this->addons->activeForOrganization($organizationId)
-            : [];
+        $activeAddons = $this->addons->activeForOrganization($organizationId);
         $addonConfig = (array) config('billing_growth.addons', []);
         $addonRecurringTotal = 0;
 
@@ -184,29 +176,27 @@ final class BillingOverviewService
             ]
             : null;
 
-        $invoices = Schema::hasTable('billing_invoices')
-            ? BillingInvoice::query()
-                ->where('organization_id', $organizationId)
-                ->latest('issued_at')
-                ->latest('id')
-                ->limit(24)
-                ->get()
-                ->map(fn (BillingInvoice $invoice): array => [
-                    'id' => (string) $invoice->id,
-                    'number' => $invoice->number,
-                    'status' => $invoice->status,
-                    'amount_due_minor' => (int) $invoice->amount_due_minor,
-                    'amount_paid_minor' => (int) $invoice->amount_paid_minor,
-                    'currency' => $invoice->currency,
-                    'issued_at' => $invoice->issued_at?->toIso8601String(),
-                    'due_at' => $invoice->due_at?->toIso8601String(),
-                    'paid_at' => $invoice->paid_at?->toIso8601String(),
-                    'url' => $invoice->hosted_invoice_url
-                        ?: $invoice->invoice_pdf_url,
-                ])
-                ->values()
-                ->all()
-            : [];
+        $invoices = BillingInvoice::query()
+            ->where('organization_id', $organizationId)
+            ->latest('issued_at')
+            ->latest('id')
+            ->limit(24)
+            ->get()
+            ->map(fn (BillingInvoice $invoice): array => [
+                'id' => (string) $invoice->id,
+                'number' => $invoice->number,
+                'status' => $invoice->status,
+                'amount_due_minor' => (int) $invoice->amount_due_minor,
+                'amount_paid_minor' => (int) $invoice->amount_paid_minor,
+                'currency' => $invoice->currency,
+                'issued_at' => $invoice->issued_at?->toIso8601String(),
+                'due_at' => $invoice->due_at?->toIso8601String(),
+                'paid_at' => $invoice->paid_at?->toIso8601String(),
+                'url' => $invoice->hosted_invoice_url
+                    ?: $invoice->invoice_pdf_url,
+            ])
+            ->values()
+            ->all();
 
         return [
             'billing_source' => $account?->billing_source,

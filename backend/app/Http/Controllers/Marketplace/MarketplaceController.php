@@ -112,7 +112,7 @@ final class MarketplaceController extends Controller
     {
         $this->authorizeInstallation($request, $installation);
 
-        $installation->delete();
+        $this->installs->uninstall($installation);
 
         return response()->json(['ok' => true, 'data' => $this->payload()]);
     }
@@ -133,6 +133,8 @@ final class MarketplaceController extends Controller
         WorkspaceFeaturePermissions::authorize($request->user(), 'workspace.settings.view');
 
         $slots = $this->slotsForPath((string) $request->query('path', '/app'));
+        $formSlots = array_filter((array) $request->query('slots', []), fn (mixed $slot): bool => is_string($slot) && str_starts_with($slot, 'form.') && isset(config('marketplace.placements')[$slot]));
+        $slots = [...$slots, ...$formSlots];
         $config = (array) config('marketplace.placements');
 
         $installations = MarketplaceInstallation::query()
@@ -144,12 +146,10 @@ final class MarketplaceController extends Controller
 
         $rows = [];
 
-        foreach ($slots as $slot) {
-            foreach ($installations as $installation) {
-                $declared = (array) ($installation->tool->releases()->where('version', $installation->version)->value('manifest')['placements'] ?? []);
-
-                if (in_array($slot, (array) $installation->tool->enabled_placements, true) && in_array($slot, $declared, true)) {
-                    $rows[] = ['slot' => $slot, 'installation_id' => $installation->id, 'name_en' => $installation->tool->name_en, 'name_ar' => $installation->tool->name_ar, 'height' => (int) $config[$slot][2]];
+        foreach ($installations as $installation) {
+            foreach ($installation->tool->placementRules() as $rule) {
+                if (in_array($rule['slot'], $slots, true)) {
+                    $rows[] = ['slot' => $rule['slot'], 'position' => $rule['position'], 'installation_id' => $installation->id, 'name_en' => $installation->tool->name_en, 'name_ar' => $installation->tool->name_ar, 'height' => (int) $config[$rule['slot']][2]];
                 }
             }
         }
@@ -171,7 +171,7 @@ final class MarketplaceController extends Controller
         foreach ((array) config('marketplace.placements') as $slot => $info) {
             $page = $info[3] ?? null;
 
-            if ($page === null) {
+            if ($page === null || str_starts_with((string) $slot, 'form.')) {
                 continue;
             }
 
@@ -187,18 +187,16 @@ final class MarketplaceController extends Controller
     }
 
     /**
-     * Where inside the site this tool shows up: what it declares AND an admin switched on.
+     * Where inside the site this tool shows up: the places an admin put it in.
      *
-     * @return list<array{slot: string, name_en: string, name_ar: string, where_en: string, where_ar: string, path: string}>
+     * @return list<array{slot: string, position: string, name_en: string, name_ar: string, where_en: string, where_ar: string, path: string}>
      */
     private function activePlacements(MarketplaceTool $tool): array
     {
-        $declared = (array) ($tool->liveRelease?->manifest['placements'] ?? []);
         $known = (array) config('marketplace.placements');
 
-        return collect((array) $tool->enabled_placements)
-            ->filter(fn (string $slot): bool => in_array($slot, $declared, true) && isset($known[$slot]))
-            ->map(fn (string $slot): array => ['slot' => $slot, 'name_en' => $known[$slot][0], 'name_ar' => $known[$slot][1], 'path' => $known[$slot][3] ?? '/app', 'where_en' => $known[$slot][4], 'where_ar' => $known[$slot][5]])
+        return collect($tool->placementRules())
+            ->map(fn (array $rule): array => ['slot' => $rule['slot'], 'position' => $rule['position'], 'name_en' => $known[$rule['slot']][0], 'name_ar' => $known[$rule['slot']][1], 'path' => $known[$rule['slot']][3] ?? '/app', 'where_en' => $known[$rule['slot']][4], 'where_ar' => $known[$rule['slot']][5]])
             ->values()
             ->all();
     }
@@ -253,6 +251,7 @@ final class MarketplaceController extends Controller
                     'current_plan' => $currentPlan,
                     'placements' => $this->activePlacements($tool),
                     'permissions' => array_values((array) ($tool->liveRelease?->manifest['permissions'] ?? $tool->permissions)),
+                    'help' => $tool->liveRelease?->manifest['help'] ?? null,
                     'changelog' => $tool->releases
                         ->whereIn('status', ['live', 'previous'])
                         ->sortByDesc('published_at')

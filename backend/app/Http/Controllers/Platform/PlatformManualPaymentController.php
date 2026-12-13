@@ -12,7 +12,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -33,22 +32,20 @@ final class PlatformManualPaymentController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $payments = Schema::hasTable('billing_manual_payments')
-            ? BillingManualPayment::query()
-                ->with([
-                    'organization:id,name',
-                    'recordedBy:id,name,email',
-                    'requestedBy:id,name,email',
-                    'reviewedBy:id,name,email',
-                ])
-                ->latest('created_at')
-                ->latest('id')
-                ->limit(150)
-                ->get()
-                ->map(fn (BillingManualPayment $payment): array => $this->paymentPayload($payment))
-                ->values()
-                ->all()
-            : [];
+        $payments = BillingManualPayment::query()
+            ->with([
+                'organization:id,name',
+                'recordedBy:id,name,email',
+                'requestedBy:id,name,email',
+                'reviewedBy:id,name,email',
+            ])
+            ->latest('created_at')
+            ->latest('id')
+            ->limit(150)
+            ->get()
+            ->map(fn (BillingManualPayment $payment): array => $this->paymentPayload($payment))
+            ->values()
+            ->all();
 
         return Inertia::render('Admin/ManualPayments', [
             'adminEmail' => (string) $request->user()->email,
@@ -65,14 +62,13 @@ final class PlatformManualPaymentController extends Controller
             'plans' => $this->plans(),
             'payments' => $payments,
             'stats' => $this->stats(),
-            'storageReady' => Schema::hasTable('billing_manual_payments'),
+            'storageReady' => true,
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
         $this->authorizeAdmin($request);
-        $this->ensureStorageReady();
 
         $planKeys = array_keys((array) config('billing.plans', []));
 
@@ -153,7 +149,6 @@ final class PlatformManualPaymentController extends Controller
     public function approve(Request $request, BillingManualPayment $payment): JsonResponse
     {
         $this->authorizeAdmin($request);
-        $this->ensureStorageReady();
 
         $data = $request->validate([
             'reference' => ['nullable', 'string', 'max:120'],
@@ -214,7 +209,6 @@ final class PlatformManualPaymentController extends Controller
     public function reject(Request $request, BillingManualPayment $payment): JsonResponse
     {
         $this->authorizeAdmin($request);
-        $this->ensureStorageReady();
 
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
@@ -407,38 +401,34 @@ final class PlatformManualPaymentController extends Controller
         BillingManualPayment $payment,
         CarbonImmutable $serviceEnd,
     ): void {
-        if (Schema::hasTable('billing_growth_profiles')) {
-            DB::table('billing_growth_profiles')
-                ->where('organization_id', $organizationId)
-                ->update([
-                    'read_only' => false,
-                    'grace_ends_at' => null,
-                    'paused_until' => null,
-                    'last_payment_recovered_at' => now(),
-                    'updated_at' => now(),
-                ]);
-        }
-
-        if (Schema::hasTable('billing_growth_events')) {
-            DB::table('billing_growth_events')->insertOrIgnore([
-                'organization_id' => $organizationId,
-                'type' => 'manual_payment_confirmed',
-                'title' => 'Manual subscription payment confirmed',
-                'meta' => json_encode([
-                    'payment_id' => $payment->id,
-                    'receipt_number' => $payment->receipt_number,
-                    'method' => $payment->method,
-                    'amount_minor' => $payment->amount_minor,
-                    'currency' => $payment->currency,
-                    'plan_key' => $payment->plan_key,
-                    'service_period_end' => $serviceEnd->toIso8601String(),
-                ], JSON_THROW_ON_ERROR),
-                'fingerprint' => 'manual-payment:'.$payment->id,
-                'occurred_at' => now(),
-                'created_at' => now(),
+        DB::table('billing_growth_profiles')
+            ->where('organization_id', $organizationId)
+            ->update([
+                'read_only' => false,
+                'grace_ends_at' => null,
+                'paused_until' => null,
+                'last_payment_recovered_at' => now(),
                 'updated_at' => now(),
             ]);
-        }
+
+        DB::table('billing_growth_events')->insertOrIgnore([
+            'organization_id' => $organizationId,
+            'type' => 'manual_payment_confirmed',
+            'title' => 'Manual subscription payment confirmed',
+            'meta' => json_encode([
+                'payment_id' => $payment->id,
+                'receipt_number' => $payment->receipt_number,
+                'method' => $payment->method,
+                'amount_minor' => $payment->amount_minor,
+                'currency' => $payment->currency,
+                'plan_key' => $payment->plan_key,
+                'service_period_end' => $serviceEnd->toIso8601String(),
+            ], JSON_THROW_ON_ERROR),
+            'fingerprint' => 'manual-payment:'.$payment->id,
+            'occurred_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     private function assertReferenceAvailable(
@@ -463,15 +453,6 @@ final class PlatformManualPaymentController extends Controller
                 'reference' => 'This payment reference has already been recorded for the organization.',
             ]);
         }
-    }
-
-    private function ensureStorageReady(): void
-    {
-        abort_unless(
-            Schema::hasTable('billing_manual_payments'),
-            503,
-            'Run the latest billing migrations first.',
-        );
     }
 
     private function authorizeAdmin(Request $request): void
@@ -502,16 +483,6 @@ final class PlatformManualPaymentController extends Controller
     /** @return array<string, int> */
     private function stats(): array
     {
-        if (! Schema::hasTable('billing_manual_payments')) {
-            return [
-                'active_manual_accounts' => 0,
-                'expiring_7d' => 0,
-                'pending_requests' => 0,
-                'payments_30d' => 0,
-                'revenue_30d_minor' => 0,
-            ];
-        }
-
         return [
             'active_manual_accounts' => BillingAccount::query()
                 ->where('billing_source', 'manual')

@@ -57,6 +57,7 @@ use App\Http\Controllers\Staff\StaffCorrectionController;
 use App\Http\Controllers\Staff\StaffImportController;
 use App\Http\Controllers\Staff\StaffInvitationController;
 use App\Http\Controllers\Staff\StaffWorkforceController;
+use App\Http\Controllers\Workspace\WorkspaceBackupController;
 use App\Http\Controllers\Workspace\WorkspaceConversationController;
 use App\Http\Controllers\Workspace\WorkspaceConversationSettingsController;
 use App\Http\Controllers\Workspace\WorkspaceCustomizationController;
@@ -959,6 +960,15 @@ Route::middleware([
     );
 
     Route::get(
+        '/app/guide',
+        fn () => Inertia::render(
+            'Guide/Index',
+        ),
+    )->name(
+        'app.guide',
+    );
+
+    Route::get(
         '/app/inventory/transfers',
         fn () => Inertia::render(
             'Inventory/Transfers',
@@ -1809,6 +1819,18 @@ Route::prefix(
                 'update',
             ],
         );
+
+        Route::prefix('workspace-backups')->group(function (): void {
+            Route::get('/', [WorkspaceBackupController::class, 'overview']);
+            Route::post('jobs', [WorkspaceBackupController::class, 'store']);
+            Route::patch('jobs/{job}', [WorkspaceBackupController::class, 'update']);
+            Route::delete('jobs/{job}', [WorkspaceBackupController::class, 'destroy']);
+            Route::post('jobs/{job}/run', [WorkspaceBackupController::class, 'run'])->middleware('throttle:20,1');
+            Route::get('runs/{run}/download', [WorkspaceBackupController::class, 'download']);
+            Route::delete('runs/{run}', [WorkspaceBackupController::class, 'destroyRun']);
+            Route::post('restore/inspect', [WorkspaceBackupController::class, 'inspectRestore'])->middleware('throttle:20,1');
+            Route::post('restore', [WorkspaceBackupController::class, 'restore'])->middleware('throttle:20,1');
+        });
 
         Route::post(
             'workspace-settings/logo',

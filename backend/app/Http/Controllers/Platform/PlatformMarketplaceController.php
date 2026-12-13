@@ -20,6 +20,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 final class PlatformMarketplaceController extends Controller
 {
@@ -50,6 +51,41 @@ final class PlatformMarketplaceController extends Controller
         ]);
     }
 
+    /** The developer handbook: everything a person (or an AI assistant) needs to write a tool that passes review. */
+    public function guide(Request $request): Response
+    {
+        return Inertia::render('Admin/MarketplaceGuide', [
+            'adminEmail' => (string) $request->user()->email,
+            'placements' => config('marketplace.placements'),
+            'positions' => config('marketplace.positions'),
+        ]);
+    }
+
+    /** A minimal tool that already passes every check, to start a new tool from. */
+    public function starter(): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'tool');
+        $zip = new \ZipArchive;
+        $zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('manifest.json', (string) json_encode([
+            'slug' => 'my-first-tool',
+            'name' => ['en' => 'My first tool', 'ar' => 'أداتي الأولى'],
+            'description' => ['en' => 'Shows open invoices.', 'ar' => 'تعرض الفواتير المفتوحة.'],
+            'version' => '1.0.0',
+            'entrypoint' => 'dist/index.js',
+            'app_min_version' => '3.8.0',
+            'systems' => ['ais'],
+            'permissions' => ['read_invoices'],
+            'features' => [['key' => 'basic', 'name' => ['en' => 'Basic view', 'ar' => 'العرض الأساسي']]],
+            'feature_gates' => ['invoices.list' => 'basic'],
+            'plans' => [['key' => 'free', 'name' => ['en' => 'Free', 'ar' => 'مجاني'], 'billing_type' => 'free', 'features' => ['basic']]],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $zip->addFromString('dist/index.js', (string) file_get_contents(resource_path('marketplace/starter-index.js')));
+        $zip->close();
+
+        return response()->download($path, 'acconova-tool-starter.zip')->deleteFileAfterSend(true);
+    }
+
     public function editorPage(Request $request, MarketplaceRelease $release): Response
     {
         return Inertia::render('Admin/MarketplaceEditor', [
@@ -67,6 +103,7 @@ final class PlatformMarketplaceController extends Controller
             'currencies' => config('marketplace.currencies'),
             'permissions' => config('marketplace.permissions'),
             'placements' => config('marketplace.placements'),
+            'positions' => config('marketplace.positions'),
             'accountPlans' => collect((array) config('billing.plans'))->map(fn (array $plan, string $key): array => ['key' => $key, 'name' => (string) ($plan['name_en'] ?? $key)])->values()->all(),
         ];
     }
@@ -100,7 +137,8 @@ final class PlatformMarketplaceController extends Controller
             'allowed_account_plans' => ['sometimes', 'array'],
             'allowed_account_plans.*' => ['string', Rule::in(array_keys((array) config('billing.plans')))],
             'enabled_placements' => ['sometimes', 'array'],
-            'enabled_placements.*' => ['string', Rule::in(array_keys((array) config('marketplace.placements')))],
+            'enabled_placements.*.slot' => ['required', Rule::in(array_keys((array) config('marketplace.placements')))],
+            'enabled_placements.*.position' => ['required', Rule::in((array) config('marketplace.positions'))],
             'organization_ids' => ['array', 'max:500'],
             'organization_ids.*' => ['integer', 'exists:organizations,id'],
             'plans' => ['required', 'array', 'min:1', 'max:8'],
@@ -308,7 +346,7 @@ final class PlatformMarketplaceController extends Controller
                 'license_scope' => $tool->license_scope,
                 'visibility' => $tool->visibility,
                 'access' => $tool->access,
-                'enabled_placements' => array_values((array) $tool->enabled_placements),
+                'enabled_placements' => $tool->placementRules(),
                 'allowed_account_plans' => array_values((array) $tool->allowed_account_plans),
                 'declared_placements' => array_values((array) ($tool->liveRelease?->manifest['placements'] ?? [])),
                 'organizations' => $tool->allowedOrganizations->map(fn ($o): array => ['id' => $o->id, 'name' => $o->name])->all(),
@@ -335,6 +373,7 @@ final class PlatformMarketplaceController extends Controller
                     'notes' => $r->notes,
                     'package_name' => $r->package_name,
                     'previewed' => $r->previewed_at !== null,
+                    'changelog' => ['en' => (string) ($r->manifest['changelog']['en'] ?? ''), 'ar' => (string) ($r->manifest['changelog']['ar'] ?? '')],
                     'package_size' => (int) $r->package_size,
                     'published_at' => $r->published_at?->toIso8601String(),
                     'created_at' => $r->created_at?->toIso8601String(),

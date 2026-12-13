@@ -4,7 +4,7 @@ import { useLocale } from '@/lib/i18n';
 import { Select } from '@/components/ui/Select';
 import { STATUS_TONES, card, hueOf, input, primary, secondary, type Options, type Pending, type Tool } from '@/features/marketplace/adminShared';
 import { Head, Link } from '@inertiajs/react';
-import { BadgeCheck, Boxes, CreditCard, Download, Plus, Search } from 'lucide-react';
+import { BadgeCheck, BookOpen, Boxes, CreditCard, Download, Plus, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 export default function Marketplace({ adminEmail, tools: initialTools, pending: initialPending, options }: { adminEmail: string; tools: Tool[]; pending: Pending[]; options: Options }) {
@@ -60,7 +60,8 @@ export default function Marketplace({ adminEmail, tools: initialTools, pending: 
                         <h1 className="text-3xl font-bold tracking-tight">{text('مكتبة الأدوات', 'Tools library')}</h1>
                         <p className="mt-1.5 max-w-3xl text-sm leading-6 text-slate-500 dark:text-slate-400">{text('ارفع حزمة ZIP فيها manifest.json، تمر بالفحوصات الآلية، ثم اعتماد الصلاحيات والوظائف، ثم النشر. لا يُقبل أي كود PHP.', 'Upload a ZIP with a manifest.json. It goes through automated checks, then permission and functional sign-off, then publishing. PHP code is never accepted.')}</p>
                     </div>
-                    <div>
+                    <div className="flex flex-wrap gap-2">
+                        <Link href="/admin/marketplace/guide" className={secondary}><BookOpen size={16} /> {text('دليل كتابة الأدوات', 'Tool authoring guide')}</Link>
                         <input ref={newFile} type="file" accept=".zip" className="hidden" onChange={event => { void upload(event.target.files?.[0]); event.target.value = ''; }} />
                         <button type="button" disabled={busy} className={primary} onClick={() => newFile.current?.click()}><Plus size={16} /> {text('أداة جديدة (ZIP)', 'New tool (ZIP)')}</button>
                     </div>

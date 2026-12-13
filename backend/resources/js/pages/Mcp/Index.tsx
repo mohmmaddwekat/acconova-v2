@@ -21,7 +21,7 @@ import {
     Workflow,
     X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Select } from '@/components/ui/Select';
 
 type Capability = {
@@ -190,6 +190,17 @@ function formatDate(value: string | null): string {
 }
 
 export default function McpHub() {
+    return <McpHubWorkspace />;
+}
+
+/**
+ * MCP Hub without the page chrome, for embedding in Settings.
+ */
+export function McpHubPanel() {
+    return <McpHubWorkspace embedded />;
+}
+
+function McpHubWorkspace({ embedded = false }: { embedded?: boolean }) {
     const locale = useLocale();
     const ar = locale === 'ar';
     const [tab, setTab] = useState<Tab>(() => {
@@ -438,10 +449,12 @@ export default function McpHub() {
         });
     }
 
+    const Shell = embedded ? Fragment : AppShell;
+
     return (
-        <AppShell>
-            <Head title={ar ? 'MCP Hub | AccoNova' : 'MCP Hub | AccoNova'} />
-            <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 p-4 md:p-6">
+        <Shell>
+            {! embedded && <Head title={ar ? 'MCP Hub | AccoNova' : 'MCP Hub | AccoNova'} />}
+            <div className={embedded ? 'flex w-full flex-col gap-5' : 'mx-auto flex w-full max-w-[1600px] flex-col gap-5 p-4 md:p-6'}>
                 <section className="overflow-hidden rounded-3xl border border-[var(--ac-line)] bg-[var(--ac-surface)]">
                     <div className="flex flex-col gap-5 bg-[#162235] p-5 text-white md:flex-row md:items-center md:justify-between md:p-7">
                         <div className="flex items-start gap-4">
@@ -697,7 +710,7 @@ export default function McpHub() {
                     </>
                 ) : null}
             </div>
-        </AppShell>
+        </Shell>
     );
 }
 

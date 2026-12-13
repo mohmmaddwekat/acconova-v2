@@ -10,21 +10,38 @@ import {
 } from '@/lib/workspaceRecords';
 import {
     Link,
+    router,
     usePage,
 } from '@inertiajs/react';
 import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { RailToolsSection } from './RailTools';
+import {
+    SETTINGS_ACTIVE_EVENT,
+    SETTINGS_GOTO_EVENT,
+    settingsSectionList,
+} from '@/lib/settingsSections';
+import {
     Boxes,
     ChartColumn,
+    ArrowLeft,
+    ArrowRight,
+    ChevronLeft,
+    ChevronRight,
+    Search,
     ContactRound,
     Factory,
     Gauge,
     ListTodo,
-    Network,
     PanelLeftClose,
     PanelLeftOpen,
     ReceiptText,
     Settings,
-    ShieldCheck,
     Store,
     Sparkles,
     Star,
@@ -50,7 +67,18 @@ type NavigationItem = {
 };
 
 /** Small red counter on a nav icon, like the notification bell: tells the user something needs attention. */
-function NavigationBadge({ count }: { count?: number }) {
+function NavigationBadge({ count, href }: { count?: number; href?: string }) {
+    const newPaths = usePage<{ platformReleases?: { newPaths?: string[] } }>().props.platformReleases?.newPaths ?? [];
+    const ar = useLocale() === 'ar';
+
+    if ((! count || count < 1) && href && newPaths.includes(href)) {
+        return (
+            <span className="absolute -end-2 -top-2 rounded-full bg-emerald-500 px-1.5 text-[9px] font-black leading-[16px] text-white ring-2 ring-[var(--ac-surface)]">
+                {ar ? 'جديد' : 'NEW'}
+            </span>
+        );
+    }
+
     if (! count || count < 1) return null;
 
     return (
@@ -138,6 +166,12 @@ function destinationIsActive(
             );
     }
 
+    if (href === '/app/settings') {
+        return currentUrl.startsWith('/app/settings')
+            || currentUrl.startsWith('/app/roles')
+            || currentUrl.startsWith('/app/mcp');
+    }
+
     return currentUrl.startsWith(
         href,
     );
@@ -147,7 +181,7 @@ function destinationIsActive(
  * Render AccoNova's adaptive primary command navigation.
  */
 export function CommandRail({
-    expanded,
+    expanded: expandedPreference,
     mobileOpen,
     onExpandedChange,
     onMobileOpenChange,
@@ -221,22 +255,6 @@ export function CommandRail({
         },
 
         {
-            label:
-                'AccoNova AI',
-
-            description:
-                locale === 'ar'
-                    ? 'مساعد ذكي بذاكرة وصلاحيات'
-                    : 'AI assistant with memory & permissions',
-
-            href:
-                '/app/ai',
-
-            icon:
-                Sparkles,
-        },
-
-        {
             label: locale === 'ar' ? 'الإدخال السريع' : 'Quick entry',
             description: locale === 'ar'
                 ? 'فواتير ونثريات وإنتاج وموظفين بسرعة'
@@ -244,17 +262,6 @@ export function CommandRail({
             href: '/app/quick-entry',
             icon: Zap,
         },
-
-        ...(canAdminMcp
-            ? [{
-                label: 'MCP Hub',
-                description: locale === 'ar'
-                    ? 'ربط ChatGPT وClaude وCursor'
-                    : 'Connect ChatGPT, Claude & Cursor',
-                href: '/app/mcp',
-                icon: Network,
-            }]
-            : []),
 
         ...(taskManagementHref
             ? [
@@ -494,30 +501,6 @@ export function CommandRail({
     });
 
     if (
-        activeOrganization
-            ?.role ===
-        'owner'
-    ) {
-        navigationItems.push({
-            label:
-                t(
-                    'staff.roles',
-                ),
-
-            description:
-                t(
-                    'staff.access',
-                ),
-
-            href:
-                '/app/roles',
-
-            icon:
-                ShieldCheck,
-        });
-    }
-
-    if (
         activeOrganization?.role === 'owner'
         || activeOrganization?.role === 'admin'
     ) {
@@ -629,21 +612,112 @@ export function CommandRail({
               )
             : navigationItems;
 
+    const sectionOf = (href: string | undefined): string => {
+        if (! href) {
+            return 'main';
+        }
+
+        if (
+            href === '/app'
+            || href === '/app/quick-entry'
+            || href.startsWith('/app/task-management')
+        ) {
+            return 'main';
+        }
+
+        if (
+            href.startsWith('/app/finance')
+            || href === '/app/reports'
+            || ['/app/invoices', '/app/payments', '/app/receipts', '/app/purchases'].includes(href)
+        ) {
+            return 'money';
+        }
+
+        if (href === '/app/marketplace') {
+            return 'tools';
+        }
+
+        if (href === '/app/staff') {
+            return 'team';
+        }
+
+        return 'ops';
+    };
+
+    const navigationSections = [
+        { key: 'main', label: '' },
+        { key: 'ops', label: locale === 'ar' ? 'العمليات' : 'Operations' },
+        { key: 'money', label: locale === 'ar' ? 'المالية والتقارير' : 'Finance & reports' },
+        { key: 'team', label: locale === 'ar' ? 'الفريق والأدوات' : 'Team & tools' },
+    ].map((section) => ({
+        ...section,
+        items: visibleItems.filter(
+            (item) => item.href !== '/app/settings' && sectionOf(item.href) === section.key,
+        ),
+    }));
+
+    const [palette, setPalette] = useState<string | null>(null);
+
+    const inSettings = page.url.startsWith('/app/settings') && ['owner', 'admin'].includes(activeOrganization?.role ?? '');
+    const expanded = expandedPreference && ! inSettings;
+    const onSettingsPage = page.url.split('?')[0] === '/app/settings';
+    const sectionList = settingsSectionList(locale === 'ar');
+
+    const [settingsActive, setSettingsActive] = useState<string>(() => {
+        if (typeof window === 'undefined') {
+            return 'general';
+        }
+
+        return new URLSearchParams(window.location.search).get('section') ?? 'general';
+    });
+    const [settingsQuery, setSettingsQuery] = useState('');
+
+    useEffect(() => {
+        const onActive = (event: Event) => {
+            setSettingsActive((event as CustomEvent<string>).detail);
+        };
+
+        window.addEventListener(SETTINGS_ACTIVE_EVENT, onActive);
+
+        return () => window.removeEventListener(SETTINGS_ACTIVE_EVENT, onActive);
+    }, []);
+
+    const openSettingsSection = (key: string): void => {
+        setSettingsActive(key);
+
+        if (onSettingsPage) {
+            window.dispatchEvent(new CustomEvent(SETTINGS_GOTO_EVENT, { detail: key }));
+        } else {
+            router.visit('/app/settings?section=' + key);
+        }
+    };
+
     return (
         <>
+            <NavigationPalette
+                open={palette !== null}
+                sectionKey={palette}
+                sections={navigationSections}
+                onClose={() => setPalette(null)}
+                locale={locale}
+            />
+
             <aside
                 className={[
-                    'ac-app-nav fixed inset-y-0 start-0 z-50 hidden flex-col border-e border-[var(--ac-line)] bg-[var(--ac-chrome)] shadow-none transition-[width] duration-300 ease-out md:flex',
-                    expanded
-                        ? 'w-[248px]'
-                        : 'w-[84px]',
+                    'ac-app-nav ac-rail-dark fixed inset-y-0 start-0 z-50 hidden shadow-none transition-[width] duration-300 ease-out md:flex',
+                    inSettings
+                        ? 'w-[280px]'
+                        : expanded
+                            ? 'w-[232px]'
+                            : 'w-[64px]',
                 ].join(
                     ' ',
                 )}
             >
+                <div className={['flex h-full shrink-0 flex-col', expanded ? 'w-[232px]' : 'w-[64px]'].join(' ')}>
                 <div
                     className={[
-                        'flex h-[72px] shrink-0 items-center border-b border-[var(--ac-line)] transition-[padding] duration-300',
+                        'flex h-14 shrink-0 items-center transition-[padding] duration-300',
                         expanded
                             ? 'justify-start px-4'
                             : 'justify-center px-2',
@@ -658,10 +732,19 @@ export function CommandRail({
                         )}
                         className="group flex min-w-0 items-center gap-3"
                     >
-                        <div className="relative flex size-11 shrink-0 items-center justify-center rounded-[15px] bg-[var(--ac-text)] text-[11px] font-bold tracking-[-0.02em] text-white shadow-[var(--ac-shadow-soft)] transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-[var(--ac-shadow-panel)]">
+                        <div className="relative flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[var(--ac-accent)] text-[11px] font-bold tracking-[-0.02em] text-white transition duration-300 group-hover:brightness-110">
                             AN
 
-                            <span className="absolute -end-1 -top-1 size-2.5 rounded-full border-2 border-white bg-[var(--ac-accent)] motion-safe:animate-pulse" />
+                            {inSettings && (
+                                <span
+                                    title={locale === 'ar' ? 'رجوع' : 'Back'}
+                                    className="absolute inset-0 hidden items-center justify-center rounded-[11px] bg-white text-[#15181d] group-hover:flex"
+                                >
+                                    {locale === 'ar' ? <ArrowRight size={17} /> : <ArrowLeft size={17} />}
+                                </span>
+                            )}
+
+                            <span className="absolute -end-1 -top-1 size-2.5 rounded-full border-2 border-[#15181d] bg-emerald-400 motion-safe:animate-pulse" />
                         </div>
 
                         <div
@@ -687,29 +770,63 @@ export function CommandRail({
                     </Link>
                 </div>
 
-                <nav className="flex flex-1 flex-col gap-1.5 overflow-y-auto px-2 py-5">
-                    {visibleItems.map(
-                        (
-                            item,
-                        ) => (
-                            <DesktopNavigationItem
-                                key={
-                                    item.label
-                                }
-                                item={
-                                    item
-                                }
-                                active={destinationIsActive(
-                                    page.url,
-                                    item.href,
-                                )}
-                                expanded={
-                                    expanded
-                                }
-                            />
-                        ),
-                    )}
+                <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3 pt-1">
+                    {navigationSections.map((section, index) => (
+                        <div key={section.key} className={section.items.length ? '' : 'hidden'}>
+                            {section.label ? (
+                                expanded ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPalette(section.key)}
+                                        className="mb-0.5 mt-3 flex w-full items-center gap-1 rounded-[8px] px-2.5 py-1 text-[11px] font-semibold text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-button-hover-bg)] hover:text-[var(--ac-text)]"
+                                    >
+                                        {section.label}
+                                        {locale === 'ar' ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
+                                    </button>
+                                ) : (
+                                    <div className="mx-2 my-2 border-t border-[var(--ac-line)]" />
+                                )
+                            ) : index > 0 ? null : null}
+
+                            <div className="flex flex-col gap-0.5">
+                                {section.items.map((item) => (
+                                    <DesktopNavigationItem
+                                        key={item.label}
+                                        item={item}
+                                        active={destinationIsActive(page.url, item.href)}
+                                        expanded={expanded}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+
+                    <RailToolsSection
+                        enabled={visibleItems.some((item) => item.href === '/app/marketplace')}
+                        expanded={expanded}
+                        ar={locale === 'ar'}
+                        badge={Number(page.props.marketplaceBadge ?? 0)}
+                        currentUrl={page.url}
+                    />
                 </nav>
+
+
+
+                {visibleItems
+                    .filter((item) => item.href === '/app/settings')
+                    .map((item) => (
+                        <div
+                            key={item.label}
+                            className="shrink-0 px-2 pb-1"
+                        >
+                            <DesktopNavigationItem
+                                item={item}
+                                active={destinationIsActive(page.url, item.href)}
+                                expanded={expanded}
+                            />
+                        </div>
+                    ))}
+
 
                 {favorites.length > 0 && (
                     <div className="border-t border-[var(--ac-line)] px-2 py-3">
@@ -748,31 +865,7 @@ export function CommandRail({
                     </div>
                 )}
 
-                <div className="border-t border-[var(--ac-line)] p-2">
-                    {expanded && (
-                        <div className="mb-2 rounded-[16px] bg-[var(--ac-accent-soft)] px-3 py-3">
-                            <div className="flex items-center gap-2 text-[var(--ac-accent-strong)]">
-                                <Sparkles
-                                    size={
-                                        14
-                                    }
-                                />
-
-                                <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">
-                                    {t(
-                                        'ui.signal_ready',
-                                    )}
-                                </span>
-                            </div>
-
-                            <p className="mt-2 text-[11px] leading-4 text-[var(--ac-text-soft)]">
-                                {t(
-                                    'ui.acconova_is_watching_the_operating_picture',
-                                )}
-                            </p>
-                        </div>
-                    )}
-
+                <div className="p-2">
                     <button
                         type="button"
                         aria-label={
@@ -821,6 +914,60 @@ export function CommandRail({
                         )}
                     </button>
                 </div>
+                </div>
+
+                {inSettings && (
+                    <div className="flex h-full w-[216px] shrink-0 flex-col border-s border-white/[0.07]">
+                        <div className="flex h-14 shrink-0 items-center gap-2 px-3">
+                            <Link
+                                href="/app"
+                                title={locale === 'ar' ? 'رجوع' : 'Back'}
+                                className="flex size-8 items-center justify-center rounded-[9px] text-[var(--ac-text-soft)] transition hover:bg-white/[0.08] hover:text-white"
+                            >
+                                {locale === 'ar' ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
+                            </Link>
+                            <span className="text-sm font-semibold text-[var(--ac-text)]">
+                                {locale === 'ar' ? 'الإعدادات' : 'Settings'}
+                            </span>
+                        </div>
+
+                        <label className="relative mx-3 mb-2 block">
+                            <Search size={13} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--ac-text-muted)]" />
+                            <input
+                                value={settingsQuery}
+                                onChange={(event) => setSettingsQuery(event.target.value)}
+                                placeholder={locale === 'ar' ? 'ابحث في الإعدادات' : 'Search settings'}
+                                className="h-8 w-full rounded-[9px] border border-white/10 bg-white/[0.06] ps-8 pe-2 text-xs text-[var(--ac-text)] outline-none placeholder:text-[var(--ac-text-muted)] focus:border-white/25"
+                            />
+                        </label>
+
+                        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
+                            {sectionList
+                                .filter((entry) => settingsQuery.trim() === '' || entry.label.toLowerCase().includes(settingsQuery.trim().toLowerCase()))
+                                .map((entry) => {
+                                    const Icon = entry.icon;
+                                    const active = settingsActive === entry.key;
+
+                                    return (
+                                        <button
+                                            key={entry.key}
+                                            type="button"
+                                            onClick={() => openSettingsSection(entry.key)}
+                                            className={[
+                                                'flex h-8 items-center gap-2.5 rounded-[9px] px-2.5 text-start transition',
+                                                active
+                                                    ? 'bg-white/[0.12] font-semibold text-white'
+                                                    : 'text-[var(--ac-text-soft)] hover:bg-white/[0.07] hover:text-white',
+                                            ].join(' ')}
+                                        >
+                                            <Icon size={16} strokeWidth={active ? 2.1 : 1.75} className="shrink-0" />
+                                            <span className="truncate text-[13px] font-medium">{entry.label}</span>
+                                        </button>
+                                    );
+                                })}
+                        </nav>
+                    </div>
+                )}
             </aside>
 
             <div
@@ -1003,114 +1150,213 @@ function DesktopNavigationItem({
     active,
     expanded,
 }: DesktopNavigationItemProps) {
-    const Icon =
-        item.icon;
+    const Icon = item.icon;
 
     const content = (
         <>
-            <div
-                className={[
-                    'relative flex size-10 shrink-0 items-center justify-center rounded-[13px] transition duration-200',
-                    active
-                        ? 'bg-white text-[var(--ac-text)] shadow-[var(--ac-shadow-soft)]'
-                        : 'text-[var(--ac-text-muted)]',
-                ].join(
-                    ' ',
-                )}
-            >
-                <Icon
-                    size={
-                        17
-                    }
-                />
+            <span className="relative flex size-5 shrink-0 items-center justify-center">
+                <Icon size={16} strokeWidth={active ? 2.1 : 1.75} />
 
-                <NavigationBadge count={item.badge} />
-            </div>
+                <NavigationBadge count={item.badge} href={item.href} />
+            </span>
 
-            <div
-                className={[
-                    'min-w-0 overflow-hidden transition-all duration-300',
-                    expanded
-                        ? 'max-w-[150px] opacity-100'
-                        : 'max-w-0 opacity-0',
-                ].join(
-                    ' ',
-                )}
-            >
-                <p className="whitespace-nowrap text-xs font-semibold">
-                    {
-                        item.label
-                    }
-                </p>
-
-                <p className="mt-0.5 whitespace-nowrap text-[10px] text-[var(--ac-text-muted)]">
-                    {
-                        item.description
-                    }
-                </p>
-            </div>
+            {expanded && (
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                    {item.label}
+                </span>
+            )}
         </>
     );
 
-    if (
-        item.disabled
-        ||
-        ! item.href
-    ) {
+    const base = [
+        'relative flex h-8 items-center rounded-[9px] transition duration-150',
+        expanded ? 'gap-2.5 px-2.5' : 'justify-center px-0',
+    ].join(' ');
+
+    if (item.disabled || ! item.href) {
         return (
-            <div
-                title={
-                    expanded
-                        ? undefined
-                        : item.label
-                }
-                className={[
-                    'flex min-h-12 items-center rounded-[16px] opacity-35',
-                    expanded
-                        ? 'gap-3 px-2'
-                        : 'justify-center px-1',
-                ].join(
-                    ' ',
-                )}
-            >
-                {
-                    content
-                }
+            <div title={expanded ? undefined : item.label} className={base + ' opacity-35'}>
+                {content}
             </div>
         );
     }
 
     return (
         <Link
-            href={
-                item.href
-            }
-            title={
-                expanded
-                    ? undefined
-                    : item.label
-            }
+            href={item.href}
+            title={expanded ? undefined : item.label}
             className={[
-                'relative flex min-h-12 items-center rounded-[16px] transition duration-200',
-                expanded
-                    ? 'gap-3 px-2'
-                    : 'justify-center px-1',
-
+                base,
                 active
-                    ? 'bg-[var(--ac-button-hover-bg)] text-[var(--ac-text)]'
-                    : 'text-[var(--ac-text-soft)] hover:bg-[var(--ac-button-hover-bg)]',
-            ].join(
-                ' ',
-            )}
+                    ? 'bg-white/[0.12] font-semibold text-white'
+                    : 'text-[var(--ac-text-soft)] hover:bg-white/[0.07] hover:text-white',
+            ].join(' ')}
         >
-            {active && (
-                <span className="absolute -start-2 h-6 w-[3px] rounded-e-full bg-[var(--ac-accent)]" />
-            )}
-
-            {
-                content
-            }
+            {content}
         </Link>
+    );
+}
+
+type PaletteSection = {
+    key: string;
+    label: string;
+    items: NavigationItem[];
+};
+
+/**
+ * Command-palette style popup opened from a section heading in the rail.
+ */
+function NavigationPalette({
+    open,
+    sectionKey,
+    sections,
+    onClose,
+    locale,
+}: {
+    open: boolean;
+    sectionKey: string | null;
+    sections: PaletteSection[];
+    onClose: () => void;
+    locale: string;
+}) {
+    const ar = locale === 'ar';
+    const [query, setQuery] = useState('');
+    const [scoped, setScoped] = useState(true);
+    const [cursor, setCursor] = useState(0);
+    const input = useRef<HTMLInputElement | null>(null);
+
+    const section = sections.find((entry) => entry.key === sectionKey) ?? null;
+
+    useEffect(() => {
+        if (open) {
+            setQuery('');
+            setScoped(true);
+            setCursor(0);
+            window.setTimeout(() => input.current?.focus(), 30);
+        }
+    }, [open, sectionKey]);
+
+    const results = useMemo(() => {
+        const pool = scoped && section
+            ? section.items
+            : sections.flatMap((entry) => entry.items);
+        const needle = query.trim().toLowerCase();
+
+        return pool.filter((item) => item.href && (
+            needle === ''
+            || item.label.toLowerCase().includes(needle)
+            || item.description.toLowerCase().includes(needle)
+        ));
+    }, [scoped, section, sections, query]);
+
+    useEffect(() => {
+        setCursor(0);
+    }, [query, scoped]);
+
+    useEffect(() => {
+        if (! open) {
+            return;
+        }
+
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                onClose();
+            } else if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setCursor((value) => Math.min(results.length - 1, value + 1));
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                setCursor((value) => Math.max(0, value - 1));
+            } else if (event.key === 'Enter' && results[cursor]?.href) {
+                router.visit(results[cursor].href as string);
+                onClose();
+            }
+        };
+
+        window.addEventListener('keydown', onKey);
+
+        return () => window.removeEventListener('keydown', onKey);
+    }, [open, results, cursor, onClose]);
+
+    if (! open || typeof document === 'undefined') {
+        return null;
+    }
+
+    return createPortal(
+        <div className="fixed inset-0 z-[120] flex items-start justify-center px-4 pt-[14vh]" role="dialog" aria-modal="true">
+            <button
+                type="button"
+                aria-label={ar ? 'إغلاق' : 'Close'}
+                className="absolute inset-0 bg-black/35 backdrop-blur-[2px]"
+                onClick={onClose}
+            />
+
+            <div className="relative w-full max-w-[620px] overflow-hidden rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text)] shadow-[0_30px_80px_rgba(0,0,0,.28)]">
+                <div className="flex items-center gap-2 border-b border-[var(--ac-line)] px-4 py-3">
+                    <Search size={16} className="shrink-0 text-[var(--ac-text-muted)]" />
+
+                    {scoped && section && (
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] bg-[var(--ac-bg-soft)] px-2 py-1 text-xs font-semibold">
+                            {section.label}
+                            <button
+                                type="button"
+                                aria-label={ar ? 'إزالة الفلتر' : 'Remove filter'}
+                                onClick={() => setScoped(false)}
+                                className="text-[var(--ac-text-muted)] hover:text-[var(--ac-text)]"
+                            >
+                                <X size={12} />
+                            </button>
+                        </span>
+                    )}
+
+                    <input
+                        ref={input}
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder={ar ? 'ابحث…' : 'Search…'}
+                        className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--ac-text-muted)]"
+                    />
+                </div>
+
+                <div className="max-h-[52vh] overflow-y-auto p-2">
+                    {scoped && section && (
+                        <p className="px-3 pb-1 pt-2 text-[11px] font-semibold text-[var(--ac-text-muted)]">
+                            {section.label}
+                        </p>
+                    )}
+
+                    {results.length === 0 ? (
+                        <p className="px-3 py-8 text-center text-xs text-[var(--ac-text-muted)]">
+                            {ar ? 'لا توجد نتائج.' : 'No results.'}
+                        </p>
+                    ) : results.map((item, index) => {
+                        const Icon = item.icon;
+
+                        return (
+                            <Link
+                                key={item.label}
+                                href={item.href as string}
+                                onClick={onClose}
+                                onMouseEnter={() => setCursor(index)}
+                                className={[
+                                    'flex items-center gap-3 rounded-[11px] px-3 py-2.5 transition',
+                                    index === cursor ? 'bg-[var(--ac-bg-soft)]' : '',
+                                ].join(' ')}
+                            >
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
+                                    <Icon size={16} />
+                                </span>
+                                <span className="min-w-0">
+                                    <strong className="block text-[13px] font-semibold">{item.label}</strong>
+                                    <span className="block truncate text-[11px] text-[var(--ac-text-muted)]">{item.description}</span>
+                                </span>
+                            </Link>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>,
+        document.body,
     );
 }
 
@@ -1198,7 +1444,7 @@ function MobileNavigationItem({
                     }
                 />
 
-                <NavigationBadge count={item.badge} />
+                <NavigationBadge count={item.badge} href={item.href} />
             </div>
 
             <div className="min-w-0 flex-1">

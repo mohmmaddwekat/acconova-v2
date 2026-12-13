@@ -32,6 +32,10 @@ return [
      * Every /app page supports tools automatically (the shell renders them), so a new place is one line here.
      * "site.*" places have no page: they show on all pages. A tool declares places; an admin switches each one on.
      */
+    /* Where on the page a tool can sit: above the content, below it, or behind a button in the page toolbar. */
+    /* "inline" is for form places (slots starting with "form."): the tool sits inside the form, next to the field it fills. */
+    'positions' => ['top', 'bottom', 'button', 'inline'],
+
     'placements' => [
         'site.global' => ['Everywhere in the site', 'في كل صفحات الموقع', 140, null, 'Every page of the app, at the bottom', 'كل صفحات النظام، أسفل الصفحة'],
         'dashboard.widget' => ['Dashboard', 'لوحة التحكم', 360, '/app', 'The dashboard, at the bottom', 'لوحة التحكم، أسفل الصفحة'],
@@ -48,6 +52,7 @@ return [
         'page.staff' => ['Staff', 'الموظفون', 360, '/app/staff', 'The staff pages, at the bottom', 'صفحات الموظفين، أسفل الصفحة'],
         'page.tasks' => ['Tasks', 'المهام', 360, '/app/task-management', 'The tasks page, at the bottom', 'صفحة المهام، أسفل الصفحة'],
         'page.follow-ups' => ['Follow-ups', 'المتابعات', 360, '/app/follow-ups', 'The follow-ups page, at the bottom', 'صفحة المتابعات، أسفل الصفحة'],
+        'form.document.notes' => ['Notes box of invoices, bills and quotes', 'خانة الملاحظات في الفواتير والعروض', 220, '/app/invoices/sales/create', 'Inside the invoice, bill and quote forms, under the notes field', 'داخل نماذج الفواتير وعروض الأسعار، تحت خانة الملاحظات'],
         'page.departments' => ['Departments', 'الأقسام', 360, '/app/departments', 'The departments page, at the bottom', 'صفحة الأقسام، أسفل الصفحة'],
     ],
 
@@ -57,6 +62,9 @@ return [
         'manage_reminders',
         'write_invoices',
         'read_inventory',
+        'read_costs',
+        'read_settings',
+        'read_currency_rates',
         'read_sales',
         'read_parties',
     ],

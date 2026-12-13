@@ -6,7 +6,6 @@ use App\Enums\OrganizationRole;
 use App\Models\BillingAccount;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\Response;
 
 final class WorkspaceSubscriptionAccess
@@ -60,10 +59,7 @@ final class WorkspaceSubscriptionAccess
             return true;
         }
 
-        if (
-            in_array($account?->status, ['past_due', 'unpaid'], true)
-            && Schema::hasTable('billing_growth_profiles')
-        ) {
+        if (in_array($account?->status, ['past_due', 'unpaid'], true)) {
             $graceEndsAt = DB::table('billing_growth_profiles')
                 ->where('organization_id', $organizationId)
                 ->value('grace_ends_at');
@@ -137,10 +133,6 @@ final class WorkspaceSubscriptionAccess
 
     private function organizationIsReadOnly(int $organizationId): bool
     {
-        if (! Schema::hasTable('billing_growth_profiles')) {
-            return false;
-        }
-
         return (bool) DB::table('billing_growth_profiles')
             ->where('organization_id', $organizationId)
             ->value('read_only');

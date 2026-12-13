@@ -10,7 +10,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class ReportStudioController extends Controller
@@ -23,21 +22,15 @@ class ReportStudioController extends Controller
 
         return response()->json([
             'features' => $this->catalog(),
-            'snapshots' => Schema::hasTable('report_snapshots')
-                ? DB::table('report_snapshots')->where('organization_id', $org)->latest('id')->limit(20)->get()
-                : [],
-            'presets' => Schema::hasTable('report_filter_presets')
-                ? DB::table('report_filter_presets')->where('organization_id', $org)->where('user_id', $user->id)->latest('id')->get()
-                : [],
-            'boards' => Schema::hasTable('report_boards')
-                ? DB::table('report_boards')->where('organization_id', $org)
-                    ->where(fn ($q) => $q->where('created_by', $user->id)->orWhere('shared', true))
-                    ->latest('id')->get()->map(function ($row) {
-                        $row->layout = json_decode($row->layout ?: '[]', true) ?: [];
+            'snapshots' => DB::table('report_snapshots')->where('organization_id', $org)->latest('id')->limit(20)->get(),
+            'presets' => DB::table('report_filter_presets')->where('organization_id', $org)->where('user_id', $user->id)->latest('id')->get(),
+            'boards' => DB::table('report_boards')->where('organization_id', $org)
+                ->where(fn ($q) => $q->where('created_by', $user->id)->orWhere('shared', true))
+                ->latest('id')->get()->map(function ($row) {
+                    $row->layout = json_decode($row->layout ?: '[]', true) ?: [];
 
-                        return $row;
-                    })
-                : [],
+                    return $row;
+                }),
             'reports' => DB::table('custom_reports')
                 ->where('organization_id', $org)
                 ->where(fn ($q) => $q->where('created_by', $user->id)->orWhere('shared', true))
@@ -61,44 +54,38 @@ class ReportStudioController extends Controller
                         ? (json_decode($row->configuration, true) ?: null)
                         : null,
                 ]),
-            'annotations' => Schema::hasTable('report_annotations')
-                ? DB::table('report_annotations as annotation')
-                    ->leftJoin('users as creator', 'creator.id', '=', 'annotation.created_by')
-                    ->where('annotation.organization_id', $org)
-                    ->latest('annotation.id')
-                    ->limit(30)
-                    ->get([
-                        'annotation.*',
-                        'creator.name as creator_name',
-                    ])
-                : [],
-            'comments' => Schema::hasTable('report_comments')
-                ? DB::table('report_comments as comment')
-                    ->leftJoin('users as creator', 'creator.id', '=', 'comment.created_by')
-                    ->where('comment.organization_id', $org)
-                    ->latest('comment.id')
-                    ->limit(30)
-                    ->get([
-                        'comment.*',
-                        'creator.name as creator_name',
-                    ])
-                    ->map(function ($row) {
-                        $row->mentions = json_decode($row->mentions ?: '[]', true) ?: [];
+            'annotations' => DB::table('report_annotations as annotation')
+                ->leftJoin('users as creator', 'creator.id', '=', 'annotation.created_by')
+                ->where('annotation.organization_id', $org)
+                ->latest('annotation.id')
+                ->limit(30)
+                ->get([
+                    'annotation.*',
+                    'creator.name as creator_name',
+                ]),
+            'comments' => DB::table('report_comments as comment')
+                ->leftJoin('users as creator', 'creator.id', '=', 'comment.created_by')
+                ->where('comment.organization_id', $org)
+                ->latest('comment.id')
+                ->limit(30)
+                ->get([
+                    'comment.*',
+                    'creator.name as creator_name',
+                ])
+                ->map(function ($row) {
+                    $row->mentions = json_decode($row->mentions ?: '[]', true) ?: [];
 
-                        return $row;
-                    })
-                : [],
-            'approvals' => Schema::hasTable('report_approvals')
-                ? DB::table('report_approvals as approval')
-                    ->leftJoin('users as reviewer', 'reviewer.id', '=', 'approval.reviewed_by')
-                    ->where('approval.organization_id', $org)
-                    ->latest('approval.id')
-                    ->limit(30)
-                    ->get([
-                        'approval.*',
-                        'reviewer.name as reviewer_name',
-                    ])
-                : [],
+                    return $row;
+                }),
+            'approvals' => DB::table('report_approvals as approval')
+                ->leftJoin('users as reviewer', 'reviewer.id', '=', 'approval.reviewed_by')
+                ->where('approval.organization_id', $org)
+                ->latest('approval.id')
+                ->limit(30)
+                ->get([
+                    'approval.*',
+                    'reviewer.name as reviewer_name',
+                ]),
             'members' => DB::table('memberships as membership')
                 ->join('users as user', 'user.id', '=', 'membership.user_id')
                 ->where('membership.organization_id', $org)
@@ -107,13 +94,11 @@ class ReportStudioController extends Controller
                     'user.id',
                     'user.name',
                 ]),
-            'targets' => Schema::hasTable('report_dimension_targets')
-                ? DB::table('report_dimension_targets')
-                    ->where('organization_id', $org)
-                    ->latest('id')
-                    ->limit(200)
-                    ->get()
-                : [],
+            'targets' => DB::table('report_dimension_targets')
+                ->where('organization_id', $org)
+                ->latest('id')
+                ->limit(200)
+                ->get(),
         ]);
     }
 
@@ -880,15 +865,13 @@ class ReportStudioController extends Controller
             ->whereBetween('issue_date', [$from, $to])
             ->sum('total');
 
-        $budget = Schema::hasTable('department_budgets')
-            ? (float) DB::table('department_budgets')
-                ->where('organization_id', $org)
-                ->whereBetween('month', [
-                    $from->copy()->startOfMonth()->toDateString(),
-                    $to->copy()->startOfMonth()->toDateString(),
-                ])
-                ->sum('amount')
-            : 0.0;
+        $budget = (float) DB::table('department_budgets')
+            ->where('organization_id', $org)
+            ->whereBetween('month', [
+                $from->copy()->startOfMonth()->toDateString(),
+                $to->copy()->startOfMonth()->toDateString(),
+            ])
+            ->sum('amount');
 
         $salesVariance = $actualSales - $salesTarget;
         $budgetVariance = $budget - $actualPurchases;
@@ -1376,31 +1359,25 @@ class ReportStudioController extends Controller
                 ->whereBetween('due_date', [$asOf, $end])
                 ->sum('balance_due');
 
-            $recurringExpenses = Schema::hasTable('recurring_expenses')
-                ? $this->forecastRecurringExpenses(
-                    $org,
-                    $asOf,
-                    $end,
-                )
-                : 0.0;
+            $recurringExpenses = $this->forecastRecurringExpenses(
+                $org,
+                $asOf,
+                $end,
+            );
 
-            $paymentPlansIn = Schema::hasTable('payment_plans')
-                ? $this->forecastPaymentPlans(
-                    $org,
-                    $asOf,
-                    $end,
-                    'incoming',
-                )
-                : 0.0;
+            $paymentPlansIn = $this->forecastPaymentPlans(
+                $org,
+                $asOf,
+                $end,
+                'incoming',
+            );
 
-            $paymentPlansOut = Schema::hasTable('payment_plans')
-                ? $this->forecastPaymentPlans(
-                    $org,
-                    $asOf,
-                    $end,
-                    'outgoing',
-                )
-                : 0.0;
+            $paymentPlansOut = $this->forecastPaymentPlans(
+                $org,
+                $asOf,
+                $end,
+                'outgoing',
+            );
 
             $expectedIn = $receivables + $paymentPlansIn;
             $expectedOut = $payables + $recurringExpenses + $paymentPlansOut;
@@ -1980,26 +1957,22 @@ class ReportStudioController extends Controller
                     ->whereBetween('issue_date', [$from, $to])
                     ->count();
 
-                $problemCount = Schema::hasTable('return_requests')
-                    ? (int) DB::table('return_requests as request')
-                        ->join('financial_documents as source', 'source.id', '=', 'request.financial_document_id')
-                        ->where('request.organization_id', $org)
-                        ->where('source.party_id', $row->party_id)
-                        ->where('request.kind', 'purchase')
-                        ->whereBetween('request.created_at', [$from, $to])
-                        ->count()
-                    : 0;
+                $problemCount = (int) DB::table('return_requests as request')
+                    ->join('financial_documents as source', 'source.id', '=', 'request.financial_document_id')
+                    ->where('request.organization_id', $org)
+                    ->where('source.party_id', $row->party_id)
+                    ->where('request.kind', 'purchase')
+                    ->whereBetween('request.created_at', [$from, $to])
+                    ->count();
 
-                $lateOrders = Schema::hasTable('trade_documents')
-                    ? (int) DB::table('trade_documents as trade')
-                        ->where('trade.organization_id', $org)
-                        ->where('trade.party_id', $row->party_id)
-                        ->where('trade.kind', 'purchase_order')
-                        ->whereNotNull('trade.expected_on')
-                        ->whereDate('trade.expected_on', '<', today())
-                        ->whereNotIn('trade.status', ['completed', 'closed', 'cancelled'])
-                        ->count()
-                    : 0;
+                $lateOrders = (int) DB::table('trade_documents as trade')
+                    ->where('trade.organization_id', $org)
+                    ->where('trade.party_id', $row->party_id)
+                    ->where('trade.kind', 'purchase_order')
+                    ->whereNotNull('trade.expected_on')
+                    ->whereDate('trade.expected_on', '<', today())
+                    ->whereNotIn('trade.status', ['completed', 'closed', 'cancelled'])
+                    ->count();
 
                 return [
                     'supplier' => $row->supplier,
@@ -2066,10 +2039,7 @@ class ReportStudioController extends Controller
 
                 $target = 0.0;
 
-                if (
-                    Schema::hasTable('report_dimension_targets')
-                    && $row->employee_id
-                ) {
+                if ($row->employee_id) {
                     $target = (float) (DB::table('report_dimension_targets')
                         ->where('organization_id', $org)
                         ->where('dimension_type', 'employee')
@@ -2230,29 +2200,27 @@ class ReportStudioController extends Controller
                 'amount' => (float) $row->amount,
             ]);
 
-        $requests = Schema::hasTable('return_requests')
-            ? DB::table('return_requests as request')
-                ->leftJoin('parties as party', 'party.id', '=', 'request.party_id')
-                ->leftJoin('financial_documents as source', 'source.id', '=', 'request.financial_document_id')
-                ->where('request.organization_id', $org)
-                ->whereBetween('request.created_at', [$from, $to])
-                ->selectRaw("CONCAT(request.kind, '_return_request') as kind")
-                ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as party")
-                ->selectRaw('request.reason as reason')
-                ->selectRaw('COUNT(*) as count')
-                ->selectRaw('SUM(request.total_quantity) as total_quantity')
-                ->selectRaw('SUM(COALESCE(source.total, 0)) as amount')
-                ->groupBy('request.kind', 'request.reason', 'party.company_name', 'party.name')
-                ->get()
-                ->map(fn ($row): array => [
-                    'kind' => $row->kind,
-                    'party' => $row->party,
-                    'reason' => $row->reason,
-                    'count' => (int) $row->count,
-                    'total_quantity' => (float) $row->total_quantity,
-                    'amount' => (float) $row->amount,
-                ])
-            : collect();
+        $requests = DB::table('return_requests as request')
+            ->leftJoin('parties as party', 'party.id', '=', 'request.party_id')
+            ->leftJoin('financial_documents as source', 'source.id', '=', 'request.financial_document_id')
+            ->where('request.organization_id', $org)
+            ->whereBetween('request.created_at', [$from, $to])
+            ->selectRaw("CONCAT(request.kind, '_return_request') as kind")
+            ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as party")
+            ->selectRaw('request.reason as reason')
+            ->selectRaw('COUNT(*) as count')
+            ->selectRaw('SUM(request.total_quantity) as total_quantity')
+            ->selectRaw('SUM(COALESCE(source.total, 0)) as amount')
+            ->groupBy('request.kind', 'request.reason', 'party.company_name', 'party.name')
+            ->get()
+            ->map(fn ($row): array => [
+                'kind' => $row->kind,
+                'party' => $row->party,
+                'reason' => $row->reason,
+                'count' => (int) $row->count,
+                'total_quantity' => (float) $row->total_quantity,
+                'amount' => (float) $row->amount,
+            ]);
 
         $sales = max(0.01, $this->salesTotal($from, $to));
         $returnAmount = (float) $credits
@@ -2641,10 +2609,6 @@ class ReportStudioController extends Controller
         int $reportId,
         int $userId,
     ): void {
-        if (! Schema::hasTable('report_versions')) {
-            return;
-        }
-
         $organizationId = app(TenantContext::class)->id();
 
         $report = DB::table('custom_reports')

@@ -6,7 +6,6 @@ use App\Models\BillingAccount;
 use App\Models\BillingManualPayment;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -22,9 +21,7 @@ final class AiCreditService
     {
         $id = (int) $organization->id;
         $config = (array) config('billing_growth.ai_credits', []);
-        $wallet = Schema::hasTable('billing_ai_wallets')
-            ? DB::table('billing_ai_wallets')->where('organization_id', $id)->first()
-            : null;
+        $wallet = DB::table('billing_ai_wallets')->where('organization_id', $id)->first();
 
         $tokensPerDollar = max(1, (int) ($config['tokens_per_dollar'] ?? 50000));
         $currency = strtoupper((string) ($config['currency'] ?? 'USD'));
@@ -77,7 +74,6 @@ final class AiCreditService
         bool $autoRecharge,
         int $thresholdTokens,
     ): array {
-        $this->assertTablesReady();
         $config = (array) config('billing_growth.ai_credits', []);
         $minimum = max(100, (int) ($config['minimum_amount_minor'] ?? 500));
         $maximum = max($minimum, (int) ($config['maximum_amount_minor'] ?? 100000));
@@ -357,10 +353,6 @@ final class AiCreditService
 
     public function ensureAvailable(Organization $organization): bool
     {
-        if (! Schema::hasTable('billing_ai_wallets')) {
-            return true;
-        }
-
         $limit = $this->includedMonthlyLimit((int) $organization->id);
 
         if ($limit === null) {
@@ -387,7 +379,7 @@ final class AiCreditService
 
     public function consumeOverage(Organization $organization, int $newTokens): void
     {
-        if ($newTokens <= 0 || ! Schema::hasTable('billing_ai_wallets')) {
+        if ($newTokens <= 0) {
             return;
         }
 
@@ -456,10 +448,6 @@ final class AiCreditService
 
     public function maybeAutoRecharge(Organization $organization): bool
     {
-        if (! Schema::hasTable('billing_ai_wallets')) {
-            return false;
-        }
-
         $wallet = DB::table('billing_ai_wallets')
             ->where('organization_id', $organization->id)
             ->first();
@@ -547,24 +535,10 @@ final class AiCreditService
 
     public function monthlyUsage(int $organizationId): int
     {
-        if (! Schema::hasTable('ai_messages')) {
-            return 0;
-        }
-
         return (int) DB::table('ai_messages')
             ->where('organization_id', $organizationId)
             ->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])
             ->sum('total_tokens');
-    }
-
-    private function assertTablesReady(): void
-    {
-        if (
-            ! Schema::hasTable('billing_ai_wallets')
-            || ! Schema::hasTable('billing_ai_credit_transactions')
-        ) {
-            throw new RuntimeException('AI credits are not ready. Run the latest database migrations.');
-        }
     }
 
     private function lockWallet(int $organizationId): object

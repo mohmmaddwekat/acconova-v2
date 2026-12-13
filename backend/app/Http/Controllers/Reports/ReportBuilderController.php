@@ -12,7 +12,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -674,10 +673,6 @@ class ReportBuilderController extends Controller
         int $reportId,
         int $userId,
     ): void {
-        if (! Schema::hasTable('report_versions')) {
-            return;
-        }
-
         $organizationId = app(TenantContext::class)->id();
         $report = DB::table('custom_reports')
             ->where('organization_id', $organizationId)

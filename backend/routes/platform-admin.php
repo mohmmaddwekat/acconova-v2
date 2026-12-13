@@ -9,6 +9,7 @@ use App\Http\Controllers\Platform\PlatformManualPaymentController;
 use App\Http\Controllers\Platform\PlatformMarketplaceController;
 use App\Http\Controllers\Platform\PlatformNotificationController;
 use App\Http\Controllers\Platform\PlatformPromotionController;
+use App\Http\Controllers\Platform\PlatformReleaseController;
 use App\Http\Controllers\Platform\PlatformRestoreController;
 use App\Http\Controllers\Platform\PlatformSettingsController;
 use App\Http\Controllers\Platform\PlatformTeamController;
@@ -83,6 +84,16 @@ Route::middleware(['auth', 'platform.admin'])
             ->middleware(['throttle:20,1', 'platform.can:organizations'])
             ->name('organizations.gift-days');
 
+        Route::prefix('releases')->name('releases.')->middleware('platform.can:releases')->group(function (): void {
+            Route::get('/', [PlatformReleaseController::class, 'index'])->name('index');
+            Route::middleware('throttle:30,1')->group(function (): void {
+                Route::post('/', [PlatformReleaseController::class, 'store'])->name('store');
+                Route::put('/{release}', [PlatformReleaseController::class, 'update'])->whereNumber('release')->name('update');
+                Route::post('/{release}/publish', [PlatformReleaseController::class, 'publish'])->whereNumber('release')->name('publish');
+                Route::delete('/{release}', [PlatformReleaseController::class, 'destroy'])->whereNumber('release')->name('destroy');
+            });
+        });
+
         Route::prefix('promotions')->name('promotions.')->middleware('platform.can:promotions')->group(function (): void {
             Route::get('/', [PlatformPromotionController::class, 'index'])->name('index');
             Route::middleware('throttle:30,1')->group(function (): void {
@@ -94,6 +105,8 @@ Route::middleware(['auth', 'platform.admin'])
 
         Route::prefix('marketplace')->name('marketplace.')->middleware('platform.can:tools')->group(function (): void {
             Route::get('/', [PlatformMarketplaceController::class, 'index'])->name('index');
+            Route::get('/guide', [PlatformMarketplaceController::class, 'guide'])->name('guide');
+            Route::get('/starter.zip', [PlatformMarketplaceController::class, 'starter'])->name('starter');
             Route::get('/tools/{tool}', [PlatformMarketplaceController::class, 'tool'])->whereNumber('tool')->name('tool');
             Route::get('/releases/{release}/editor', [PlatformMarketplaceController::class, 'editorPage'])->whereNumber('release')->name('editor');
             Route::get('/organizations', [PlatformMarketplaceController::class, 'organizations'])->middleware('throttle:60,1')->name('organizations');

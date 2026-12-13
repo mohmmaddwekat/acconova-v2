@@ -1,3 +1,4 @@
+import { refreshPlatformCounts } from '@/lib/platformCounts';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { AdminShell } from '@/layouts/AdminShell';
@@ -242,6 +243,7 @@ export default function ManualPayments(props: Props) {
             );
 
             replacePayment(response.payment);
+            refreshPlatformCounts();
             setMessage(text('تم تسجيل الدفعة وتفعيل/تمديد الاشتراك.', 'Payment recorded and subscription activated/extended.'));
             setForm(current => ({
                 ...current,
@@ -275,6 +277,7 @@ export default function ManualPayments(props: Props) {
                 { method: 'POST', body: JSON.stringify({ current_password: currentPassword }) },
             );
             replacePayment(response.payment);
+            refreshPlatformCounts();
             setMessage(text('تم تأكيد استلام الدفعة وتفعيل الاشتراك.', 'Payment confirmed and subscription activated.'));
         } catch (requestError) {
             setError(requestError instanceof ApiError
@@ -306,6 +309,7 @@ export default function ManualPayments(props: Props) {
                 },
             );
             replacePayment(response.payment);
+            refreshPlatformCounts();
             setMessage(text('تم رفض الطلب بدون أي تغيير على الاشتراك.', 'Request rejected without changing the subscription.'));
         } catch (requestError) {
             setError(requestError instanceof ApiError

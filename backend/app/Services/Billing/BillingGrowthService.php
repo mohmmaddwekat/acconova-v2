@@ -6,7 +6,6 @@ use App\Models\BillingAccount;
 use App\Models\BillingInvoice;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 final class BillingGrowthService
@@ -188,10 +187,6 @@ final class BillingGrowthService
 
     public function syncOrganization(Organization $organization): void
     {
-        if (! Schema::hasTable('billing_growth_profiles')) {
-            return;
-        }
-
         $id = (int) $organization->id;
         $account = BillingAccount::query()->where('organization_id', $id)->first();
         $status = $account?->status;
@@ -491,10 +486,6 @@ final class BillingGrowthService
     /** @return array<string, mixed> */
     private function aiUsage(int $organizationId): array
     {
-        if (! Schema::hasTable('ai_messages')) {
-            return ['tokens' => 0, 'messages' => 0];
-        }
-
         $row = DB::table('ai_messages')->where('organization_id', $organizationId)
             ->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])
             ->selectRaw('COALESCE(SUM(total_tokens),0) tokens, COUNT(*) messages')->first();

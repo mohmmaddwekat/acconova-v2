@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Billing\StripeBillingGateway;
 use App\Services\Platform\PlatformAudit;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -50,7 +51,7 @@ final class MarketplaceInstallService
             'auto_renew' => true,
         ]);
 
-        $startsTrial = $existing === null && $plan->billing_type === 'subscription' && $plan->trial_days > 0;
+        $startsTrial = $existing === null && $plan->billing_type === 'subscription' && $plan->trial_days > 0 && ! $this->trialUsed($organization, $tool);
 
         if ($plan->billing_type === 'free') {
             $installation->fill([
@@ -78,6 +79,10 @@ final class MarketplaceInstallService
         }
 
         $installation->save();
+
+        if ($startsTrial) {
+            DB::table('marketplace_trial_uses')->insertOrIgnore(['organization_id' => $organization->id, 'marketplace_tool_id' => $tool->id, 'started_at' => now()]);
+        }
 
         PlatformAudit::record('marketplace.subscribe', $tool->slug.' / org '.$organization->id, ['plan' => $plan->key, 'status' => $installation->status]);
 
@@ -109,25 +114,30 @@ final class MarketplaceInstallService
     /** Admin confirms the money arrived (or Stripe reports it): the requested plan becomes the active one. */
     public function confirmPayment(MarketplaceInstallation $installation, ?string $providerSubscriptionId = null): MarketplaceInstallation
     {
-        if ($installation->requested_plan_key === null) {
-            throw ValidationException::withMessages(['installation' => ['There is no pending payment.']]);
-        }
+        DB::transaction(function () use ($installation, $providerSubscriptionId): void {
+            /* Re-read under a lock, so an admin click and a Stripe event arriving together confirm only once. */
+            $installation->setRawAttributes(MarketplaceInstallation::query()->whereKey($installation->id)->lockForUpdate()->firstOrFail()->getAttributes(), true);
 
-        $plan = $installation->tool->plans()->where('key', $installation->requested_plan_key)->first();
-        $cycle = $installation->requested_cycle;
+            if ($installation->requested_plan_key === null) {
+                throw ValidationException::withMessages(['installation' => ['There is no pending payment.']]);
+            }
 
-        $installation->fill([
-            'plan_key' => $installation->requested_plan_key,
-            'billing_cycle' => $cycle,
-            'status' => 'active',
-            'requested_plan_key' => null,
-            'requested_cycle' => null,
-            'trial_ends_at' => null,
-            'auto_renew' => true,
-            'cancelled_at' => null,
-            'provider_subscription_id' => $providerSubscriptionId ?? $installation->provider_subscription_id,
-            'renews_at' => $plan?->billing_type === 'subscription' ? ($cycle === 'yearly' ? Carbon::now()->addYear() : Carbon::now()->addMonth()) : null,
-        ])->save();
+            $plan = $installation->tool->plans()->where('key', $installation->requested_plan_key)->first();
+            $cycle = $installation->requested_cycle;
+
+            $installation->fill([
+                'plan_key' => $installation->requested_plan_key,
+                'billing_cycle' => $cycle,
+                'status' => 'active',
+                'requested_plan_key' => null,
+                'requested_cycle' => null,
+                'trial_ends_at' => null,
+                'auto_renew' => true,
+                'cancelled_at' => null,
+                'provider_subscription_id' => $providerSubscriptionId ?? $installation->provider_subscription_id,
+                'renews_at' => $plan?->billing_type === 'subscription' ? ($cycle === 'yearly' ? Carbon::now()->addYear() : Carbon::now()->addMonth()) : null,
+            ])->save();
+        });
 
         PlatformAudit::record('marketplace.payment_confirmed', $installation->tool->slug.' / org '.$installation->organization_id);
 
@@ -144,6 +154,37 @@ final class MarketplaceInstallService
         }
 
         PlatformAudit::record('marketplace.payment_rejected', $installation->tool->slug.' / org '.$installation->organization_id);
+    }
+
+    /**
+     * Removes a tool from a workspace. A card subscription is ended first; if Stripe cannot be reached the tool stays
+     * installed, so the customer is never left paying for something they removed. A payment still waiting to be
+     * confirmed blocks removal, because the money could arrive for a row that no longer exists.
+     */
+    public function uninstall(MarketplaceInstallation $installation): void
+    {
+        if ($installation->requested_plan_key !== null) {
+            throw ValidationException::withMessages(['installation' => ['A payment for this tool is still waiting. Wait until it is confirmed or rejected before removing the tool.']]);
+        }
+
+        if ($installation->provider_subscription_id !== null) {
+            try {
+                $this->stripe->cancelSubscription($installation->provider_subscription_id);
+            } catch (\RuntimeException) {
+                throw ValidationException::withMessages(['installation' => ['Could not cancel the card subscription. Try again in a moment.']]);
+            }
+        }
+
+        $slug = $installation->tool->slug;
+        $organizationId = $installation->organization_id;
+        $installation->delete();
+
+        PlatformAudit::record('marketplace.uninstalled', $slug.' / org '.$organizationId);
+    }
+
+    private function trialUsed(Organization $organization, MarketplaceTool $tool): bool
+    {
+        return DB::table('marketplace_trial_uses')->where('organization_id', $organization->id)->where('marketplace_tool_id', $tool->id)->exists();
     }
 
     public function setEnabled(MarketplaceInstallation $installation, bool $enabled): MarketplaceInstallation

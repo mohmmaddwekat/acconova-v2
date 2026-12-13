@@ -37,7 +37,7 @@ final class MarketplaceRuntimeController extends Controller
 
         abort_unless($installation->enabled && $installation->isUsable(), 403);
 
-        return response()->json(['url' => url('/marketplace-runtime/'.$this->runtime->issueToken($installation)).'/', 'name' => $installation->tool->name_en]);
+        return response()->json(['url' => url('/marketplace-runtime/'.$this->runtime->issueToken($installation)).'/', 'help' => $installation->tool->liveRelease?->manifest['help'] ?? null, 'name' => $installation->tool->name_en]);
     }
 
     public function gateway(Request $request, MarketplaceInstallation $installation): JsonResponse
@@ -46,14 +46,14 @@ final class MarketplaceRuntimeController extends Controller
         $this->own($installation);
 
         $data = $request->validate(['capability' => ['required', 'string', 'max:60'], 'params' => ['nullable', 'array']]);
-        $resolved = $this->runtime->resolve($this->runtime->issueToken($installation));
-        abort_if($resolved === null, 403);
+        $release = $this->runtime->releaseFor($installation);
+        abort_if($release === null, 403);
 
         return response()->json(['data' => $this->gateway->call(
             app(TenantContext::class)->organization(),
             $request->user(),
             $installation,
-            $resolved['release'],
+            $release,
             $data['capability'],
             $data['params'] ?? [],
         )]);
@@ -87,6 +87,8 @@ final class MarketplaceRuntimeController extends Controller
             'Content-Security-Policy' => "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-ancestors 'self'",
             'Access-Control-Allow-Origin' => '*',
             'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
+            'X-Robots-Tag' => 'noindex, nofollow',
             'Cache-Control' => 'private, no-store',
         ];
 

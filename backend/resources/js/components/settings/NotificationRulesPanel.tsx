@@ -2,6 +2,7 @@ import { ApiError, apiRequest } from '@/lib/http';
 import {
     BellRing,
     Plus,
+    Sparkles,
     RefreshCcw,
     Trash2,
 } from 'lucide-react';
@@ -39,6 +40,40 @@ const control =
 
 const outline =
     'inline-flex h-10 items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-[var(--acs-control)] px-3 text-xs font-semibold text-[var(--acs-accent)] transition hover:bg-[var(--acs-control-hover)] disabled:opacity-45';
+
+const templates: {
+    ar: string;
+    en: string;
+    kind: string;
+    field: string;
+    operator: string;
+    threshold: string;
+}[] = [
+    {
+        ar: 'فواتير كبيرة تحتاج موافقة',
+        en: 'Large invoices needing approval',
+        kind: 'approval_required',
+        field: 'invoice_total',
+        operator: 'gt',
+        threshold: '5000',
+    },
+    {
+        ar: 'مخزون منخفض',
+        en: 'Low stock',
+        kind: 'low_stock',
+        field: 'stock_quantity',
+        operator: 'lt',
+        threshold: '10',
+    },
+    {
+        ar: 'دفعات مستحقة كبيرة',
+        en: 'Large payments due',
+        kind: 'payment_due',
+        field: 'amount',
+        operator: 'gt',
+        threshold: '10000',
+    },
+];
 
 function label(
     value: string,
@@ -308,7 +343,7 @@ export function NotificationRulesPanel({
     }
 
     return (
-        <section className="overflow-hidden rounded-[18px] border border-[var(--acs-line)] bg-[var(--acs-surface)] shadow-[0_10px_28px_rgba(30,75,140,.045)] xl:col-span-2">
+        <section className="overflow-hidden rounded-[18px] border border-[var(--acs-line)] bg-[var(--acs-surface)] shadow-[0_10px_28px_rgba(30,75,140,.045)]">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--acs-line-soft)] px-5 py-4">
                 <div>
                     <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--acs-text)]">
@@ -347,7 +382,7 @@ export function NotificationRulesPanel({
                 </button>
             </div>
 
-            <div className="grid gap-5 p-4 sm:p-5 xl:grid-cols-[420px_minmax(0,1fr)]">
+            <div className="grid items-start gap-5 p-4 sm:p-5 xl:grid-cols-[430px_minmax(0,1fr)]">
                 <form
                     onSubmit={
                         event =>
@@ -365,6 +400,37 @@ export function NotificationRulesPanel({
                     </h3>
 
                     <div className="mt-3 space-y-3">
+                        <div>
+                            <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold text-[var(--acs-text-muted)]">
+                                <Sparkles size={12} className="text-[var(--acs-accent)]" />
+                                {text('ابدأ من قالب جاهز', 'Start from a template')}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                                {templates
+                                    .filter(template => meta.kinds.includes(template.kind) && meta.fields.includes(template.field))
+                                    .map(template => (
+                                        <button
+                                            key={template.kind}
+                                            type="button"
+                                            onClick={() =>
+                                                setForm(current => ({
+                                                    ...current,
+                                                    name: text(template.ar, template.en),
+                                                    category: '',
+                                                    kind: template.kind,
+                                                    field: template.field,
+                                                    operator: template.operator,
+                                                    threshold: template.threshold,
+                                                }))
+                                            }
+                                            className="rounded-full border border-[var(--acs-line)] bg-[var(--acs-surface)] px-3 py-1.5 text-[10px] font-semibold text-[var(--acs-text-soft)] transition hover:border-[var(--acs-accent)] hover:text-[var(--acs-accent)]"
+                                        >
+                                            {text(template.ar, template.en)}
+                                        </button>
+                                    ))}
+                            </div>
+                        </div>
+
                         <input
                             className={control}
                             required
@@ -611,11 +677,19 @@ export function NotificationRulesPanel({
                             )}
                         </div>
                     ) : rules.length === 0 ? (
-                        <div className="rounded-[14px] border border-dashed border-[var(--acs-line)] p-8 text-center text-xs text-[var(--acs-text-muted)]">
-                            {text(
-                                'لا توجد قواعد إشعارات خاصة بعد.',
-                                'No custom notification rules yet.',
-                            )}
+                        <div className="flex flex-col items-center rounded-[14px] border border-dashed border-[var(--acs-line)] px-6 py-12 text-center">
+                            <span className="flex size-12 items-center justify-center rounded-[14px] bg-[var(--acs-surface-strong)] text-[var(--acs-accent)]">
+                                <BellRing size={22} />
+                            </span>
+                            <p className="mt-3 text-xs font-bold text-[var(--acs-text)]">
+                                {text('لا توجد قواعد بعد', 'No rules yet')}
+                            </p>
+                            <p className="mt-1 max-w-xs text-[10px] leading-5 text-[var(--acs-text-muted)]">
+                                {text(
+                                    'بدون قواعد تصلك كل الإشعارات. أضف قاعدة لتصفية ما يهمك فقط، أو ابدأ من أحد القوالب الجاهزة.',
+                                    'Without rules you receive every notification. Add a rule to filter what matters, or start from a template.',
+                                )}
+                            </p>
                         </div>
                     ) : (
                         rules.map(
@@ -651,7 +725,7 @@ export function NotificationRulesPanel({
                                             </span>
                                         </div>
 
-                                        <p className="mt-1 text-[9px] leading-5 text-[var(--acs-text-muted)]">
+                                        <p className="mt-1 text-[10px] leading-5 text-[var(--acs-text-muted)]">
                                             {[
                                                 rule.category
                                                     ? label(
@@ -686,26 +760,26 @@ export function NotificationRulesPanel({
                                         </p>
                                     </div>
 
-                                    <div className="flex gap-2">
+                                    <div className="flex items-center gap-2">
                                         <button
                                             type="button"
+                                            role="switch"
+                                            aria-checked={rule.active}
+                                            aria-label={rule.active ? text('إيقاف', 'Pause') : text('تفعيل', 'Activate')}
+                                            title={rule.active ? text('إيقاف', 'Pause') : text('تفعيل', 'Activate')}
                                             disabled={busy}
-                                            onClick={() =>
-                                                void toggle(
-                                                    rule,
-                                                )
-                                            }
-                                            className={outline}
+                                            onClick={() => void toggle(rule)}
+                                            className={[
+                                                'relative h-6 w-11 shrink-0 self-center rounded-full transition disabled:opacity-40',
+                                                rule.active ? 'bg-[var(--acs-accent)]' : 'bg-[var(--acs-toggle-off)]',
+                                            ].join(' ')}
                                         >
-                                            {rule.active
-                                                ? text(
-                                                    'إيقاف',
-                                                    'Pause',
-                                                )
-                                                : text(
-                                                    'تفعيل',
-                                                    'Activate',
-                                                )}
+                                            <span
+                                                className={[
+                                                    'absolute top-1 size-4 rounded-full bg-white shadow-sm transition',
+                                                    rule.active ? 'start-6' : 'start-1',
+                                                ].join(' ')}
+                                            />
                                         </button>
 
                                         <button

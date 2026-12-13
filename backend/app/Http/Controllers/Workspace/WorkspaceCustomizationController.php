@@ -12,7 +12,6 @@ use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -1224,13 +1223,7 @@ class WorkspaceCustomizationController extends Controller
             default => null,
         };
 
-        abort_unless(
-            $table
-            && Schema::hasTable(
-                $table,
-            ),
-            404,
-        );
+        abort_unless($table, 404);
 
         $row = DB::table($table)
             ->where(

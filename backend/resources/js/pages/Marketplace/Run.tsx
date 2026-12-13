@@ -2,6 +2,9 @@ import { AppShell } from '@/layouts/AppShell';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { Head } from '@inertiajs/react';
+import { CircleHelp, X } from 'lucide-react';
+import { ToolHelp, helpFor, type ToolHelpData } from '@/components/marketplace/ToolHelp';
+import { useSandboxGuard } from '@/components/marketplace/useSandboxGuard';
 import { useEffect, useRef, useState } from 'react';
 
 type Message = { source?: string; type?: string; id?: string; capability?: string; params?: Record<string, unknown> };
@@ -13,13 +16,16 @@ type Message = { source?: string; type?: string; id?: string; capability?: strin
 export default function Run({ installationId }: { installationId: number }) {
     const ar = useLocale() === 'ar';
     const frame = useRef<HTMLIFrameElement>(null);
+    const guard = useSandboxGuard();
     const [src, setSrc] = useState('');
     const [title, setTitle] = useState('');
     const [error, setError] = useState('');
+    const [help, setHelp] = useState<ToolHelpData>(null);
+    const [showHelp, setShowHelp] = useState(false);
 
     useEffect(() => {
-        apiRequest<{ url: string; name: string }>(`/api/marketplace/installations/${installationId}/launch`, { method: 'POST' })
-            .then(response => { setSrc(response.url); setTitle(response.name); })
+        apiRequest<{ url: string; name: string; help: ToolHelpData }>(`/api/marketplace/installations/${installationId}/launch`, { method: 'POST' })
+            .then(response => { setSrc(response.url); setTitle(response.name); setHelp(response.help); })
             .catch(() => setError(ar ? 'تعذر فتح الأداة. تحقق من أنها مفعّلة وأن خطتها سارية.' : 'Could not open the tool. Check that it is on and its plan is active.'));
     }, [installationId, ar]);
 
@@ -47,8 +53,14 @@ export default function Run({ installationId }: { installationId: number }) {
         <AppShell>
             <Head title={title || (ar ? 'أداة' : 'Tool')} />
             <main dir={ar ? 'rtl' : 'ltr'} className="mx-auto w-full max-w-[1500px] px-3 py-5 sm:px-5 lg:px-8">
-                {error ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p> : src && (
-                    <iframe ref={frame} title={title} src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" className="h-[75vh] w-full rounded-2xl border border-[var(--ac-line)] bg-white" />
+                {helpFor(help, ar) && (
+                    <div className="mb-3">
+                        <button type="button" onClick={() => setShowHelp(open => ! open)} aria-expanded={showHelp} className="inline-flex min-h-10 items-center gap-2 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3.5 text-sm font-semibold hover:bg-[var(--ac-accent-soft)]">{showHelp ? <X size={16} /> : <CircleHelp size={16} />}{ar ? 'كيف تعمل هذه الأداة؟' : 'How does this tool work?'}</button>
+                        {showHelp && <section className="mt-3 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5"><ToolHelp help={help} /></section>}
+                    </div>
+                )}
+                {error || guard.blocked ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm font-semibold text-red-700">{error || (ar ? 'تم إيقاف الأداة لأنها حاولت الانتقال إلى عنوان آخر.' : 'The tool was stopped because it tried to navigate to another address.')}</p> : src && (
+                    <iframe ref={frame} title={title} src={src} onLoad={guard.onLoad} sandbox="allow-scripts" referrerPolicy="no-referrer" className="h-[75vh] w-full rounded-2xl border border-[var(--ac-line)] bg-white" />
                 )}
             </main>
         </AppShell>

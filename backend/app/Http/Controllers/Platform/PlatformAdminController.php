@@ -13,7 +13,6 @@ use App\Services\Platform\PlatformTeamDefaults;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -99,31 +98,22 @@ final class PlatformAdminController extends Controller
     /** @return array<string, mixed> */
     private function overview(): array
     {
-        $mrrMinor = 0;
-        if (Schema::hasTable('billing_accounts')) {
-            $mrrMinor = (int) BillingAccount::query()
-                ->where('status', 'active')
-                ->where('billing_interval', 'month')
-                ->get(['amount_minor', 'quantity'])
-                ->sum(fn (BillingAccount $account): int => max(0, (int) ($account->amount_minor ?? 0))
-                    * max(1, (int) ($account->quantity ?? 1))
-                );
-        }
+        $mrrMinor = (int) BillingAccount::query()
+            ->where('status', 'active')
+            ->where('billing_interval', 'month')
+            ->get(['amount_minor', 'quantity'])
+            ->sum(fn (BillingAccount $account): int => max(0, (int) ($account->amount_minor ?? 0))
+                * max(1, (int) ($account->quantity ?? 1))
+            );
 
         return [
             'users' => User::query()->count(),
             'organizations' => Organization::query()->count(),
-            'active_subscriptions' => Schema::hasTable('billing_accounts')
-                ? BillingAccount::query()->whereIn('status', ['active', 'trialing'])->count()
-                : 0,
-            'trialing_subscriptions' => Schema::hasTable('billing_accounts')
-                ? BillingAccount::query()->where('status', 'trialing')->count()
-                : 0,
+            'active_subscriptions' => BillingAccount::query()->whereIn('status', ['active', 'trialing'])->count(),
+            'trialing_subscriptions' => BillingAccount::query()->where('status', 'trialing')->count(),
             'mrr_minor' => $mrrMinor,
             'currency' => 'USD',
-            'new_contacts' => Schema::hasTable('marketing_contact_messages')
-                ? MarketingContactMessage::query()->where('status', 'new')->count()
-                : 0,
+            'new_contacts' => MarketingContactMessage::query()->where('status', 'new')->count(),
             'new_users_30d' => User::query()->where('created_at', '>=', now()->subDays(30))->count(),
             'new_organizations_30d' => Organization::query()->where('created_at', '>=', now()->subDays(30))->count(),
         ];
@@ -132,9 +122,7 @@ final class PlatformAdminController extends Controller
     /** @return list<array<string, mixed>> */
     private function organizations(): array
     {
-        $billing = Schema::hasTable('billing_accounts')
-            ? BillingAccount::query()->get()->keyBy('organization_id')
-            : collect();
+        $billing = BillingAccount::query()->get()->keyBy('organization_id');
 
         return Organization::query()
             ->withCount('memberships')
@@ -185,10 +173,6 @@ final class PlatformAdminController extends Controller
     /** @return list<array<string, mixed>> */
     private function subscriptions(): array
     {
-        if (! Schema::hasTable('billing_accounts')) {
-            return [];
-        }
-
         return BillingAccount::query()
             ->with('organization:id,name')
             ->latest('id')
@@ -261,10 +245,6 @@ final class PlatformAdminController extends Controller
     /** @return list<array<string, mixed>> */
     private function contacts(): array
     {
-        if (! Schema::hasTable('marketing_contact_messages')) {
-            return [];
-        }
-
         return MarketingContactMessage::query()
             ->latest('id')
             ->limit(100)
@@ -309,7 +289,7 @@ final class PlatformAdminController extends Controller
             // the primary source of truth is users.platform_role.
             'admin_email_count' => $legacyAdminEmailCount,
             'local_admin_bypass' => false,
-            'contact_storage_ready' => Schema::hasTable('marketing_contact_messages'),
+            'contact_storage_ready' => true,
             'database_connection' => (string) config('database.default'),
         ];
     }

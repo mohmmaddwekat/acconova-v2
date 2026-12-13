@@ -8,7 +8,6 @@ use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 final class AiCreditSettingsController extends Controller
 {
@@ -18,8 +17,6 @@ final class AiCreditSettingsController extends Controller
             $request->user(),
             'workspace.settings.manage',
         );
-
-        abort_unless(Schema::hasTable('billing_ai_wallets'), 503, 'AI credits are not ready.');
 
         $minimum = max(100, (int) config('billing_growth.ai_credits.minimum_amount_minor', 500));
         $maximum = max($minimum, (int) config('billing_growth.ai_credits.maximum_amount_minor', 100000));

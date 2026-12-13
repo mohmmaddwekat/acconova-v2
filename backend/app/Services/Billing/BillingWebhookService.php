@@ -35,33 +35,15 @@ final class BillingWebhookService
             );
         }
 
-        $existing = DB::table('billing_webhook_events')
-            ->where('provider_event_id', $eventId)
-            ->first();
-
-        if ($existing?->processed_at) {
-            return;
-        }
-
-        if ($existing) {
-            DB::table('billing_webhook_events')
-                ->where('provider_event_id', $eventId)
-                ->update([
-                    'attempts' => DB::raw('attempts + 1'),
-                    'last_error' => null,
-                    'updated_at' => now(),
-                ]);
-        } else {
-            DB::table('billing_webhook_events')->insert([
-                'provider_event_id' => $eventId,
-                'type' => $type,
-                'attempts' => 1,
-                'processed_at' => null,
-                'last_error' => null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
+        DB::table('billing_webhook_events')->insertOrIgnore([
+            'provider_event_id' => $eventId,
+            'type' => $type,
+            'attempts' => 0,
+            'processed_at' => null,
+            'last_error' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         try {
             $object = $event['data']['object'] ?? [];
@@ -72,19 +54,38 @@ final class BillingWebhookService
                 );
             }
 
-            $this->process($type, $object);
+            $subscription = $this->prefetchedSubscription($eventId, $type, $object);
 
-            DB::table('billing_webhook_events')
-                ->where('provider_event_id', $eventId)
-                ->update([
-                    'processed_at' => now(),
-                    'last_error' => null,
-                    'updated_at' => now(),
-                ]);
+            /*
+             * The event row is locked while it is handled, so two deliveries of the same event cannot both run it:
+             * the second waits, then sees processed_at and stops. A failure rolls the handler's writes back.
+             */
+            DB::transaction(function () use ($eventId, $type, $object, $subscription): void {
+                $row = DB::table('billing_webhook_events')
+                    ->where('provider_event_id', $eventId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($row?->processed_at) {
+                    return;
+                }
+
+                $this->process($type, $object, $subscription);
+
+                DB::table('billing_webhook_events')
+                    ->where('provider_event_id', $eventId)
+                    ->update([
+                        'attempts' => DB::raw('attempts + 1'),
+                        'processed_at' => now(),
+                        'last_error' => null,
+                        'updated_at' => now(),
+                    ]);
+            });
         } catch (Throwable $exception) {
             DB::table('billing_webhook_events')
                 ->where('provider_event_id', $eventId)
                 ->update([
+                    'attempts' => DB::raw('attempts + 1'),
                     'last_error' => mb_substr(
                         $exception->getMessage(),
                         0,
@@ -95,6 +96,37 @@ final class BillingWebhookService
 
             throw $exception;
         }
+    }
+
+    /**
+     * A new card subscription needs its details from Stripe. They are fetched here, before the event row is locked,
+     * so a slow Stripe never keeps that lock held. An event that was already handled makes no call.
+     *
+     * @param  array<string, mixed>  $object
+     * @return array<string, mixed>|null
+     */
+    private function prefetchedSubscription(string $eventId, string $type, array $object): ?array
+    {
+        if (
+            $type !== 'checkout.session.completed'
+            || isset($object['metadata']['marketplace_installation_id'])
+            || (string) data_get($object, 'metadata.purpose', '') === 'ai_credit_topup'
+        ) {
+            return null;
+        }
+
+        $subscriptionId = $this->id($object['subscription'] ?? null);
+
+        if (! $subscriptionId) {
+            return null;
+        }
+
+        $alreadyHandled = DB::table('billing_webhook_events')
+            ->where('provider_event_id', $eventId)
+            ->whereNotNull('processed_at')
+            ->exists();
+
+        return $alreadyHandled ? null : $this->gateway->subscription($subscriptionId);
     }
 
     /**
@@ -204,10 +236,12 @@ final class BillingWebhookService
 
     /**
      * @param  array<string, mixed>  $object
+     * @param  array<string, mixed>|null  $subscription
      */
     private function process(
         string $type,
         array $object,
+        ?array $subscription = null,
     ): void {
         if (isset($object['metadata']['marketplace_installation_id'])) {
             app(MarketplaceInstallService::class)->handleStripeEvent($type, $object);
@@ -216,7 +250,7 @@ final class BillingWebhookService
         }
 
         match ($type) {
-            'checkout.session.completed' => $this->checkoutCompleted($object),
+            'checkout.session.completed' => $this->checkoutCompleted($object, $subscription),
 
             'payment_intent.succeeded' => $this->credits->completeAutoRecharge($object),
 
@@ -241,9 +275,11 @@ final class BillingWebhookService
 
     /**
      * @param  array<string, mixed>  $session
+     * @param  array<string, mixed>|null  $subscription
      */
     private function checkoutCompleted(
         array $session,
+        ?array $subscription = null,
     ): void {
         if ((string) data_get($session, 'metadata.purpose', '') === 'ai_credit_topup') {
             $this->credits->completeCheckout($session);
@@ -290,9 +326,7 @@ final class BillingWebhookService
 
         if ($subscriptionId) {
             $this->syncSubscription(
-                $this->gateway->subscription(
-                    $subscriptionId,
-                ),
+                $subscription ?? $this->gateway->subscription($subscriptionId),
                 $organizationId,
             );
         }

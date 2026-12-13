@@ -1,4 +1,5 @@
 import { SearchableSelect } from '@/components/data/SearchableSelect';
+import { MarketplaceInline } from '@/components/marketplace/MarketplaceSlot';
 import { KeepOpenToggle, SavedNote, useKeepOpenPreference } from '@/components/data/KeepOpenToggle';
 import { apiRequest } from '@/lib/http';
 import { useLiveSoftRefresh } from '@/lib/live';
@@ -4650,6 +4651,11 @@ export function DocumentForm({
                                                     .value,
                                             )
                                     }
+                                />
+                                <MarketplaceInline
+                                    slot="form.document.notes"
+                                    data={{ total: Math.round(calculated.total * 10000) / 10000, currency, kind }}
+                                    onInsert={(inserted, mode) => setNotes(current => mode === 'replace' || current.trim() === '' ? inserted : current.replace(/\s+$/, '') + '\n\n' + inserted)}
                                 />
                             </div>
                         </FPanel>

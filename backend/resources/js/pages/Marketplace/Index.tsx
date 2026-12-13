@@ -1,9 +1,10 @@
 import { Select } from '@/components/ui/Select';
+import { ToolHelp, type ToolHelpData } from '@/components/marketplace/ToolHelp';
 import { AppShell } from '@/layouts/AppShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { Head } from '@inertiajs/react';
-import { ArrowLeft, Box, Check, ChevronRight, Lock, RefreshCw, Search, ShieldCheck, Sparkles, Store } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Lock, RefreshCw, Search, ShieldCheck, Sparkles, Store } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 type Feature = { key: string; name_en: string; name_ar: string | null };
@@ -18,15 +19,18 @@ type Installation = {
 };
 type Tool = {
     id: number; slug: string; name_en: string; name_ar: string | null; description_en: string | null; description_ar: string | null;
-    systems: string[]; currency: string; version: string | null; available: boolean; locked: boolean; lock_reason: 'plans' | 'selected' | null; required_plans: string[]; current_plan: string | null; permissions: string[]; changelog: { version: string; notes: string | null; published_at: string | null; current: boolean }[]; placements: { slot: string; name_en: string; name_ar: string; where_en: string; where_ar: string; path: string }[]; features: Feature[]; plans: Plan[]; installation: Installation | null;
+    systems: string[]; currency: string; version: string | null; available: boolean; locked: boolean; lock_reason: 'plans' | 'selected' | null; required_plans: string[]; current_plan: string | null; permissions: string[]; help: ToolHelpData; changelog: { version: string; notes: string | null; published_at: string | null; current: boolean }[]; placements: { slot: string; name_en: string; name_ar: string; where_en: string; where_ar: string; path: string }[]; features: Feature[]; plans: Plan[]; installation: Installation | null;
 };
 type View = 'discover' | 'mine' | 'details';
-type DetailTab = 'overview' | 'plans' | 'permissions' | 'changelog';
+type DetailTab = 'overview' | 'help' | 'plans' | 'permissions' | 'changelog';
 const PERMISSION_LABELS: Record<string, { ar: string; en: string; write: boolean }> = {
     read_invoices: { ar: 'قراءة الفواتير والذمم', en: 'Read invoices and receivables', write: false },
     read_sales: { ar: 'قراءة ملخصات المبيعات', en: 'Read sales summaries', write: false },
     read_parties: { ar: 'قراءة العملاء والموردين', en: 'Read customers and suppliers', write: false },
     read_inventory: { ar: 'قراءة المنتجات والمخزون', en: 'Read products and inventory', write: false },
+    read_costs: { ar: 'قراءة تكلفة المنتجات وهوامش الربح', en: 'Read product costs and margins', write: false },
+    read_settings: { ar: 'قراءة الحسابات البنكية المسجلة لمساحة العمل', en: 'Read the workspace bank accounts', write: false },
+    read_currency_rates: { ar: 'قراءة العملات وأسعار الصرف', en: 'Read currencies and exchange rates', write: false },
     manage_reminders: { ar: 'إنشاء وإدارة التذكيرات', en: 'Create and manage reminders', write: true },
     write_invoices: { ar: 'إنشاء وتعديل الفواتير', en: 'Create and edit invoices', write: true },
 };
@@ -36,14 +40,10 @@ const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-
 const secondary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 text-sm font-semibold transition hover:bg-[var(--ac-accent-soft)] disabled:cursor-not-allowed disabled:opacity-50';
 const field = 'min-h-10 w-full rounded-[10px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 text-sm outline-none focus:border-[var(--ac-accent)]';
 const BILLING_LABELS: Record<Plan['billing_type'], [string, string, string]> = {
-    free: ['مجاني', 'Free', 'bg-emerald-50 text-emerald-700'],
-    once: ['مرة واحدة', 'One-time', 'bg-amber-50 text-amber-700'],
-    subscription: ['اشتراك', 'Subscription', 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'],
+    free: ['مجاني', 'Free', 'bg-[var(--ac-accent-soft)] text-[var(--ac-muted)]'],
+    once: ['مرة واحدة', 'One-time', 'bg-[var(--ac-accent-soft)] text-[var(--ac-muted)]'],
+    subscription: ['اشتراك', 'Subscription', 'bg-[var(--ac-accent-soft)] text-[var(--ac-muted)]'],
 };
-
-function hueOf(slug: string): number {
-    return Array.from(slug).reduce((sum, character) => (sum * 31 + character.charCodeAt(0)) % 360, 7);
-}
 
 export default function MarketplaceIndex() {
     const ar = useLocale() === 'ar';
@@ -53,7 +53,7 @@ export default function MarketplaceIndex() {
     const initial = new URLSearchParams(window.location.search);
     const [openSlug, setOpenSlug] = useState<string | null>(initial.get('tool'));
     const [view, setView] = useState<View>(initial.get('tool') ? 'details' : initial.get('view') === 'mine' ? 'mine' : 'discover');
-    const [detailTab, setDetailTab] = useState<DetailTab>((['plans', 'permissions', 'changelog'] as const).find(key => key === initial.get('tab')) ?? 'overview');
+    const [detailTab, setDetailTab] = useState<DetailTab>((['help', 'plans', 'permissions', 'changelog'] as const).find(key => key === initial.get('tab')) ?? 'overview');
     const [query, setQuery] = useState('');
     const [system, setSystem] = useState('all');
     const [billing, setBilling] = useState<Plan['billing_type'][]>([]);
@@ -72,6 +72,7 @@ export default function MarketplaceIndex() {
         setTools(response.data.tools);
         setCardAvailable(response.data.card_available);
         setLoading(false);
+        window.dispatchEvent(new CustomEvent('acconova:marketplace-changed'));
     }, []);
 
     useEffect(() => { void load().catch(() => setLoading(false)); }, [load]);
@@ -181,7 +182,7 @@ export default function MarketplaceIndex() {
 
             setOpenSlug(params.get('tool'));
             setView(params.get('tool') ? 'details' : params.get('view') === 'mine' ? 'mine' : 'discover');
-            setDetailTab((['plans', 'permissions', 'changelog'] as const).find(key => key === params.get('tab')) ?? 'overview');
+            setDetailTab((['help', 'plans', 'permissions', 'changelog'] as const).find(key => key === params.get('tab')) ?? 'overview');
         };
 
         window.addEventListener('popstate', restore);
@@ -190,28 +191,26 @@ export default function MarketplaceIndex() {
     }, []);
 
     const Icon = ({ tool, size = 46 }: { tool: Tool; size?: number }) => {
-        const hue = hueOf(tool.slug);
-
-        return <span className="inline-grid flex-none place-items-center rounded-[28%] font-bold" style={{ width: size, height: size, background: `hsl(${hue} 80% 50% / .16)`, color: `hsl(${hue} 75% 34%)`, fontSize: size * 0.42 }}>{name(tool).slice(0, 1).toUpperCase()}</span>;
+        return <span className="inline-grid flex-none place-items-center rounded-[28%] bg-[var(--ac-accent-soft)] font-bold text-[var(--ac-accent)]" style={{ width: size, height: size, fontSize: size * 0.42 }}>{name(tool).slice(0, 1).toUpperCase()}</span>;
     };
 
     const Badges = ({ tool }: { tool: Tool }) => <div className="mt-1 flex flex-wrap gap-1.5">{billingTypes(tool).map(type => <span key={type} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${BILLING_LABELS[type][2]}`}>{ar ? BILLING_LABELS[type][0] : BILLING_LABELS[type][1]}</span>)}</div>;
 
     function toolCard(tool: Tool) {
         return (
-            <article key={tool.id} className={`${card} flex flex-col gap-3 p-[18px]`}>
+            <article key={tool.id} className={`${card} flex flex-col gap-3 p-5`}>
                 <div className="flex items-start gap-3">
                     <Icon tool={tool} />
                     <div className="min-w-0 flex-1">
-                        <h3 className="text-[17px] font-bold text-[var(--ac-text)]">{name(tool)}</h3>
+                        <h3 className="text-base font-bold text-[var(--ac-text)]">{name(tool)}</h3>
                         <Badges tool={tool} />
                     </div>
                 </div>
                 <p className="line-clamp-3 flex-1 text-sm text-[var(--ac-muted)]">{description(tool)}</p>
-                <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--ac-muted)]">
+                <div className="flex items-center justify-between gap-2 text-sm text-[var(--ac-muted)]">
                     <span>{tool.systems.map(item => item.toUpperCase()).join(' · ')} · v{tool.version}</span>
-                    {tool.locked && ! tool.installation && <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700"><Lock size={12} />{tool.lock_reason === 'plans' ? text('تتطلب ترقية', 'Upgrade required') : text('بالدعوة فقط', 'Invite only')}</span>}
-                    {tool.installation && (tool.installation.update_available ? <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-600"><Sparkles size={12} />{text('تحديث متاح', 'Update available')}</span> : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700"><Check size={12} />{text('مثبّتة', 'Installed')}</span>)}
+                    {tool.locked && ! tool.installation && <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-600"><Lock size={12} />{tool.lock_reason === 'plans' ? text('تتطلب ترقية', 'Upgrade required') : text('بالدعوة فقط', 'Invite only')}</span>}
+                    {tool.installation && (tool.installation.update_available ? <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2.5 py-0.5 text-xs font-semibold text-red-600"><Sparkles size={12} />{text('تحديث متاح', 'Update available')}</span> : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600"><Check size={12} />{text('مثبّتة', 'Installed')}</span>)}
                 </div>
                 <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-[var(--ac-text)]">{fromPrice(tool)}</span>
@@ -221,67 +220,80 @@ export default function MarketplaceIndex() {
         );
     }
 
+    function compactItem(tool: Tool) {
+        return (
+            <button key={tool.id} type="button" onClick={() => openTool(tool)} className="group flex items-start gap-2.5 rounded-[12px] p-2.5 text-start transition hover:bg-[var(--ac-bg-soft)]">
+                <Icon tool={tool} size={40} />
+                <span className="min-w-0 flex-1">
+                    <strong className="block truncate text-sm text-[var(--ac-text)]">{name(tool)}</strong>
+                    <span className="block text-xs text-[var(--ac-muted)]">
+                        {fromPrice(tool)}
+                        {tool.installation && <span className="ms-2 rounded-full bg-emerald-500/10 px-2 py-px text-xs font-semibold text-emerald-600">{text('مثبّتة', 'Installed')}</span>}
+                        {tool.locked && ! tool.installation && <Lock size={11} className="ms-1.5 inline text-amber-600" />}
+                    </span>
+                    <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-[var(--ac-muted)]">{description(tool)}</span>
+                </span>
+            </button>
+        );
+    }
+
     function discoverView() {
+        const filtering = query !== '' || system !== 'all' || billing.length > 0;
+        const available = tools.filter(tool => tool.available);
+        const popular = [...available].sort((a, b) => name(a).localeCompare(name(b)));
+        const heroTools = (featured ? [featured, ...available.filter(tool => tool.id !== featured.id)] : available).slice(0, 4);
+
         return (
             <>
-                <div className="pb-4">
-                    <h1 className="text-3xl font-bold text-[var(--ac-text)]">{text('ابنِ مساحة عمل تفعل أكثر', 'Build a workspace that does more')}</h1>
-                    <p className="mt-1.5 max-w-2xl text-[var(--ac-muted)]">{text('اكتشف أدوات قوية تؤتمت العمل وتُكيّف النظام مع نشاطك. تفعّلها لمساحة عملك وتدفع فقط لما تحتاجه.', 'Discover tools that automate work and tailor the system to your business. Turn them on for your workspace and pay only for what you need.')}</p>
-                </div>
+                <section className={`${card} px-6 py-6 sm:px-8`}>
+                    <div className="grid items-center gap-6 lg:grid-cols-[1.3fr_1fr]">
+                        <div>
+                            <p className="text-xs font-medium text-[var(--ac-muted)]">{text('متجر الأدوات', 'Tools marketplace')}</p>
+                            <h1 className="mt-1 text-2xl font-bold leading-tight text-[var(--ac-text)] sm:text-[28px]">{text('أدوات مقترحة لنظامك', 'Recommended for your workspace')}</h1>
+                            <p className="mt-2 max-w-lg text-sm text-[var(--ac-muted)]">{text('أتمتة وتخصيص وتكاملات تفعّلها لمساحة عملك وتدفع فقط لما تحتاجه.', 'Automation, customization and integrations you turn on for your workspace and pay only for what you use.')}</p>
+                            <label className="relative mt-4 block max-w-md">
+                                <Search size={16} className="pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 text-[var(--ac-muted)]" />
+                                <input value={query} onChange={event => setQuery(event.target.value)} placeholder={text('ابحث عن أداة…', 'Search tools…')} className={`${field} h-11 rounded-full ps-11 pe-4`} />
+                            </label>
+                        </div>
+                        <div className="grid gap-1 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg-soft)] p-1.5 sm:grid-cols-2">
+                            {heroTools.map(tool => (
+                                <button key={tool.id} type="button" onClick={() => openTool(tool)} className="flex items-center gap-2.5 rounded-[10px] p-2 text-start transition hover:bg-[var(--ac-surface)]">
+                                    <Icon tool={tool} size={34} />
+                                    <span className="min-w-0 flex-1"><strong className="block truncate text-sm text-[var(--ac-text)]">{name(tool)}</strong><span className="block truncate text-xs text-[var(--ac-muted)]">{fromPrice(tool)}</span></span>
+                                    <ChevronRight size={14} className="text-[var(--ac-muted)] rtl:rotate-180" />
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </section>
 
-                <div className="mb-4 flex flex-wrap gap-2">
+                <div className="my-5 flex flex-wrap items-center gap-2">
                     {['all', ...systems].map(item => (
-                        <button key={item} type="button" onClick={() => setSystem(item)} className={`inline-flex min-h-10 items-center rounded-full border px-4 text-sm font-medium transition ${system === item ? 'border-[var(--ac-accent)] bg-[var(--ac-accent)] text-white' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] hover:bg-[var(--ac-accent-soft)]'}`}>{item === 'all' ? text('كل الأنظمة', 'All systems') : item.toUpperCase()}</button>
+                        <button key={item} type="button" onClick={() => setSystem(item)} className={`inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm font-medium transition ${system === item ? 'border-[var(--ac-text)] bg-[var(--ac-text)] text-[var(--ac-bg)]' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] hover:bg-[var(--ac-bg-soft)]'}`}>{item === 'all' ? text('الكل', 'All') : item.toUpperCase()}</button>
                     ))}
+                    <span className="mx-1 h-5 w-px bg-[var(--ac-line)]" />
+                    {(['free', 'once', 'subscription'] as const).map(type => {
+                        const on = billing.includes(type);
+
+                        return <button key={type} type="button" onClick={() => setBilling(on ? billing.filter(item => item !== type) : [...billing, type])} className={`inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm font-medium transition ${on ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] hover:bg-[var(--ac-bg-soft)]'}`}>{ar ? BILLING_LABELS[type][0] : BILLING_LABELS[type][1]}</button>;
+                    })}
+                    {filtering && <button type="button" className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--ac-accent)]" onClick={() => { setBilling([]); setSystem('all'); setQuery(''); }}><RefreshCw size={13} />{text('إعادة الضبط', 'Reset')}</button>}
                 </div>
 
-                {featured && system === 'all' && query === '' && (
-                    <section className="my-4 flex flex-wrap items-center justify-between gap-6 rounded-xl border border-[var(--ac-line)] bg-gradient-to-r from-[var(--ac-accent-soft)] to-[var(--ac-surface)] px-7 py-6">
-                        <div className="max-w-md">
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ac-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ac-accent)]"><Sparkles size={13} />{text('مميزة', 'Featured')}</span>
-                            <h2 className="mt-2 text-[22px] font-bold text-[var(--ac-text)]">{name(featured)}</h2>
-                            <p className="mt-1.5 text-[var(--ac-muted)]">{description(featured)}</p>
-                            <button type="button" className={`${primary} mt-4`} onClick={() => openTool(featured)}>{text('استكشف الأداة', 'Explore tool')}<ChevronRight size={16} className="rtl:rotate-180" /></button>
-                        </div>
-                        <div aria-hidden="true" className="w-60 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-3 shadow-[var(--ac-shadow-soft)]">
-                            <i className="my-2 block h-2 w-2/5 rounded bg-[var(--ac-accent)]" /><i className="my-2 block h-2 rounded bg-[var(--ac-line)]" /><i className="my-2 block h-2 w-3/4 rounded bg-[var(--ac-line)]" /><i className="my-2 block h-2 rounded bg-[var(--ac-line)]" /><i className="my-2 block h-2 w-1/2 rounded bg-[var(--ac-line)]" />
-                        </div>
+                {loading ? <p className="p-10 text-center text-[var(--ac-muted)]">…</p> : filtering ? (
+                    <section>
+                        <div className="mb-2 flex items-center justify-between"><h2 className="text-base font-bold">{text('النتائج', 'Results')} ({visible.length})</h2></div>
+                        {visible.length === 0
+                            ? <div className={`${card} p-10 text-center`}><Search size={30} className="mx-auto text-[var(--ac-muted)]" /><h3 className="mt-2 font-bold">{text('لا توجد أدوات مطابقة', 'No tools match')}</h3><p className="text-sm text-[var(--ac-muted)]">{text('جرّب كلمة أخرى أو أعد ضبط التصفية.', 'Try another word or reset the filters.')}</p></div>
+                            : <div className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{visible.map(compactItem)}</div>}
+                    </section>
+                ) : (
+                    <section>
+                        <h2 className="mb-1.5 text-base font-bold">{text('كل الأدوات', 'All tools')} <span className="text-sm font-medium text-[var(--ac-muted)]">({popular.length})</span></h2>
+                        <div className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{popular.map(compactItem)}</div>
                     </section>
                 )}
-
-                <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_250px]">
-                    <div>
-                        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-                            <label className="relative min-w-60 max-w-sm flex-1">
-                                <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--ac-muted)]" />
-                                <input value={query} onChange={event => setQuery(event.target.value)} placeholder={text('ابحث عن أداة…', 'Search tools…')} className={`${field} ps-9`} />
-                            </label>
-                            <label className="flex items-center gap-2 text-sm"><span className="text-[var(--ac-muted)]">{text('ترتيب', 'Sort')}</span>
-                                <Select value={sort} onChange={event => setSort(event.target.value as 'featured' | 'name')} className={field}>
-                                    <option value="featured">{text('المميزة', 'Featured')}</option>
-                                    <option value="name">{text('الاسم', 'Name')}</option>
-                                </Select>
-                            </label>
-                        </div>
-                        {loading ? <p className="p-10 text-center text-[var(--ac-muted)]">…</p> : visible.length === 0 ? (
-                            <div className={`${card} p-10 text-center`}><Search size={30} className="mx-auto text-[var(--ac-muted)]" /><h3 className="mt-2 font-bold">{text('لا توجد أدوات مطابقة', 'No tools match')}</h3><p className="text-sm text-[var(--ac-muted)]">{text('جرّب كلمة أخرى أو أعد ضبط الفلاتر.', 'Try another keyword or reset the filters.')}</p></div>
-                        ) : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{visible.map(toolCard)}</div>}
-                    </div>
-
-                    <aside className={`${card} p-5`}>
-                        <h3 className="mb-2.5 font-bold">{text('تصفية الأدوات', 'Filter tools')}</h3>
-                        <p className="mb-1.5 text-sm font-semibold">{text('نوع الفوترة', 'Billing type')}</p>
-                        {(['free', 'once', 'subscription'] as const).map(type => (
-                            <label key={type} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
-                                <input type="checkbox" checked={billing.includes(type)} onChange={event => setBilling(event.target.checked ? [...billing, type] : billing.filter(item => item !== type))} />
-                                {ar ? BILLING_LABELS[type][0] : BILLING_LABELS[type][1]}
-                                <span className="text-xs text-[var(--ac-muted)]">({tools.filter(tool => tool.available && tool.plans.some(plan => plan.billing_type === type)).length})</span>
-                            </label>
-                        ))}
-                        <p className="mt-2 text-xs text-[var(--ac-muted)]">{text('الأداة قد تقدّم عدة أنواع فوترة معاً، لكل نوع ميزاته.', 'A tool can offer several billing types at once, each with different features.')}</p>
-                        <button type="button" className={`${secondary} mt-4 w-full !min-h-9`} onClick={() => { setBilling([]); setSystem('all'); setQuery(''); }}><RefreshCw size={14} />{text('إعادة الضبط', 'Reset filters')}</button>
-                    </aside>
-                </div>
             </>
         );
     }
@@ -294,10 +306,10 @@ export default function MarketplaceIndex() {
                 <h1 className="text-3xl font-bold text-[var(--ac-text)]">{text('أدواتي', 'My tools')}</h1>
                 <p className="mb-4 mt-1 text-[var(--ac-muted)]">{text('أدر الأدوات المثبّتة والاشتراكات والتحديثات.', 'Manage installed tools, subscriptions and updates.')}</p>
                 <div className="grid gap-4 sm:grid-cols-3">
-                    {([[text('مثبّتة', 'Installed'), mine.length, Box], [text('اشتراكات نشطة', 'Active subscriptions'), activeSubscriptions, RefreshCw], [text('تحديثات متاحة', 'Updates available'), updates, Sparkles]] as const).map(([label, count, StatIcon]) => (
-                        <div key={label} className={`${card} flex items-center gap-3.5 p-4`}>
-                            <span className="grid size-11 place-items-center rounded-xl bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]"><StatIcon size={20} /></span>
-                            <div><b className="block text-2xl leading-none">{count}</b><span className="text-sm text-[var(--ac-muted)]">{label}</span></div>
+                    {([[text('مثبّتة', 'Installed'), mine.length], [text('اشتراكات نشطة', 'Active subscriptions'), activeSubscriptions], [text('تحديثات متاحة', 'Updates available'), updates]] as const).map(([label, count]) => (
+                        <div key={label} className={`${card} p-5`}>
+                            <span className="text-sm text-[var(--ac-muted)]">{label}</span>
+                            <b className="mt-1 block text-3xl font-semibold leading-none tabular-nums">{count}</b>
                         </div>
                     ))}
                 </div>
@@ -315,9 +327,9 @@ export default function MarketplaceIndex() {
                                     return (
                                         <tr key={tool.id} className="border-b border-[var(--ac-line)] last:border-0">
                                             <td className="px-3 py-3"><div className="flex items-center gap-3"><Icon tool={tool} size={38} /><div><b>{name(tool)}</b><div className="text-xs text-[var(--ac-muted)]">{tool.systems.map(entry => entry.toUpperCase()).join(' · ')}</div></div></div></td>
-                                            <td className="px-3 py-3"><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${item.usable && item.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-[var(--ac-accent-soft)] text-[var(--ac-muted)]'}`}>{statusLabel(item)}</span></td>
+                                            <td className="px-3 py-3"><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${item.usable && item.enabled ? 'bg-emerald-500/10 text-emerald-600' : 'bg-[var(--ac-accent-soft)] text-[var(--ac-muted)]'}`}>{statusLabel(item)}</span></td>
                                             <td className="px-3 py-3"><b>{plan ? name(plan) : '—'}</b></td>
-                                            <td className="px-3 py-3 text-[13px]">{item.renews_at ? new Date(item.renews_at).toLocaleDateString(ar ? 'ar' : 'en') : '—'}{item.renews_at && ! item.auto_renew && <div className="text-xs text-red-600">{text('تم إلغاء التجديد', 'Renewal cancelled')}</div>}</td>
+                                            <td className="px-3 py-3 text-sm">{item.renews_at ? new Date(item.renews_at).toLocaleDateString(ar ? 'ar' : 'en') : '—'}{item.renews_at && ! item.auto_renew && <div className="text-xs text-red-600">{text('تم إلغاء التجديد', 'Renewal cancelled')}</div>}</td>
                                             <td className="px-3 py-3">v{item.version}{item.update_available && <span className="ms-2 rounded-full bg-[var(--ac-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--ac-accent)]">{text('تحديث متاح', 'Update')}</span>}</td>
                                             <td className="px-3 py-3"><div className="flex gap-2">{item.usable && item.enabled && <a href={`/app/marketplace/open/${item.id}`} className={`${primary} !min-h-9 !px-3`}>{text('فتح', 'Open')}</a>}<button type="button" className={`${secondary} !min-h-9 !px-3`} onClick={() => openTool(tool)}>{text('إدارة', 'Manage')}</button></div></td>
                                         </tr>
@@ -346,7 +358,7 @@ export default function MarketplaceIndex() {
             : text('هذه الأداة مخصصة لمساحات عمل محددة. تواصل معنا لطلب الوصول إليها.', 'This tool is reserved for specific workspaces. Contact us to request access.');
 
         return (
-            <div className="rounded-[10px] border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            <div className="rounded-[10px] border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-[var(--ac-text)]">
                 <p className="flex items-center gap-2 font-bold"><Lock size={16} />{title}</p>
                 <p className="mt-1.5 leading-6">{body}</p>
                 {byPlan && <a href="/app/billing" className={`${primary} mt-3`}>{text('ترقية الاشتراك', 'Upgrade subscription')}</a>}
@@ -364,46 +376,29 @@ export default function MarketplaceIndex() {
         return (
             <>
                 <button type="button" className={`${secondary} !min-h-9`} onClick={() => setView('discover')}><ArrowLeft size={14} className="rtl:rotate-180" />{text('العودة للمتجر', 'Back to marketplace')}</button>
-                <div className="mb-2 mt-5 flex items-center gap-4">
-                    <Icon tool={tool} size={72} />
+                {message && <p role="status" className="mb-3 rounded-[10px] bg-[var(--ac-accent-soft)] px-4 py-2.5 text-sm font-semibold text-[var(--ac-accent)]">{message}</p>}
+                <div className="mt-5 grid items-start gap-10 lg:grid-cols-[280px_minmax(0,1fr)]">
+                    <div className="space-y-5 lg:sticky lg:top-6">
+                <div className="flex items-center gap-3">
+                    <Icon tool={tool} size={64} />
                     <div>
-                        <h1 className="text-3xl font-bold text-[var(--ac-text)]">{name(tool)}</h1>
+                        <h1 className="text-xl font-bold text-[var(--ac-text)]">{name(tool)}</h1>
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-[var(--ac-muted)]"><span className="inline-flex items-center gap-1 rounded-full bg-[var(--ac-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ac-accent)]"><ShieldCheck size={13} />{text('ناشر موثّق', 'Verified publisher')}</span><span>{tool.systems.map(entry => entry.toUpperCase()).join(' · ')}</span><span>· v{tool.version}</span></div>
                     </div>
                 </div>
-                <p className="max-w-3xl text-[var(--ac-muted)]">{description(tool)}</p>
-
-                <div className="my-4 flex gap-1 overflow-x-auto border-b border-[var(--ac-line)]" role="tablist">
-                    {([['overview', text('نظرة عامة', 'Overview')], ['plans', text('الميزات والخطط', 'Features & plans')], ['permissions', text('الصلاحيات', 'Permissions')], ['changelog', text('سجل التغييرات', 'Changelog')]] as const).map(([key, label]) => (
-                        <button key={key} type="button" role="tab" aria-selected={detailTab === key} onClick={() => setDetailTab(key)} className={`-mb-px min-h-11 whitespace-nowrap border-b-2 px-4 font-semibold ${detailTab === key ? 'border-[var(--ac-accent)] text-[var(--ac-accent)]' : 'border-transparent text-[var(--ac-muted)]'}`}>{label}</button>
-                    ))}
-                </div>
-
-                {message && <p role="status" className="mb-3 rounded-[10px] bg-[var(--ac-accent-soft)] px-4 py-2.5 text-sm font-semibold text-[var(--ac-accent)]">{message}</p>}
-
-                <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+                        <dl className="divide-y divide-[var(--ac-line)] border-y border-[var(--ac-line)] text-sm">
+                            <div className="py-2.5"><dt className="text-xs text-[var(--ac-muted)]">{text('التسعير', 'Pricing')}</dt><dd className="mt-0.5 font-semibold">{fromPrice(tool)}</dd></div>
+                            <div className="py-2.5"><dt className="text-xs text-[var(--ac-muted)]">{text('الأنظمة', 'Systems')}</dt><dd className="mt-0.5 font-semibold">{tool.systems.map(entry => entry.toUpperCase()).join(' · ')}</dd></div>
+                            <div className="py-2.5"><dt className="text-xs text-[var(--ac-muted)]">{text('الإصدار', 'Version')}</dt><dd className="mt-0.5 font-semibold">v{tool.version}</dd></div>
+                            {install && <div className="py-2.5"><dt className="text-xs text-[var(--ac-muted)]">{text('الحالة', 'Status')}</dt><dd className="mt-0.5 font-semibold">{statusLabel(install)}</dd></div>}
+                        </dl>
+                        {install?.usable && install.enabled
+                            ? <a href={`/app/marketplace/open/${install.id}`} className={`${primary} w-full`}>{text('فتح الأداة', 'Open tool')}</a>
+                            : <a href="#pricing" className={`${primary} w-full`}>{install ? text('إدارة الاشتراك', 'Manage') : text('تثبيت', 'Install')}</a>}
+                    </div>
+                    <div className="min-w-0 space-y-10">
+                        <div><p className="max-w-3xl leading-7 text-[var(--ac-muted)]">{description(tool)}</p></div>
                     <div>
-                        {detailTab === 'permissions' ? (
-                            <section className={`${card} p-5`}>
-                                <h3 className="font-bold">{text('ماذا تستطيع هذه الأداة أن تفعل في بياناتك', 'What this tool can do with your data')}</h3>
-                                <p className="mb-3 mt-1 text-sm text-[var(--ac-muted)]">{text('الأداة تعمل في بيئة معزولة، ولا تصل إلا لما هو مكتوب هنا، وبحسب صلاحيات المستخدم الذي يفتحها.', 'The tool runs in an isolated environment and can only reach what is listed here, limited by the permissions of the person opening it.')}</p>
-                                {tool.permissions.length === 0 ? <p className="text-sm">{text('لا تطلب أي صلاحية على بياناتك.', 'It asks for no access to your data.')}</p> : tool.permissions.map(key => {
-                                    const info = PERMISSION_LABELS[key];
-
-                                    return <div key={key} className="flex items-center justify-between gap-3 border-b border-[var(--ac-line)] py-3 text-sm last:border-0"><span className="flex items-center gap-2"><ShieldCheck size={16} className="text-[var(--ac-accent)]" />{info ? text(info.ar, info.en) : key}</span><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${info?.write ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{info?.write ? text('كتابة', 'Write') : text('قراءة فقط', 'Read only')}</span></div>;
-                                })}
-                            </section>
-                        ) : detailTab === 'changelog' ? (
-                            <section className={`${card} p-5`}>
-                                <h3 className="mb-3 font-bold">{text('سجل التغييرات', 'Changelog')}</h3>
-                                {tool.changelog.length === 0 ? <p className="text-sm text-[var(--ac-muted)]">{text('لا توجد إصدارات منشورة بعد.', 'No published versions yet.')}</p> : tool.changelog.map(entry => (
-                                    <div key={entry.version} className="border-b border-[var(--ac-line)] py-3 last:border-0">
-                                        <p className="flex items-center gap-2 text-sm font-bold">v{entry.version}{entry.current && <span className="rounded-full bg-[var(--ac-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--ac-accent)]">{text('الحالي', 'Current')}</span>}<span className="font-normal text-[var(--ac-muted)]">{entry.published_at}</span></p>
-                                        {entry.notes && <p className="mt-1 whitespace-pre-line text-sm text-[var(--ac-muted)]">{entry.notes}</p>}
-                                    </div>
-                                ))}
-                            </section>
-                        ) : detailTab === 'overview' ? (
                             <section className={`${card} p-5`}>
                                 <h3 className="mb-3 font-bold">{text('ما الذي تحصل عليه', "What's included")}</h3>
                                 {tool.features.map(feature => <div key={feature.key} className="flex items-start gap-2 py-1 text-sm"><Check size={16} className="mt-0.5 text-emerald-600" />{name(feature)}</div>)}
@@ -415,20 +410,11 @@ export default function MarketplaceIndex() {
                                 </ul>
                                 {tool.placements.length === 0 && <p className="mt-2 text-xs text-[var(--ac-muted)]">{text('هذه الأداة تعمل في صفحتها الخاصة فقط حالياً.', 'This tool currently works on its own page only.')}</p>}
                             </section>
-                        ) : (
-                            <section className={`${card} overflow-x-auto p-5`}>
-                                <h3 className="mb-3 font-bold">{text('أي ميزة تأتي مع أي خطة', 'Which features come with which plan')}</h3>
-                                <table className="w-full border-collapse text-sm">
-                                    <thead><tr><th className="border-b border-[var(--ac-line)] px-3 py-2.5 text-start text-xs font-semibold text-[var(--ac-muted)]">{text('الميزة', 'Feature')}</th>{tool.plans.map(entry => <th key={entry.key} className="border-b border-[var(--ac-line)] px-3 py-2.5 text-center text-xs font-semibold text-[var(--ac-muted)]">{name(entry)}<div className="font-normal">{priceOf(entry, tool.currency, 'monthly')}</div></th>)}</tr></thead>
-                                    <tbody>{tool.features.map(feature => <tr key={feature.key}><td className="border-b border-[var(--ac-line)] px-3 py-3">{name(feature)}</td>{tool.plans.map(entry => <td key={entry.key} className="border-b border-[var(--ac-line)] px-3 py-3 text-center">{entry.feature_keys.includes(feature.key) ? <Check size={18} className="mx-auto text-emerald-600" /> : <span className="text-[var(--ac-muted)]">—</span>}</td>)}</tr>)}</tbody>
-                                </table>
-                            </section>
-                        )}
                     </div>
-
-                    <aside className={`${card} p-5 lg:sticky lg:top-24`}>
+                    <div>
+                    <section id="pricing" className={`${card} p-5`}>
                         {install && (
-                            <div className="mb-4 rounded-[10px] bg-emerald-50 p-3 text-sm text-emerald-800">
+                            <div className="mb-4 rounded-[10px] bg-emerald-500/10 p-3 text-sm text-[var(--ac-text)]">
                                 <p className="flex items-center gap-2 font-semibold"><Check size={16} />{statusLabel(install)} · v{install.version}</p>
                                 {install.trial_ends_at && <p className="mt-1 text-xs">{text('تنتهي التجربة', 'Trial ends')}: {new Date(install.trial_ends_at).toLocaleDateString(ar ? 'ar' : 'en')}</p>}
                                 {install.renews_at && ! install.trial_ends_at && <p className="mt-1 text-xs">{install.auto_renew ? text('التجديد', 'Renews') : text('ينتهي في (ملغى)', 'Ends on (cancelled)')}: {new Date(install.renews_at).toLocaleDateString(ar ? 'ar' : 'en')}</p>}
@@ -453,9 +439,9 @@ export default function MarketplaceIndex() {
                                     <button key={entry.key} type="button" onClick={() => setChosen(entry.key)} className={`mb-2 flex w-full items-start gap-3 rounded-xl border-[1.5px] p-3 text-start transition ${entry.key === plan.key ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] hover:border-[var(--ac-accent)]'}`}>
                                         <span className={`mt-1 grid size-[18px] flex-none place-items-center rounded-full border-2 ${entry.key === plan.key ? 'border-[var(--ac-accent)]' : 'border-[var(--ac-muted)]'}`}>{entry.key === plan.key && <span className="size-2 rounded-full bg-[var(--ac-accent)]" />}</span>
                                         <span className="min-w-0 flex-1">
-                                            <span className="flex flex-wrap items-center gap-1.5"><b>{name(entry)}</b><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BILLING_LABELS[entry.billing_type][2]}`}>{ar ? BILLING_LABELS[entry.billing_type][0] : BILLING_LABELS[entry.billing_type][1]}</span>{entry.billing_type === 'subscription' && entry.trial_days > 0 && ! install && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">{text(`تجربة ${entry.trial_days} يوم`, `${entry.trial_days}-day trial`)}</span>}</span>
-                                            <span className="mt-0.5 block text-[13px] text-[var(--ac-muted)]">{priceOf(entry, tool.currency, cycle)} · {entry.feature_keys.length}/{tool.features.length} {text('ميزة', 'features')}</span>
-                                            <span className="mt-2 flex flex-wrap gap-1">{tool.features.map(feature => entry.feature_keys.includes(feature.key) ? <span key={feature.key} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700"><Check size={11} />{name(feature)}</span> : <span key={feature.key} className="inline-flex items-center gap-1 rounded-full bg-[var(--ac-accent-soft)] px-2 py-0.5 text-xs text-[var(--ac-muted)] line-through"><Lock size={10} />{name(feature)}</span>)}</span>
+                                            <span className="flex flex-wrap items-center gap-1.5"><b>{name(entry)}</b><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BILLING_LABELS[entry.billing_type][2]}`}>{ar ? BILLING_LABELS[entry.billing_type][0] : BILLING_LABELS[entry.billing_type][1]}</span>{entry.billing_type === 'subscription' && entry.trial_days > 0 && ! install && <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600">{text(`تجربة ${entry.trial_days} يوم`, `${entry.trial_days}-day trial`)}</span>}</span>
+                                            <span className="mt-0.5 block text-sm text-[var(--ac-muted)]">{priceOf(entry, tool.currency, cycle)} · {entry.feature_keys.length}/{tool.features.length} {text('ميزة', 'features')}</span>
+                                            <span className="mt-2 grid gap-1">{tool.features.map(feature => entry.feature_keys.includes(feature.key) ? <span key={feature.key} className="inline-flex items-center gap-1.5 text-xs"><Check size={13} className="text-emerald-600" />{name(feature)}</span> : <span key={feature.key} className="inline-flex items-center gap-1.5 text-xs text-[var(--ac-muted)]"><Lock size={12} />{name(feature)}</span>)}</span>
                                         </span>
                                     </button>
                                 ))}
@@ -490,7 +476,43 @@ export default function MarketplaceIndex() {
                                 </button>
                             </>
                         )}
-                    </aside>
+                    </section>
+                    </div>
+                    <div>
+                            <section className={`${card} overflow-x-auto p-5`}>
+                                <h3 className="mb-3 font-bold">{text('أي ميزة تأتي مع أي خطة', 'Which features come with which plan')}</h3>
+                                <table className="w-full border-collapse text-sm">
+                                    <thead><tr><th className="border-b border-[var(--ac-line)] px-3 py-2.5 text-start text-xs font-semibold text-[var(--ac-muted)]">{text('الميزة', 'Feature')}</th>{tool.plans.map(entry => <th key={entry.key} className="border-b border-[var(--ac-line)] px-3 py-2.5 text-center text-xs font-semibold text-[var(--ac-muted)]">{name(entry)}<div className="font-normal">{priceOf(entry, tool.currency, 'monthly')}</div></th>)}</tr></thead>
+                                    <tbody>{tool.features.map(feature => <tr key={feature.key}><td className="border-b border-[var(--ac-line)] px-3 py-3">{name(feature)}</td>{tool.plans.map(entry => <td key={entry.key} className="border-b border-[var(--ac-line)] px-3 py-3 text-center">{entry.feature_keys.includes(feature.key) ? <Check size={18} className="mx-auto text-emerald-600" /> : <span className="text-[var(--ac-muted)]">—</span>}</td>)}</tr>)}</tbody>
+                                </table>
+                            </section>
+                    </div>
+                    <div>
+                            <section className={`${card} p-5`}><h3 className="mb-4 font-bold">{text('طريقة الاستخدام', 'How to use')}</h3><ToolHelp help={tool.help} /></section>
+                    </div>
+                    <div>
+                            <section className={`${card} p-5`}>
+                                <h3 className="font-bold">{text('ماذا تستطيع هذه الأداة أن تفعل في بياناتك', 'What this tool can do with your data')}</h3>
+                                <p className="mb-3 mt-1 text-sm text-[var(--ac-muted)]">{text('الأداة تعمل في بيئة معزولة، ولا تصل إلا لما هو مكتوب هنا، وبحسب صلاحيات المستخدم الذي يفتحها.', 'The tool runs in an isolated environment and can only reach what is listed here, limited by the permissions of the person opening it.')}</p>
+                                {tool.permissions.length === 0 ? <p className="text-sm">{text('لا تطلب أي صلاحية على بياناتك.', 'It asks for no access to your data.')}</p> : tool.permissions.map(key => {
+                                    const info = PERMISSION_LABELS[key];
+
+                                    return <div key={key} className="flex items-center justify-between gap-3 border-b border-[var(--ac-line)] py-3 text-sm last:border-0"><span className="flex items-center gap-2"><ShieldCheck size={16} className="text-[var(--ac-accent)]" />{info ? text(info.ar, info.en) : key}</span><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${info?.write ? 'bg-amber-500/10 text-amber-600' : 'bg-emerald-500/10 text-emerald-600'}`}>{info?.write ? text('كتابة', 'Write') : text('قراءة فقط', 'Read only')}</span></div>;
+                                })}
+                            </section>
+                    </div>
+                    <div>
+                            <section className={`${card} p-5`}>
+                                <h3 className="mb-3 font-bold">{text('سجل التغييرات', 'Changelog')}</h3>
+                                {tool.changelog.length === 0 ? <p className="text-sm text-[var(--ac-muted)]">{text('لا توجد إصدارات منشورة بعد.', 'No published versions yet.')}</p> : tool.changelog.map(entry => (
+                                    <div key={entry.version} className="border-b border-[var(--ac-line)] py-3 last:border-0">
+                                        <p className="flex items-center gap-2 text-sm font-bold">v{entry.version}{entry.current && <span className="rounded-full bg-[var(--ac-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--ac-accent)]">{text('الحالي', 'Current')}</span>}<span className="font-normal text-[var(--ac-muted)]">{entry.published_at}</span></p>
+                                        {entry.notes && <p className="mt-1 whitespace-pre-line text-sm text-[var(--ac-muted)]">{entry.notes}</p>}
+                                    </div>
+                                ))}
+                            </section>
+                    </div>
+                    </div>
                 </div>
             </>
         );

@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     Banknote,
     Bell,
+    Rocket,
     Tag,
     Briefcase,
     Building2,
@@ -13,34 +14,16 @@ import {
     LayoutDashboard,
     LogOut,
     Mail,
-    Monitor,
-    Moon,
     RotateCcw,
     Settings,
     ShieldCheck,
     Store,
-    Sun,
     Users,
     WalletCards,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
-import { setLocale } from '@/lib/locale';
-import {
-    applySavedTheme,
-    persistThemePreference,
-    type ProfilePreferences,
-} from '@/lib/profilePreferences';
-
-type Theme = ProfilePreferences['theme'];
-
-const nextTheme: Record<Theme, Theme> = {
-    light: 'dark',
-    dark: 'system',
-    system: 'light',
-};
-
 /**
  * One sidebar for every platform-admin screen, so each page of the control
  * center is reachable from the same place and follows the chosen theme.
@@ -58,12 +41,6 @@ export function AdminSidebar({
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => ar ? arabic : english;
     const [logoutBusy, setLogoutBusy] = useState(false);
-    const [theme, setTheme] = useState<Theme>('light');
-
-    useEffect(() => {
-        setTheme(applySavedTheme());
-    }, []);
-
     async function logout(): Promise<void> {
         if (logoutBusy) {
             return;
@@ -77,13 +54,6 @@ export function AdminSidebar({
         } finally {
             setLogoutBusy(false);
         }
-    }
-
-    function cycleTheme(): void {
-        const next = nextTheme[theme];
-
-        setTheme(next);
-        persistThemePreference(next);
     }
 
     const allowed = usePage<{ platformAccess?: string[] | null }>().props.platformAccess ?? null;
@@ -103,6 +73,7 @@ export function AdminSidebar({
                 ['subscriptions', '/admin/subscriptions', text('الاشتراكات', 'Subscriptions'), CreditCard],
                 ['plans', '/admin/plans', text('الباقات والسعات', 'Plans & capacity'), WalletCards],
                 ['manual-payments', '/admin/manual-payments', text('الدفعات اليدوية', 'Manual payments'), Banknote],
+                ['releases', '/admin/releases', text('الإصدارات والإعلانات', 'Releases & announcements'), Rocket],
                 ['promotions', '/admin/promotions', text('العروض وأكواد الخصم', 'Offers & promo codes'), Tag],
                 ['tools', '/admin/marketplace', text('متجر الأدوات', 'Tools marketplace'), Store],
             ],
@@ -132,13 +103,6 @@ export function AdminSidebar({
             ],
         },
     ];
-
-    const ThemeIcon = theme === 'dark' ? Moon : theme === 'system' ? Monitor : Sun;
-    const themeLabel = theme === 'dark'
-        ? text('المظهر: داكن', 'Theme: Dark')
-        : theme === 'system'
-            ? text('المظهر: حسب الجهاز', 'Theme: System')
-            : text('المظهر: فاتح', 'Theme: Light');
 
     return (
         <aside className="border-e border-slate-200 bg-[#162235] text-white dark:border-slate-800">
@@ -196,23 +160,6 @@ export function AdminSidebar({
 
                 <div className="mt-auto space-y-2 border-t border-white/10 pt-4">
                     <p className="truncate px-3 text-[11px] text-slate-400">{adminEmail ?? sharedEmail}</p>
-
-                    <button
-                        type="button"
-                        onClick={cycleTheme}
-                        className="flex w-full items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-start text-xs text-slate-200 hover:bg-white/10"
-                    >
-                        <ThemeIcon size={14} />
-                        {themeLabel}
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setLocale(ar ? 'en' : 'ar')}
-                        className="w-full rounded-xl border border-white/15 px-3 py-2 text-start text-xs text-slate-200 hover:bg-white/10"
-                    >
-                        {ar ? 'English' : 'العربية'}
-                    </button>
 
                     <button
                         type="button"

@@ -79,6 +79,20 @@ final class MarketplacePreviewService
             'sales.summary' => $this->salesSummary(),
             'parties.list' => ['parties' => $this->parties()],
             'products.list' => ['products' => $this->products()],
+            'currencies.rates' => ['base' => 'JOD', 'rates' => [
+                ['code' => 'JOD', 'rate' => '1', 'updated_at' => null],
+                ['code' => 'USD', 'rate' => '0.7100', 'updated_at' => now()->toDateString()],
+                ['code' => 'EUR', 'rate' => '0.7700', 'updated_at' => now()->subDays(3)->toDateString()],
+                ['code' => 'SAR', 'rate' => '0.1890', 'updated_at' => now()->subDays(9)->toDateString()],
+            ]],
+            'settings.bank_accounts' => ['bank_accounts' => [
+                ['id' => 'a', 'bank_name' => 'Demo Bank', 'account_name' => 'Demo Company LLC', 'iban' => 'JO00DEMO0000000000000000000000', 'account_number' => '0123456789', 'is_primary' => true],
+                ['id' => 'b', 'bank_name' => 'Sample Islamic Bank', 'account_name' => 'Demo Company LLC', 'iban' => 'JO11SAMP1111111111111111111111', 'account_number' => '9876543210', 'is_primary' => false],
+            ]],
+            'products.margins' => ['products' => [
+                ['id' => 1, 'name' => 'Demo Widget', 'sku' => 'DW-1', 'unit' => 'pcs', 'unit_price' => '12.5000', 'cost_price' => '7.5000', 'margin_percent' => '40.00'],
+                ['id' => 2, 'name' => 'Demo Gadget', 'sku' => 'DG-2', 'unit' => 'pcs', 'unit_price' => '30.0000', 'cost_price' => '21.0000', 'margin_percent' => '30.00'],
+            ]],
         };
     }
 

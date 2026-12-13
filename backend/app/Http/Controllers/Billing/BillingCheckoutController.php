@@ -11,7 +11,6 @@ use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Throwable;
 
@@ -90,20 +89,15 @@ class BillingCheckoutController extends Controller
             ], 503);
         }
 
-        if (
-            Schema::hasTable('billing_manual_payments')
-            && Schema::hasColumn('billing_manual_payments', 'requested_at')
-        ) {
-            BillingManualPayment::query()
-                ->where('organization_id', $organization->id)
-                ->where('status', 'pending')
-                ->update([
-                    'status' => 'cancelled',
-                    'reviewed_at' => now(),
-                    'rejection_reason' => 'Customer switched to Stripe checkout.',
-                    'updated_at' => now(),
-                ]);
-        }
+        BillingManualPayment::query()
+            ->where('organization_id', $organization->id)
+            ->where('status', 'pending')
+            ->update([
+                'status' => 'cancelled',
+                'reviewed_at' => now(),
+                'rejection_reason' => 'Customer switched to Stripe checkout.',
+                'updated_at' => now(),
+            ]);
 
         return response()->json([
             'data' => [
