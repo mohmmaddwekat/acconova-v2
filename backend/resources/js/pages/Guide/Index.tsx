@@ -1,10 +1,9 @@
-import { GuideEntryCard } from '@/components/guide/GuideEntryCard';
 import { searchGuide } from '@/features/guide';
 import type { GuideEntry } from '@/features/guide';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
 import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lightbulb, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 type View = { kind: 'home' } | { kind: 'topic'; id: string } | { kind: 'entry'; id: string };
@@ -18,7 +17,6 @@ export default function GuideIndex() {
     const [view, setView] = useState<View>({ kind: 'home' });
     const sections = useMemo(() => searchGuide(query, locale), [query, locale]);
     const searching = query.trim() !== '';
-    const Back = ar ? ArrowRight : ArrowLeft;
     const Next = ar ? ChevronLeft : ChevronRight;
 
     const go = (next: View): void => {
@@ -27,12 +25,15 @@ export default function GuideIndex() {
     };
 
     const allEntries = useMemo(() => sections.flatMap(section => section.entries.map(entry => ({ entry, section }))), [sections]);
-    const openEntry = view.kind === 'entry' ? allEntries.find(item => item.entry.id === view.id) : undefined;
-    const openTopic = view.kind === 'topic' ? sections.find(section => section.id === view.id) : undefined;
+    const openEntryItem = view.kind === 'entry' ? allEntries.find(item => item.entry.id === view.id) : undefined;
+    const openTopic = view.kind === 'topic' ? sections.find(section => section.id === view.id) : openEntryItem?.section;
+    const openEntry = (entryId: string): void => go({ kind: 'entry', id: entryId });
+
+    const jump = (id: string): void => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     const entryLink = (entry: GuideEntry) => (
         <li key={entry.id}>
-            <button type="button" className={linkClass} onClick={() => go({ kind: 'entry', id: entry.id })}>{entry.title[locale]}</button>
+            <button type="button" className={linkClass} onClick={() => openEntry(entry.id)}>{entry.title[locale]}</button>
         </li>
     );
 
@@ -44,9 +45,12 @@ export default function GuideIndex() {
                 {view.kind === 'home' || searching ? (
                     <h1 className="text-center text-[34px] font-bold tracking-[-0.03em] sm:text-[44px]">{ar ? 'كيف نقدر نساعدك؟' : 'How can we help?'}</h1>
                 ) : (
-                    <button type="button" onClick={() => go({ kind: 'home' })} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--ac-accent)] hover:underline">
-                        <Back size={15} />{ar ? 'كل المواضيع' : 'All topics'}
-                    </button>
+                    <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-sm text-[var(--ac-text-muted)]">
+                        <button type="button" onClick={() => go({ kind: 'home' })} className="font-semibold text-[var(--ac-accent)] hover:underline">{ar ? 'مركز المساعدة' : 'Help center'}</button>
+                        <Next size={13} />
+                        <button type="button" onClick={() => openTopic && go({ kind: 'topic', id: openTopic.id })} className={view.kind === 'entry' ? 'font-semibold text-[var(--ac-accent)] hover:underline' : 'truncate'}>{openTopic?.title[locale]}</button>
+                        {openEntryItem && <><Next size={13} /><span className="truncate">{openEntryItem.entry.title[locale]}</span></>}
+                    </nav>
                 )}
 
                 <label className="relative mx-auto mt-7 block max-w-[1040px]">
@@ -69,7 +73,7 @@ export default function GuideIndex() {
                             <ul className="mt-4 divide-y divide-[var(--ac-line)] border-y border-[var(--ac-line)]">
                                 {allEntries.map(({ entry, section }) => (
                                     <li key={entry.id}>
-                                        <button type="button" onClick={() => go({ kind: 'entry', id: entry.id })} className="flex w-full items-center gap-3 py-3.5 text-start transition hover:bg-[var(--ac-bg-soft)]">
+                                        <button type="button" onClick={() => openEntry(entry.id)} className="flex w-full items-center gap-3 py-3.5 text-start transition hover:bg-[var(--ac-bg-soft)]">
                                             <span className="min-w-0 flex-1">
                                                 <strong className="block text-sm">{entry.title[locale]}</strong>
                                                 <span className="mt-0.5 block text-xs text-[var(--ac-text-muted)]">{section.title[locale]} · {entry.benefit[locale]}</span>
@@ -82,24 +86,62 @@ export default function GuideIndex() {
                         )}
                     </section>
                 ) : view.kind === 'entry' ? (
-                    <section className="mx-auto mt-8 max-w-[760px]">
-                        {openEntry ? (
+                    <article className="mx-auto mt-10 max-w-[800px]">
+                        {openEntryItem ? (
                             <>
-                                <button type="button" onClick={() => go({ kind: 'topic', id: openEntry.section.id })} className="text-xs font-semibold text-[var(--ac-text-muted)] hover:text-[var(--ac-accent)]">{openEntry.section.title[locale]}</button>
-                                <div className="mt-3"><GuideEntryCard entry={openEntry.entry} locale={locale} /></div>
+                                <h1 className="text-[34px] font-bold leading-tight tracking-[-0.03em] sm:text-[40px]">{openEntryItem.entry.title[locale]}</h1>
+                                <p className="mt-3 text-base leading-7 text-[var(--ac-text-soft)]">{openEntryItem.entry.benefit[locale]}</p>
+
+                                <div className="mt-8 rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5">
+                                    <h2 className="text-sm font-bold">{ar ? 'في هذه الصفحة' : 'On this page'}</h2>
+                                    <ul className="mt-3 space-y-1.5">
+                                        <li><button type="button" onClick={() => jump('g-steps')} className="text-sm text-[var(--ac-accent)] hover:underline">{ar ? 'الخطوات' : 'Steps'}</button></li>
+                                        {openEntryItem.entry.tips && openEntryItem.entry.tips.length > 0 && <li><button type="button" onClick={() => jump('g-tips')} className="text-sm text-[var(--ac-accent)] hover:underline">{ar ? 'نصائح' : 'Tips'}</button></li>}
+                                        <li><button type="button" onClick={() => jump('g-more')} className="text-sm text-[var(--ac-accent)] hover:underline">{ar ? 'في هذا القسم' : 'In this section'}</button></li>
+                                    </ul>
+                                </div>
+
+                                <section id="g-steps" className="mt-12 scroll-mt-20">
+                                    <h2 className="text-[26px] font-bold leading-snug tracking-[-0.02em]">{ar ? 'الخطوات' : 'Steps'}</h2>
+                                    <ol className="mt-4 space-y-3">
+                                        {openEntryItem.entry.steps.map((step, stepIndex) => (
+                                            <li key={stepIndex} className="flex gap-3 text-[15px] leading-7">
+                                                <span className="mt-1 grid size-6 shrink-0 place-items-center rounded-full bg-[var(--ac-accent-soft)] text-xs font-bold text-[var(--ac-accent)]">{stepIndex + 1}</span>
+                                                <span>{step[locale]}</span>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                    <Link href={openEntryItem.entry.href} className="mt-6 inline-flex h-10 items-center rounded-full bg-[var(--ac-text)] px-5 text-sm font-semibold text-[var(--ac-bg)] transition hover:opacity-90">{ar ? 'افتح الصفحة' : 'Open page'}</Link>
+                                </section>
+
+                                {openEntryItem.entry.tips && openEntryItem.entry.tips.length > 0 && (
+                                    <section id="g-tips" className="mt-12 scroll-mt-20 rounded-[12px] border border-[var(--ac-accent)]/25 bg-[var(--ac-accent-soft)] p-5">
+                                        <p className="flex items-center gap-2 text-sm font-bold text-[var(--ac-accent)]"><Lightbulb size={15} />{ar ? 'نصائح' : 'Tips'}</p>
+                                        <ul className="mt-2 space-y-1.5">
+                                            {openEntryItem.entry.tips.map((tip, tipIndex) => <li key={tipIndex} className="text-sm leading-6 text-[var(--ac-text-soft)]">{tip[locale]}</li>)}
+                                        </ul>
+                                    </section>
+                                )}
+
+                                <section id="g-more" className="mt-12 scroll-mt-20 border-t border-[var(--ac-line)] pt-8">
+                                    <h2 className="text-lg font-bold">{ar ? 'في هذا القسم' : 'In this section'}</h2>
+                                    <ul className="mt-3 space-y-1.5">
+                                        {openEntryItem.section.entries.filter(entry => entry.id !== openEntryItem.entry.id).map(entryLink)}
+                                    </ul>
+                                </section>
                             </>
                         ) : <p className="text-sm text-[var(--ac-text-soft)]">{ar ? 'الشرح غير موجود.' : 'Guide not found.'}</p>}
-                    </section>
+                    </article>
                 ) : view.kind === 'topic' ? (
-                    <section className="mt-10">
+                    <section className="mx-auto mt-10 max-w-[800px]">
                         {openTopic ? (
                             <>
-                                <h2 className="text-2xl font-bold tracking-[-0.02em]">{openTopic.title[locale]}</h2>
-                                {openTopic.description && <p className="mt-1 text-sm text-[var(--ac-text-soft)]">{openTopic.description[locale]}</p>}
-                                <ul className="mt-5 divide-y divide-[var(--ac-line)] border-y border-[var(--ac-line)]">
+                                <h1 className="text-[34px] font-bold leading-tight tracking-[-0.03em] sm:text-[40px]">{openTopic.title[locale]}</h1>
+                                {openTopic.description && <p className="mt-3 text-base leading-7 text-[var(--ac-text-soft)]">{openTopic.description[locale]}</p>}
+                                <ul className="mt-6 divide-y divide-[var(--ac-line)] border-y border-[var(--ac-line)]">
                                     {openTopic.entries.map(entry => (
                                         <li key={entry.id}>
-                                            <button type="button" onClick={() => go({ kind: 'entry', id: entry.id })} className="flex w-full items-center gap-3 py-3.5 text-start transition hover:bg-[var(--ac-bg-soft)]">
+                                            <button type="button" onClick={() => openEntry(entry.id)} className="flex w-full items-center gap-3 py-3.5 text-start transition hover:bg-[var(--ac-bg-soft)]">
                                                 <span className="min-w-0 flex-1">
                                                     <strong className="block text-sm">{entry.title[locale]}</strong>
                                                     <span className="mt-0.5 block text-xs text-[var(--ac-text-muted)]">{entry.benefit[locale]}</span>
