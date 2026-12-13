@@ -444,7 +444,7 @@ export function AiSidekick() {
             {open && (
                 <section
                     aria-label={ar ? 'مساعد AccoNova' : 'AccoNova assistant'}
-                    className="fixed inset-y-0 end-0 z-[60] flex w-full flex-col overflow-hidden border-s border-[var(--ac-line)] bg-[var(--ac-surface)] max-md:z-[90] md:w-[400px]"
+                    className="fixed inset-y-0 end-0 z-[60] flex w-full flex-col overflow-hidden border-s border-[var(--ac-line)] bg-[var(--ac-surface)] max-md:z-[90] md:inset-y-1.5 md:end-1.5 md:w-[394px] md:rounded-[16px] md:border-0"
                 >
                     <header className="flex items-center justify-between gap-3 border-b border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-3.5">
                         <div className="flex min-w-0 items-center gap-3">
