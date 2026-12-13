@@ -16,6 +16,22 @@ class CurrencyRateRefresher
 
     public const EVERY_HOURS = 6;
 
+    /**
+     * Units of each currency one unit of the base is worth, from the public feed. Empty when it cannot be reached.
+     *
+     * @return array<string, float|int>
+     */
+    public function ratesPerBase(string $base): array
+    {
+        try {
+            $feed = Http::timeout(5)->get(self::FEED.strtoupper($base));
+
+            return $feed->successful() && $feed->json('result') === 'success' ? (array) $feed->json('rates') : [];
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
     public function refreshIfDue(Organization $organization): void
     {
         $preferences = $organization->preferences ?? [];
@@ -33,12 +49,7 @@ class CurrencyRateRefresher
 
         $preferences['currency_rates_checked_at'] = now()->toIso8601String();
 
-        try {
-            $feed = Http::timeout(5)->get(self::FEED.strtoupper((string) ($preferences['currency'] ?? 'ILS')));
-            $perBase = $feed->successful() && $feed->json('result') === 'success' ? (array) $feed->json('rates') : [];
-        } catch (Throwable) {
-            $perBase = [];
-        }
+        $perBase = $this->ratesPerBase((string) ($preferences['currency'] ?? 'ILS'));
 
         if ($perBase !== []) {
             $preferences['currency_rates'] = collect($listed)->map(function (array $row) use ($perBase): array {

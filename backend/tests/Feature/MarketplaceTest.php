@@ -351,6 +351,22 @@ class MarketplaceTest extends TestCase
         $bank()->assertOk()->assertJsonPath('data.bank_accounts.0.iban', 'JO00DEMO')->assertJsonPath('data.bank_accounts.0.is_primary', true);
     }
 
+    public function test_a_currency_added_without_a_rate_is_filled_from_the_feed_when_auto_update_is_on(): void
+    {
+        [$owner, $organization] = $this->workspace('Auto Rates Co');
+        $as = fn () => $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+
+        Http::fake(['open.er-api.com/*' => Http::response(['result' => 'success', 'rates' => ['USD' => 0.25]])]);
+        $as()->patchJson('/api/workspace-settings', ['currency' => 'ILS', 'currency_rates' => [['code' => 'USD', 'rate' => null, 'manual' => false]]])
+            ->assertOk()->assertJsonPath('currency_rates.0.rate', '4');
+
+        Http::fake(['open.er-api.com/*' => Http::response([], 500)]);
+        $as()->patchJson('/api/workspace-settings', ['currency_rates' => [['code' => 'EUR', 'rate' => null]]])
+            ->assertOk()->assertJsonPath('currency_rates.0.rate', '');
+
+        $as()->patchJson('/api/workspace-settings', ['currency_rates_auto' => false, 'currency_rates' => [['code' => 'EUR', 'rate' => null]]])->assertStatus(422);
+    }
+
     public function test_currency_rates_saved_in_settings_are_read_through_the_gateway(): void
     {
         $tool = $this->liveTool($this->platformAdmin());

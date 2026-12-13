@@ -166,6 +166,8 @@ type NavItem = {
 const panel =
     'rounded-[18px] border border-[var(--acs-line)] bg-[var(--acs-surface)] shadow-[0_10px_28px_rgba(30,75,140,.045)]';
 
+const RATE_CURRENCIES = ['USD','EUR','JOD','ILS','SAR','AED','EGP','GBP','KWD','QAR','BHD','OMR','TRY','CAD','AUD','CHF','CNY','JPY','INR','IQD','LBP','MAD','TND','DZD','LYD','YER','SDG','PKR','MYR','IDR','SEK','NOK','DKK','ZAR','BRL'];
+
 const input =
     'mt-2 min-h-11 w-full rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-control)] px-3.5 text-sm text-[var(--acs-text)] outline-none transition placeholder:text-[var(--acs-text-muted)] focus:border-[var(--acs-accent)] focus:ring-2 focus:ring-[#2f7df4]/10 disabled:cursor-not-allowed disabled:border-[var(--acs-line)] disabled:bg-[var(--acs-surface-soft)] disabled:text-[var(--acs-text-muted)] disabled:opacity-60';
 
@@ -1215,20 +1217,36 @@ function SettingsWorkspace() {
                                             {settings.currency} {moneyPreview}
                                         </div>
                                     </SettingsCard>
+                                        </div>
+                                    </div>
 
+                                    <div className="space-y-3">
+                                        <div>
+                                            <h3 className="text-xs font-bold text-[var(--acs-text)]">{text('العملات', 'Currencies')}</h3>
+                                            <p className="mt-0.5 text-[11px] text-[var(--acs-text-muted)]">{text('أسعار الصرف التي تقرؤها أدوات المتجر.', 'Exchange rates that marketplace tools read.')}</p>
+                                        </div>
+                                        <div>
                                     <SettingsCard icon={Banknote} title={text('العملات وأسعار الصرف', 'Currencies and exchange rates')} description={text(`كم تساوي وحدة واحدة من العملة بـ ${settings.currency}. تقرؤها أدوات المتجر مثل حاسبة العملات. لا تغيّر أسعار الفواتير.`, `How much one unit of the currency is worth in ${settings.currency}. Marketplace tools such as the currency calculator read them. They do not change invoice prices.`)}>
-                                        <div className="space-y-2">
-                                            {settings.currency_rates.length === 0 && <p className="text-[11px] text-[var(--acs-text-muted)]">{text('لم تضف أي عملة بعد.', 'No currencies added yet.')}</p>}
-                                            {settings.currency_rates.map((row, index) => (
-                                                <div key={index} className="grid grid-cols-[72px_1fr_auto] items-center gap-2">
-                                                    <input className={input} dir="ltr" maxLength={3} aria-label={text('رمز العملة', 'Currency code')} placeholder="USD" value={row.code} onChange={event => updateSetting('currency_rates', settings.currency_rates.map((item, at) => at === index ? { ...item, code: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) } : item))} />
-                                                    <label className="flex items-center gap-2 text-[11px] text-[var(--acs-text-muted)]"><span dir="ltr">1 {row.code || '…'} =</span><input className={input} dir="ltr" type="number" min="0" step="any" inputMode="decimal" aria-label={text('السعر', 'Rate')} value={row.rate} onChange={event => updateSetting('currency_rates', settings.currency_rates.map((item, at) => at === index ? { ...item, rate: event.target.value, manual: true } : item))} /><span dir="ltr">{settings.currency}</span></label>
-                                                    {settings.currency_rates_auto && <label className="col-span-3 -mt-1 flex items-center gap-2 ps-[80px] text-[11px] text-[var(--acs-text-muted)]"><input type="checkbox" checked={!row.manual} onChange={event => updateSetting('currency_rates', settings.currency_rates.map((item, at) => at === index ? { ...item, manual: !event.target.checked } : item))} />{text('تحديث تلقائي لهذه العملة (أزل العلامة لتثبيت سعرك اليدوي)', 'Auto-update this currency (untick to keep your own rate)')}</label>}
-                                                    <button type="button" aria-label={text('حذف', 'Remove')} className="grid size-8 place-items-center rounded-lg text-[var(--acs-text-muted)] hover:bg-[var(--acs-surface-soft)]" onClick={() => updateSetting('currency_rates', settings.currency_rates.filter((_, at) => at !== index))}><Trash2 size={14} /></button>
-                                                </div>
-                                            ))}
+                                        <div className="space-y-4">
+                                            <div className="space-y-2">
+                                                {settings.currency_rates.length === 0 && <p className="text-[11px] text-[var(--acs-text-muted)]">{text('لم تضف أي عملة بعد.', 'No currencies added yet.')}</p>}
+                                                {settings.currency_rates.map((row, index) => (
+                                                    <div key={index} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-[var(--acs-line-soft)] px-3 py-2.5">
+                                                        <Select className={`${input} !mt-0 !w-56`} aria-label={text('العملة', 'Currency')} createLabel={name => text(`إضافة العملة ${name.toUpperCase()} (اكتب الرمز من 3 أحرف)`, `Add currency ${name.toUpperCase()} (3-letter code)`)} onCreate={name => { const code = name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3); if (code.length === 3 && code !== settings.currency) updateSetting('currency_rates', settings.currency_rates.map((item, at) => at === index ? { ...item, code } : item)); }} value={row.code} onChange={event => updateSetting('currency_rates', settings.currency_rates.map((item, at) => at === index ? { ...item, code: event.target.value } : item))}>
+                                                            <option value="">{text('اختر العملة', 'Choose currency')}</option>
+                                                            {[...new Set([row.code, ...RATE_CURRENCIES])].filter(code => code && code !== settings.currency && (code === row.code || !settings.currency_rates.some(item => item.code === code))).map(code => <option key={code} value={code}>{code} · {new Intl.DisplayNames([locale], { type: 'currency' }).of(code) ?? code}</option>)}
+                                                        </Select>
+                                                        <span dir="ltr" className="whitespace-nowrap text-xs text-[var(--acs-text-muted)]">1 {row.code || '…'} =</span>
+                                                        <input className={`${input} !mt-0 !w-40`} dir="ltr" type="number" min="0" step="any" inputMode="decimal" aria-label={text('السعر', 'Rate')} placeholder={settings.currency_rates_auto && !row.manual ? text('تلقائي', 'Automatic') : ''} value={row.rate} onChange={event => updateSetting('currency_rates', settings.currency_rates.map((item, at) => at === index ? { ...item, rate: event.target.value, manual: true } : item))} />
+                                                        <span dir="ltr" className="text-xs font-semibold text-[var(--acs-text-soft)]">{settings.currency}</span>
+                                                        {settings.currency_rates_auto && <label title={text('أزل العلامة لتثبيت سعرك اليدوي', 'Untick to keep your own rate')} className="flex items-center gap-2 text-xs text-[var(--acs-text-muted)] sm:ms-4"><input type="checkbox" checked={!row.manual} onChange={event => updateSetting('currency_rates', settings.currency_rates.map((item, at) => at === index ? { ...item, manual: !event.target.checked } : item))} />{text('تحديث تلقائي', 'Auto-update')}</label>}
+                                                        {row.code && row.rate === '' && <span className="basis-full text-[11px] text-[var(--acs-warning,#b45309)]">{text('لم يُجلب السعر بعد (ربما لا يوجد اتصال). اكتبه بيدك، أو سيُجلب تلقائياً لاحقاً.', 'Rate not fetched yet (maybe no connection). Enter it by hand, or it will be fetched later.')}</span>}
+                                                        <button type="button" aria-label={text('حذف', 'Remove')} className="ms-auto grid size-8 place-items-center rounded-lg text-[var(--acs-text-muted)] transition-colors hover:bg-[var(--acs-surface-soft)]" onClick={() => updateSetting('currency_rates', settings.currency_rates.filter((_, at) => at !== index))}><Trash2 size={14} /></button>
+                                                    </div>
+                                                ))}
+                                            </div>
                                             {settings.currency_rates.some(row => row.updated_at) && <p className="text-[11px] text-[var(--acs-text-muted)]">{text('آخر تحديث', 'Last updated')}: {settings.currency_rates.filter(row => row.updated_at).map(row => `${row.code} ${row.updated_at}`).join(' · ')}</p>}
-                                            <label className="flex items-start gap-2 text-[11px] text-[var(--acs-text-soft)]"><input type="checkbox" className="mt-0.5" checked={settings.currency_rates_auto} onChange={event => updateSetting('currency_rates_auto', event.target.checked)} /><span>{text('تحديث الأسعار تلقائياً من الإنترنت كل 6 ساعات (مفعّل افتراضياً). إذا عدّلت سعر عملة بيدك يبقى سعرك ولا يُستبدل حتى تعيد علامة التحديث التلقائي لها. إذا تعذر الاتصال يبقى آخر سعر محفوظ. يُرسل رمز عملتك الأساسية فقط.', 'Update rates from the internet every 6 hours. A rate you edit by hand stays yours until you tick auto-update for it again. If it cannot connect, the last saved rate stays. Only your base currency code is sent.')}</span></label>
+                                            <label className="flex items-start gap-2 border-t border-[var(--acs-line-soft)] pt-4 text-[11px] leading-5 text-[var(--acs-text-soft)]"><input type="checkbox" className="mt-1" checked={settings.currency_rates_auto} onChange={event => updateSetting('currency_rates_auto', event.target.checked)} /><span>{text('تحديث الأسعار تلقائياً من الإنترنت كل 6 ساعات (مفعّل افتراضياً). إذا عدّلت سعر عملة بيدك يبقى سعرك ولا يُستبدل حتى تعيد علامة التحديث التلقائي لها. إذا تعذر الاتصال يبقى آخر سعر محفوظ. يُرسل رمز عملتك الأساسية فقط.', 'Update rates from the internet every 6 hours. A rate you edit by hand stays yours until you tick auto-update for it again. If it cannot connect, the last saved rate stays. Only your base currency code is sent.')}</span></label>
                                             {settings.currency_rates.length < 30 && <button type="button" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--acs-border)] px-3 text-xs font-semibold hover:bg-[var(--acs-surface-soft)]" onClick={() => updateSetting('currency_rates', [...settings.currency_rates, { code: '', rate: '', updated_at: null }])}>{text('إضافة عملة', 'Add a currency')}</button>}
                                         </div>
                                     </SettingsCard>

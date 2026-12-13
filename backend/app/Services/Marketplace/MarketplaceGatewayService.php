@@ -250,7 +250,7 @@ final class MarketplaceGatewayService
         $preferences = $organization->preferences ?? [];
         $base = strtoupper((string) ($preferences['currency'] ?? 'ILS'));
 
-        return ['base' => $base, 'rates' => collect([['code' => $base, 'rate' => '1', 'updated_at' => null]])->merge(collect((array) ($preferences['currency_rates'] ?? []))->map(fn (array $row): array => [
+        return ['base' => $base, 'rates' => collect([['code' => $base, 'rate' => '1', 'updated_at' => null]])->merge(collect((array) ($preferences['currency_rates'] ?? []))->filter(fn (array $row): bool => (float) ($row['rate'] ?? 0) > 0)->map(fn (array $row): array => [
             'code' => (string) ($row['code'] ?? ''),
             'rate' => (string) ($row['rate'] ?? '0'),
             'updated_at' => $row['updated_at'] ?? null,

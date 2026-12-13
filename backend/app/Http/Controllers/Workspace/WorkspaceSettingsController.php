@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Workspace;
 
 use App\Http\Controllers\Controller;
 use App\Models\OrganizationSequence;
+use App\Services\Finance\CurrencyRateRefresher;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class WorkspaceSettingsController extends Controller
 {
@@ -181,7 +183,7 @@ class WorkspaceSettingsController extends Controller
             'currency_rates_auto' => ['sometimes', 'boolean'],
             'currency_rates.*.manual' => ['sometimes', 'boolean'],
             'currency_rates.*.code' => ['required', 'string', 'regex:/^[A-Za-z0-9]{3}$/'],
-            'currency_rates.*.rate' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+            'currency_rates.*.rate' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
 
             'invoice_template' => ['sometimes', Rule::in(['professional', 'classic', 'modern', 'simple'])],
             'purchase_template' => ['sometimes', Rule::in(['professional', 'classic', 'modern', 'simple'])],
@@ -293,12 +295,35 @@ class WorkspaceSettingsController extends Controller
             $before = collect((array) ($organization->preferences['currency_rates'] ?? []))->keyBy('code');
 
             $preferences['currency_rates'] = collect($data['currency_rates'])
-                ->map(fn (array $row): array => ['code' => strtoupper($row['code']), 'rate' => (string) (0 + $row['rate']), 'manual' => (bool) ($row['manual'] ?? false)])
+                ->map(fn (array $row): array => ['code' => strtoupper($row['code']), 'rate' => isset($row['rate']) ? (string) (0 + $row['rate']) : '', 'manual' => (bool) ($row['manual'] ?? false)])
                 ->reject(fn (array $row): bool => $row['code'] === $base)
                 ->unique('code')
-                ->map(fn (array $row): array => $row + ['updated_at' => (string) ($before->get($row['code'])['rate'] ?? null) === $row['rate'] ? $before->get($row['code'])['updated_at'] : now()->toDateString()])
+                ->map(fn (array $row): array => $row + ['updated_at' => $before->has($row['code']) && (string) ($before->get($row['code'])['rate'] ?? null) === $row['rate'] ? $before->get($row['code'])['updated_at'] : now()->toDateString()])
                 ->values()
                 ->all();
+
+            if (collect($preferences['currency_rates'])->contains(fn (array $row): bool => $row['rate'] === '')) {
+                $feed = ($preferences['currency_rates_auto'] ?? true) ? app(CurrencyRateRefresher::class)->ratesPerBase($base) : [];
+
+                $preferences['currency_rates'] = collect($preferences['currency_rates'])->map(function (array $row) use ($feed): array {
+                    $value = (float) ($feed[$row['code']] ?? 0);
+
+                    return $row['rate'] === '' && $value > 0
+                        ? ['rate' => rtrim(rtrim(number_format(1 / $value, 8, '.', ''), '0'), '.'), 'manual' => false, 'updated_at' => now()->toDateString()] + $row
+                        : $row;
+                })->all();
+
+                $stillEmpty = collect($preferences['currency_rates'])->contains(fn (array $row): bool => $row['rate'] === '');
+
+                if ($stillEmpty && ! ($preferences['currency_rates_auto'] ?? true)) {
+                    throw ValidationException::withMessages(['currency_rates' => 'Enter the rate by hand, or turn automatic updates on.']);
+                }
+
+                if ($stillEmpty) {
+                    // No connection right now: keep the row without a rate so it fills in on the next refresh, or by hand.
+                    unset($preferences['currency_rates_checked_at']);
+                }
+            }
         }
 
         $organization->preferences = $preferences;
