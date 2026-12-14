@@ -17,6 +17,7 @@ use App\Http\Controllers\Finance\AccountingPeriodController;
 use App\Http\Controllers\Finance\AutoAllocationController;
 use App\Http\Controllers\Finance\BankReconciliationController;
 use App\Http\Controllers\Finance\CashMovementController;
+use App\Http\Controllers\Finance\ReturnedChequeController;
 use App\Http\Controllers\Finance\DispatchCertificateController;
 use App\Http\Controllers\Finance\FinanceArchiveController;
 use App\Http\Controllers\Finance\FinanceDocumentController;
@@ -565,6 +566,7 @@ Route::middleware([
     )->name('app.finance.tax-invoice-prints');
 
     Route::get('/app/finance/partners', fn () => Inertia::render('Finance/Partners'))->name('app.finance.partners');
+    Route::get('/app/finance/returned-cheques', fn () => Inertia::render('Finance/ReturnedCheques'))->name('app.finance.returned-cheques');
     Route::get('/app/finance/savings-groups', fn () => Inertia::render('Finance/SavingsGroups'))->name('app.finance.savings-groups');
 
     Route::get(
@@ -1637,6 +1639,8 @@ Route::prefix(
             'finance/cash-movements/duplicate-check',
             [CashMovementController::class, 'duplicateCheck'],
         );
+        Route::get('finance/returned-cheques', [ReturnedChequeController::class, 'index']);
+        Route::post('finance/returned-cheques', [ReturnedChequeController::class, 'store']);
         Route::get('finance/cash-movements/cheques-on-hand', [CashMovementController::class, 'chequesOnHand']);
         Route::get('finance/misc-sales/summary', [MiscSaleController::class, 'summary']);
         Route::post('finance/misc-sales', [MiscSaleController::class, 'store']);

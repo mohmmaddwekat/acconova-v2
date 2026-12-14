@@ -149,6 +149,7 @@ class QuickEntryService
             'staff' => $this->staffEntry($row, $user),
             'attendance' => $this->attendanceEntry($row, $user),
             'partner', 'savings', 'tax' => $this->financialEntry($row, $user),
+            'cheque_return' => $this->chequeReturn($row, $user),
             default => $this->standalonePayment($row, $user),
         };
     }
@@ -336,6 +337,19 @@ class QuickEntryService
         $value = strtr($value, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ة' => 'ه', 'ى' => 'ي', 'ؤ' => 'و', 'ئ' => 'ي']);
 
         return preg_replace('/[^\p{L}\p{N}]+/u', '', $value) ?? $value;
+    }
+
+    private function chequeReturn(array $row, User $user): array
+    {
+        $this->allow($user, 'finance.cash.view');
+        $this->allow($user, 'finance.cash.correct');
+        if (empty($row['movement_id']) || empty(trim((string) ($row['notes'] ?? ''))) || empty($row['return_confirmed'])) {
+            throw ValidationException::withMessages(['movement' => ['اختر الشيك الأصلي واكتب سبب الرجوع وأكد الحركة.']]);
+        }
+
+        $movement = $this->cash->returnCheque((int) $row['movement_id'], $row['date'], $row['notes'], (int) $user->id);
+
+        return ['movement_id' => $movement->id, 'movement_number' => $movement->number];
     }
 
     private function financialEntry(array $row, User $user): array

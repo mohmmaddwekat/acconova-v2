@@ -34,6 +34,8 @@ class CashMovement extends Model
         'check_bank',
         'check_due_date',
         'check_status',
+        'check_returned_on',
+        'check_return_reason',
         'method_details',
         'notes',
         'correction_reason',
@@ -48,6 +50,7 @@ class CashMovement extends Model
             'amount' => 'decimal:4',
             'movement_date' => 'date',
             'check_due_date' => 'date',
+            'check_returned_on' => 'date',
             'method_details' => 'array',
             'posted_at' => 'datetime',
         ];

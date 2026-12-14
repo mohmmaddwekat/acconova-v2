@@ -29,7 +29,9 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-type RowType = 'sale' | 'purchase' | 'misc' | 'receipt' | 'payment' | 'petty' | 'prod' | 'staff' | 'attendance' | 'partner' | 'savings' | 'tax';
+import { ReturnedChequePicker, chequeLabel } from '@/pages/Finance/ReturnedCheques';
+
+type RowType = 'sale' | 'purchase' | 'misc' | 'receipt' | 'payment' | 'petty' | 'prod' | 'staff' | 'attendance' | 'partner' | 'savings' | 'tax' | 'cheque_return';
 type Method = 'cash' | 'transfer' | 'check';
 
 /** One more payment on the same document: a second cash amount, a transfer or one more check. */
@@ -123,7 +125,7 @@ type SaveResult = {
     merged?: boolean;
 };
 
-const TYPES: RowType[] = ['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax'];
+const TYPES: RowType[] = ['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax', 'cheque_return'];
 
 const META: Record<RowType, { ar: string; en: string; color: string; invoice: boolean; pay: boolean; party: 'c' | 's' | null }> = {
     sale: { ar: 'فاتورة بيع', en: 'Sales invoice', color: '#0b8a5a', invoice: true, pay: true, party: 'c' },
@@ -136,6 +138,7 @@ const META: Record<RowType, { ar: string; en: string; color: string; invoice: bo
     staff: { ar: 'موظفين', en: 'Staff', color: '#0e7490', invoice: false, pay: false, party: null },
     partner: { ar: 'أرباح الشركاء', en: 'Partner profits', color: '#7951b5', invoice: false, pay: false, party: null },
     savings: { ar: 'الجمعيات المالية', en: 'Savings groups', color: '#0f766e', invoice: false, pay: false, party: null },
+    cheque_return: { ar: 'شيكات راجعة', en: 'Returned cheques', color: '#dc2626', invoice: false, pay: false, party: null },
     tax: { ar: 'الضرائب والرسوم', en: 'Taxes & fees', color: '#a16207', invoice: false, pay: false, party: null },
     attendance: { ar: 'حضور وغياب', en: 'Attendance', color: '#be185d', invoice: false, pay: false, party: null },
 };
@@ -699,6 +702,7 @@ export default function QuickEntry() {
         partner: !!perms?.cash_view && !!perms?.cash_pay && !!perms?.cash_receive,
         savings: !!perms?.cash_view && !!perms?.cash_pay && !!perms?.cash_receive,
         tax: !!perms?.cash_view && !!perms?.cash_pay,
+        cheque_return: !!perms?.cash_view && !!perms?.cash_correct,
     }), [perms, staff, attendanceStaff]);
 
     const visibleTypes = TYPES.filter((type) => ! lookups || allowed[type]);
@@ -781,6 +785,12 @@ export default function QuickEntry() {
 
         if (! validDate(row.date) || row.date > today) {
             found.push({ key: 'date', label: text('التاريخ', 'Date'), why: text('اختر تاريخاً صحيحاً لا يتجاوز اليوم، فالقيد يُسجَّل في هذا التاريخ.', 'Pick a valid date that is not in the future; the entry is booked on it.') });
+        }
+
+        if (row.type === 'cheque_return') {
+            if (!row.partyId) found.push({key:'party',label:text('الشيك الأصلي','Original cheque'),why:text('اختر الشيك المسجل سابقاً.','Select the original recorded cheque.')});
+            if (!row.notes.trim() || !row.dupOk) found.push({key:'check',label:text('تأكيد الرجوع','Confirm return'),why:text('اكتب سبب الرجوع وأكد أن الشيك راجع فعلاً.','Enter the reason and confirm the return.')});
+            return found;
         }
 
         if ((row.type === 'partner' || row.type === 'savings') && !row.partyId) {
@@ -1590,7 +1600,11 @@ export default function QuickEntry() {
 
     /* ---------- save ---------- */
     const requestRow = (row: Row) => {
-        const base = { type: row.type, date: row.date, reference: row.ref || null };
+        const base = { type: row.type, date: row.date, reference: row.type==='cheque_return'?null:row.ref || null };
+
+        if (row.type === 'cheque_return') {
+            return {...base, movement_id:row.partyId, notes:row.notes, return_confirmed:row.dupOk};
+        }
 
         if (financialType(row.type)) {
             return {...base, party_id:row.partyId, financial_kind:row.staffKind, financial_method:row.method==='transfer'?'bank_transfer':row.method, amount:num(row.amt), notes:row.notes||null, allow_duplicate:row.dupOk};
@@ -2155,6 +2169,13 @@ export default function QuickEntry() {
 
     function partySelect(row: Row) {
         const meta = META[row.type];
+        if (row.type === 'cheque_return') {
+            return <div className="min-w-[190px] space-y-2">
+                <ReturnedChequePicker ar={ar} value={row.partyId} label={row.ref} onSelect={c=>patch(row.id,{partyId:c?.id??null,amt:c?.amount??'',ref:c?chequeLabel(c,ar):'',dupOk:false})}/>
+                <input className={field+bad(row,'check')} value={row.notes} placeholder={text('سبب الرجوع','Return reason')} onChange={e=>patch(row.id,{notes:e.target.value,dupOk:false})}/>
+                <label className="flex items-start gap-1 text-xs"><input type="checkbox" checked={row.dupOk} onChange={e=>patch(row.id,{dupOk:e.target.checked})}/>{text('أؤكد الرجوع الفعلي، وكذلك طرفا التجيير المرتبط','Confirm actual return, including explicitly endorsed sides')}</label>
+            </div>;
+        }
         if (financialType(row.type)) {
             const options = row.type==='partner'?financialAccounts.partners:row.type==='savings'?financialAccounts.groups.filter(g=>g.currency===lookups?.currency): (lookups?.government_obligations??[]).map(o=>({id:o.id,name:o.title+' — '+o.balance_due}));
             return <div className="space-y-1">
@@ -2760,17 +2781,17 @@ export default function QuickEntry() {
                                 <TriangleAlert size={12} />{text('يوجد إدخال سابق · راجع', 'Already entered · review')}
                             </button>
                         )}
-                        {! row.exist && row.dupOk && (
+                        {row.type !== 'cheque_return' && ! row.exist && row.dupOk && (
                             <div className="mt-1 inline-block rounded-[8px] bg-violet-500/10 px-2 py-0.5 text-[11px] font-bold text-violet-600">
                                 {meta.invoice ? text('مؤكَّدة: تُضمّ لفاتورة اليوم', 'Confirmed: merges into the day\'s invoice') : text('مؤكَّد: قيد إضافي', 'Confirmed: separate entry')}
                             </div>
                         )}
                     </td>
                     <td className="min-w-[110px] px-1.5 py-1.5">
-                        <input data-main data-row={row.id} className={field} placeholder={text('رقم ورقي', 'Paper no.')} value={row.ref} onChange={(event) => patch(row.id, { ref: event.target.value })} onKeyDown={(event) => onEnter(event, row, false)} />
+                        <input data-main data-row={row.id} className={field} placeholder={text('رقم ورقي', 'Paper no.')} value={row.type==='cheque_return'?'':row.ref} disabled={row.type==='cheque_return'} onChange={(event) => patch(row.id, { ref: event.target.value })} onKeyDown={(event) => onEnter(event, row, false)} />
                     </td>
                     <td className="min-w-[150px] px-1.5 py-1.5">
-                        {meta.invoice ? (
+                        {row.type === 'cheque_return' ? <bdi className="font-semibold">{row.amt||'—'}</bdi> : meta.invoice ? (
                             <div className="flex items-center gap-2">
                                 <b className="min-w-[56px] text-sm">{total ? money(total) : '—'}</b>
                                 <span className="text-[11px] text-[var(--ac-text-muted)]">{row.lines.filter(completeLine).length} {text('بنود', 'lines')}</span>
@@ -2785,7 +2806,7 @@ export default function QuickEntry() {
                         )}
                     </td>
                     <td className="px-1.5 py-1.5 text-xs text-[var(--ac-text-muted)]">
-                        {financialType(row.type) ? <Select className={field} value={row.method} onChange={e=>patch(row.id,{method:e.target.value as Method})}><option value="cash">{text('نقدي','Cash')}</option><option value="transfer">{text('تحويل','Transfer')}</option></Select> : meta.invoice ? (meta.pay ? (payOf(row) > 0 ? money(payOf(row)) : text('بدون دفعة', 'No payment')) : text('نقداً فوراً', 'Cash now')) : meta.pay ? (row.method === 'check' ? text('شيك', 'Check') : row.method === 'transfer' ? text('تحويل', 'Transfer') : text('نقدي', 'Cash')) : '—'}
+                        {row.type === 'cheque_return' ? text('رجوع شيك','Cheque return') : financialType(row.type) ? <Select className={field} value={row.method} onChange={e=>patch(row.id,{method:e.target.value as Method})}><option value="cash">{text('نقدي','Cash')}</option><option value="transfer">{text('تحويل','Transfer')}</option></Select> : meta.invoice ? (meta.pay ? (payOf(row) > 0 ? money(payOf(row)) : text('بدون دفعة', 'No payment')) : text('نقداً فوراً', 'Cash now')) : meta.pay ? (row.method === 'check' ? text('شيك', 'Check') : row.method === 'transfer' ? text('تحويل', 'Transfer') : text('نقدي', 'Cash')) : '—'}
                     </td>
                     <td className="min-w-[150px] px-1.5 py-1.5">
                         {row.error

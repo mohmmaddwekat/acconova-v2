@@ -89,4 +89,9 @@ return [
     'stocktake_already_approved' => 'The stocktake was already approved and cannot be approved twice.',
     'stocktake_future_date' => 'The count date cannot be in the future.',
     'stocktake_adjustment_note' => 'Year-end stocktake :date',
+    'cheque_return_unavailable' => 'The cheque is unavailable, already returned or cancelled.',
+    'cheque_return_link_conflict' => 'The linked cheque differs or is cancelled. Review the original receipt and payment.',
+    'cheque_return_invalid_date' => 'The return date cannot precede a linked movement or be after today.',
+    'cheque_return_closed_period' => 'The original movement or return month is closed. Review the accounting period before recording the return.',
+    'cheque_return_use_correction' => 'This cheque has a documented return. Correct the original or record a verified replacement payment.',
 ];

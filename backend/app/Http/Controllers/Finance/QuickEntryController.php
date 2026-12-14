@@ -34,7 +34,9 @@ class QuickEntryController extends Controller
 
         $data = $request->validate([
             'rows' => ['required', 'array', 'min:1', 'max:100'],
-            'rows.*.type' => ['required', Rule::in(['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax'])],
+            'rows.*.type' => ['required', Rule::in(['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax', 'cheque_return'])],
+            'rows.*.movement_id' => ['nullable', 'integer', 'min:1'],
+            'rows.*.return_confirmed' => ['nullable', 'boolean'],
             'rows.*.attendance_status' => ['nullable', Rule::in(['present', 'absent'])],
             'rows.*.financial_kind' => ['nullable', 'string', 'max:32'],
             'rows.*.financial_method' => ['nullable', Rule::in(['cash', 'bank_transfer', 'check'])],
@@ -382,6 +384,7 @@ class QuickEntryController extends Controller
         if (FinanceAuthorization::allows($request->user(), 'finance.cash.view')) {
             $sources['partner'] = [FinancePartnerEntry::query()->whereNull('voided_at')->whereIn('kind', [...PartnerCashEntries::INCOMING, ...PartnerCashEntries::OUTGOING]), 'occurred_on', 'kind'];
             $sources['savings'] = [FinanceSavingsEntry::query()->whereNull('voided_at'), 'occurred_on', 'kind'];
+            $sources['cheque_return'] = [CashMovement::query()->where('method', 'check')->where('status', 'posted')->whereNull('reversal_of_id')->where('check_status', 'bounced')->whereNotNull('check_returned_on'), 'check_returned_on', 'number'];
             $sources['tax'] = [CashMovement::query()->where('direction', 'outgoing')->where('status', 'posted')->whereNull('reversal_of_id')->whereIn('category', ['tax_payment', 'government_fee']), 'movement_date', 'number'];
         }
 

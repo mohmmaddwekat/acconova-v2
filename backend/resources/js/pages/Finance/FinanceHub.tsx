@@ -37,6 +37,7 @@ export function FinanceHub({
         ar ? arabic : english;
 
     const cards: HubCard[] = [
+        { title: text('الشيكات الراجعة', 'Returned cheques'), description: text('سجل رجوع الشيك من السند الأصلي وأعد احتساب الذمم والصندوق.', 'Record a returned cheque from the original movement and recalculate balances.'), href: '/app/finance/returned-cheques', icon: AlertTriangle, visible: lookups.permissions.cash_view },
         { title: text('الجمعيات المالية', 'Savings groups'), description: text('الأقساط المدفوعة والاستلام وربط الصندوق.', 'Actual contributions, payouts and cash box.'), href: '/app/finance/savings-groups', icon: HandCoins, visible: lookups.permissions.cash_view },
         {
             title: text('الشركاء والأرباح', 'Partners & profits'),

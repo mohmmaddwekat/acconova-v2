@@ -23,7 +23,8 @@ type FinanceDestination =
     | 'petty'
     | 'taxes'
     | 'partners'
-    | 'savings';
+    | 'savings'
+    | 'returned-cheques';
 
 export function FinanceNav({
     lookups,
@@ -46,6 +47,7 @@ export function FinanceNav({
         || lookups.permissions.cash_receive;
 
     const items = [
+        lookups.permissions.cash_view ? { key: 'returned-cheques' as const, href: '/app/finance/returned-cheques', label: text('الشيكات الراجعة', 'Returned cheques'), icon: Banknote } : null,
         lookups.permissions.cash_view
             ? { key: 'savings' as const, href: '/app/finance/savings-groups', label: text('الجمعيات المالية', 'Savings groups'), icon: Coins }
             : null,
