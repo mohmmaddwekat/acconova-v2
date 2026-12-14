@@ -55,7 +55,7 @@ class PhysicalCashService
         $byId = $records->keyBy('id');
         $payments = $records->where('direction', 'outgoing')->where('category', 'supplier_payment')->groupBy(fn ($r) => number_format((float) $r->amount, 4, '.', ''));
         $rows = [];
-        $count = 0;
+        $count = $unclassifiedCount = 0;
         foreach ($records as $row) {
             $date = substr((string) $row->movement_date, 0, 10);
             $inPeriod = $date >= $start && $date <= $to;
@@ -131,6 +131,9 @@ class PhysicalCashService
             }
             if (($inPeriod || $markInPeriod || ($eligible && ! $mark && $date < $start)) && ($eligible || $mark)) {
                 $count++;
+                if ($eligible && ! $mark) {
+                    $unclassifiedCount++;
+                }
                 $rows[] = [
                     'id' => (int) $row->id, 'number' => $row->number, 'direction' => $row->direction,
                     'method' => $row->method, 'date' => $date, 'amount' => $amount, 'status' => $row->check_status,
@@ -151,7 +154,7 @@ class PhysicalCashService
             'endorsed_in' => round($linkedIn, 2), 'endorsed_out' => round($linkedOut, 2),
             'returned_in' => round($returnedIn, 2), 'returned_out' => round($returnedOut, 2),
             'unreviewed_in' => round($unreviewedIn, 2), 'unreviewed_out' => round($unreviewedOut, 2),
-            'review_count' => $count, 'review_rows' => array_slice($rows, 0, 100),
+            'review_count' => $unclassifiedCount, 'review_total' => $count, 'review_rows' => array_slice($rows, 0, 100),
         ];
     }
 

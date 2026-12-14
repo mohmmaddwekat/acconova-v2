@@ -219,6 +219,14 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(400, $data['physical']['net_if_staff_cash']);
         $this->assertEquals(700, $data['pending_in']);
         $this->assertEquals(100, $data['staff_paid']);
+        $sources = collect($data['sources'])->keyBy('key');
+        $this->assertEquals(4, $sources['cash']['count']);
+        $this->assertEquals(1300, $sources['cash']['incoming']);
+        $this->assertEquals(200, $sources['cash']['outgoing']);
+        $this->assertEquals(1, $sources['staff']['count']);
+        $this->assertEquals(100, $sources['staff']['outgoing']);
+        $this->assertEquals($data['incoming'], $sources->sum('incoming'));
+        $this->assertEquals($data['outgoing'], $sources->sum('outgoing'));
 
         $review = $this->getJson('/api/reports/cash-box/review?from='.$from.'&to='.$to)
             ->assertOk()->assertJsonPath('data.statement.total', 5)->json('data');
@@ -226,6 +234,14 @@ class ReportOverviewTest extends TestCase
         $filtered = $this->getJson('/api/reports/cash-box/review?from='.$from.'&to='.$to.'&method=staff_unspecified')
             ->assertOk()->assertJsonPath('data.statement.total', 1)->json('data');
         $this->assertEquals(2000, $filtered['statement']['data'][0]['running_balance']);
+
+        $next = now()->subDays(9)->toDateString();
+        $later = $this->getJson('/api/reports/cash-box?from='.$next.'&to='.$to)->assertOk()->json('data');
+        $this->assertEquals(2000, $later['opening']);
+        $this->assertEquals(0, $later['incoming']);
+        $this->assertEquals(0, $later['outgoing']);
+        $this->assertEquals(2000, $later['closing']);
+        $this->assertEquals(700, $later['pending_in']);
     }
 
     public function test_cash_box_recalculates_selected_period_and_keeps_today_separate(): void
