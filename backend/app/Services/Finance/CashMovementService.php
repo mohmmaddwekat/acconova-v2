@@ -133,6 +133,13 @@ class CashMovementService
 
             $this->periods->assertOpen($locked->movement_date);
 
+            if ($locked->method === 'check' && $locked->direction === 'outgoing' && ($endorsedId = $locked->method_details['endorsed_movement_id'] ?? null)) {
+                $endorsed = CashMovement::query()->where('method', 'check')->where('direction', 'incoming')->where('status', 'posted')->whereNull('reversal_of_id')->lockForUpdate()->find($endorsedId);
+                if (! $endorsed || in_array($endorsed->check_status, ['bounced', 'cancelled'], true)) {
+                    throw SafeValidationException::forField('method_details.endorsed_movement_id', 'cheque_return_unavailable');
+                }
+            }
+
             $this->validateAllocations($locked);
 
             $this->assertUniqueCheque(
@@ -534,13 +541,20 @@ class CashMovementService
             $affected = collect([$original]);
             if ($receiptId) {
                 $receipt = CashMovement::query()->where('method', 'check')->where('direction', 'incoming')->where('status', 'posted')->whereNull('reversal_of_id')->lockForUpdate()->find($receiptId);
-                if ($receipt && $receipt->id !== $original->id) {
+                if (! $receipt) {
+                    throw SafeValidationException::forField('movement', 'cheque_return_link_conflict');
+                }
+
+                if ($receipt->id !== $original->id) {
                     $affected->push($receipt);
                 }
 
                 $payments = CashMovement::query()->where('method', 'check')->where('direction', 'outgoing')->where('status', 'posted')->whereNull('reversal_of_id')
                     ->where('method_details->endorsed_movement_id', $receiptId)->lockForUpdate()->get();
                 $affected = $affected->concat($payments)->unique('id')->values();
+                if ($affected->count() > 2) {
+                    throw SafeValidationException::forField('movement', 'cheque_return_link_conflict');
+                }
             }
 
             foreach ($affected as $movement) {

@@ -360,6 +360,45 @@ class FinanceWorkflowTest extends TestCase
             ->assertJsonValidationErrors('method_details.endorsed_movement_id');
     }
 
+    public function test_returned_cheques_use_original_movements_and_quick_entry_rejects_duplicate_returns(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Returned cheques');
+        $this->actingInWorkspace($owner, $organization);
+        $customer = $this->party('customer', 'Returned Customer');
+        $supplier = $this->party('supplier', 'Returned Supplier');
+        $date = today()->subDays(2)->toDateString();
+        $returned = today()->toDateString();
+        $make = function (string $number, string $direction, int $party, int $amount, ?int $endorsed = null) use ($organization, $date): int {
+            return DB::table('cash_movements')->insertGetId([
+                'organization_id' => $organization->id, 'party_id' => $party, 'number' => $number,
+                'direction' => $direction, 'category' => $direction === 'incoming' ? 'customer_receipt' : 'supplier_payment',
+                'amount' => $amount, 'currency' => 'ILS', 'movement_date' => $date, 'status' => 'posted',
+                'method' => 'check', 'check_number' => $number, 'check_bank' => 'Local Bank', 'check_due_date' => $date,
+                'check_status' => 'pending', 'method_details' => $endorsed ? json_encode(['endorsed_movement_id' => $endorsed]) : null,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        };
+        $receipt = $make('RETURN-IN', 'incoming', $customer, 8800);
+        $payment = $make('RETURN-OUT', 'outgoing', $supplier, 8800, $receipt);
+        $single = $make('RETURN-SINGLE', 'incoming', $customer, 3000);
+        $this->getJson('/api/finance/returned-cheques?status=available&q=RETURN-IN')->assertOk()->assertJsonPath('data.total', 1);
+        $path = '/api/reports/cash-box?from='.$date.'&to='.$returned;
+        $this->getJson($path)->assertOk()->assertJsonPath('data.incoming', 11800)->assertJsonPath('data.outgoing', 8800);
+        $payload = ['movement_id' => $payment, 'date' => $returned, 'reason' => 'Bank returned the endorsed cheque', 'confirmed' => true];
+        $this->postJson('/api/finance/returned-cheques', [...$payload, 'confirmed' => false])->assertUnprocessable();
+        $this->postJson('/api/finance/returned-cheques', $payload)->assertOk()->assertJsonPath('data.status', 'bounced');
+        foreach ([$receipt, $payment] as $id) {
+            $this->assertDatabaseHas('cash_movements', ['id' => $id, 'check_status' => 'bounced', 'check_returned_on' => $returned]);
+        }
+        $this->getJson($path)->assertOk()->assertJsonPath('data.incoming', 3000)->assertJsonPath('data.outgoing', 0);
+        $row = ['type' => 'cheque_return', 'movement_id' => $single, 'date' => $returned, 'notes' => 'Returned unpaid', 'return_confirmed' => true];
+        $this->postJson('/api/quick-entry', ['rows' => [$row]])->assertOk()->assertJsonPath('data.0.ok', true);
+        $this->postJson('/api/quick-entry', ['rows' => [$row]])->assertOk()->assertJsonPath('data.0.ok', false);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.incoming', 0)->assertJsonPath('data.outgoing', 0);
+        $this->getJson('/api/finance/returned-cheques?status=returned')->assertOk()->assertJsonPath('data.total', 3);
+        $this->assertDatabaseCount('cash_movements', 3);
+    }
+
     public function test_an_imported_receipt_keeps_its_method_when_edited_even_if_settings_disable_it(): void
     {
         [$owner, $organization] = $this->workspace('owner', 'Finance imported method');
