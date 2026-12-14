@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CashMovement;
 use App\Models\Organization;
 use App\Models\User;
 use App\Tenancy\OrganizationAccess;
@@ -389,7 +390,7 @@ class FinanceWorkflowTest extends TestCase
         $this->postJson('/api/finance/returned-cheques', $payload)->assertOk()->assertJsonPath('data.status', 'bounced');
         foreach ([$receipt, $payment] as $id) {
             $this->assertDatabaseHas('cash_movements', ['id' => $id, 'check_status' => 'bounced']);
-            $this->assertSame($returned, \App\Models\CashMovement::query()->withoutGlobalScopes()->findOrFail($id)->check_returned_on->toDateString());
+            $this->assertSame($returned, CashMovement::query()->withoutGlobalScopes()->findOrFail($id)->check_returned_on->toDateString());
         }
         $this->getJson($path)->assertOk()->assertJsonPath('data.incoming', 3000)->assertJsonPath('data.outgoing', 0);
         $row = ['type' => 'cheque_return', 'movement_id' => $single, 'date' => $returned, 'notes' => 'Returned unpaid', 'return_confirmed' => true];
