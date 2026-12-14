@@ -56,6 +56,7 @@ type TransactionType =
     | 'all'
     | 'invoice'
     | 'cash'
+    | 'cheque_return'
     | 'offset'
     | 'adjustment'
     | 'opening_balance';
@@ -89,7 +90,7 @@ type AccountTransaction = {
     id: string;
     source_id: number;
     side: 'customer' | 'supplier' | 'both';
-    type: 'invoice' | 'cash' | 'opening_balance' | 'settlement' | 'adjustment' | 'offset';
+    type: 'invoice' | 'cash' | 'cheque_return' | 'opening_balance' | 'settlement' | 'adjustment' | 'offset';
     date: string;
     reference: string;
     description: string;
@@ -102,6 +103,10 @@ type AccountTransaction = {
     url: string | null;
     status: string;
     method: string | null;
+    check_number?: string | null;
+    check_status?: string | null;
+    returned_on?: string | null;
+    return_reason?: string | null;
     allocated?: string;
     unallocated?: string;
     editable?: boolean;
@@ -393,6 +398,14 @@ function transactionLabel(
         return ar ? 'مقاصة' : 'Invoice offset';
     }
 
+    if (transaction.type === 'cheque_return') {
+        return ar ? 'شيك راجع' : 'Returned cheque';
+    }
+
+    if (transaction.type === 'cash' && transaction.check_status === 'bounced') {
+        return ar ? 'سند شيك مرتجع' : 'Original returned cheque';
+    }
+
     if (transaction.type === 'settlement') {
         return ar ? 'تسوية' : 'Settlement';
     }
@@ -458,6 +471,15 @@ function transactionDescription(
         return ar
             ? 'مقاصة بقيمة ' + amount + ' — بيع: ' + sales + ' — شراء: ' + purchases + ' — بدون حركة نقدية أو تغيير في صافي الرصيد'
             : 'Offset of ' + amount + ' — Sales: ' + sales + ' — Purchases: ' + purchases + ' — No cash or net balance change';
+    }
+
+    if (transaction.type === 'cheque_return') {
+        return [
+            ar ? 'إلغاء أثر الشيك الأصلي وإعادة احتساب الذمة' : 'Original cheque effect reversed; party balance restored',
+            transaction.check_number ? (ar ? 'شيك رقم ' : 'Cheque no. ') + transaction.check_number : '',
+            transaction.returned_on ? (ar ? 'تاريخ الرجوع الفعلي: ' : 'Actual return date: ') + transaction.returned_on : (ar ? 'تاريخ الرجوع غير مسجل' : 'Return date not recorded'),
+            transaction.return_reason || '',
+        ].filter(Boolean).join(' · ');
     }
 
     return transaction.description;
@@ -1048,6 +1070,7 @@ export default function PartyAccount({
                             const typeMatches =
                                 transactionType ===
                                     'all'
+                                || (transactionType === 'cash' && transaction.type === 'cheque_return')
                                 || (transactionType === 'offset' && Boolean(transaction.offset_group))
                                 || (transactionType === 'adjustment' && transaction.type === 'adjustment' && !transaction.offset_group)
                                 || (transactionType !== 'adjustment' && transaction.type === transactionType);
@@ -1073,6 +1096,9 @@ export default function PartyAccount({
                                     .method,
                                 transaction
                                     .status,
+                                transaction.check_number,
+                                transaction.return_reason,
+                                transaction.returned_on,
                                 transactionLabel(
                                     transaction,
                                     ar,
@@ -2499,6 +2525,7 @@ export default function PartyAccount({
                                             <option value="cash">
                                                 {ar ? 'القبض والدفع' : 'Receipts & payments'}
                                             </option>
+                                            <option value="cheque_return">{ar ? 'الشيكات الراجعة' : 'Returned cheques'}</option>
                                             <option value="offset">{ar ? 'المقاصات' : 'Invoice offsets'}</option>
                                             <option value="adjustment">{ar ? 'قيود الفروقات' : 'Difference entries'}</option>
                                             <option value="opening_balance">
@@ -3510,7 +3537,9 @@ function TransactionRow({
                 <span
                     className={[
                         'rounded-full px-2 py-1 text-[8px] font-bold',
-                        transaction.type ===
+                        transaction.type === 'cheque_return' || transaction.check_status === 'bounced'
+                            ? 'bg-red-500/10 text-red-600 dark:text-red-400'
+                            : transaction.type ===
                             'invoice'
                             ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
                             : transaction.type ===

@@ -397,6 +397,17 @@ class FinanceWorkflowTest extends TestCase
         $this->getJson($path)->assertOk()->assertJsonPath('data.incoming', 0)->assertJsonPath('data.outgoing', 0);
         $this->getJson('/api/finance/returned-cheques?status=returned')->assertOk()->assertJsonPath('data.total', 3);
         $this->assertDatabaseCount('cash_movements', 3);
+
+        $customerAccount = $this->getJson('/api/parties/'.$customer.'/account?scope=customer&date_from='.$date.'&date_to='.$returned)
+            ->assertOk()->assertJsonPath('positions.customer', '0.0000')->assertJsonPath('summary.cash_total', '0.0000');
+        $customerReturn = collect($customerAccount->json('transactions'))->firstWhere('id', 'cheque-return-'.$receipt);
+        $this->assertSame('8800.0000', $customerReturn['debit']);
+        $this->assertSame($returned, $customerReturn['returned_on']);
+        $supplierAccount = $this->getJson('/api/parties/'.$supplier.'/account?scope=supplier&date_from='.$date.'&date_to='.$returned)
+            ->assertOk()->assertJsonPath('positions.supplier', '0.0000');
+        $supplierReturn = collect($supplierAccount->json('transactions'))->firstWhere('id', 'cheque-return-'.$payment);
+        $this->assertSame('8800.0000', $supplierReturn['debit']);
+        $this->assertSame($returned, $supplierReturn['returned_on']);
     }
 
     public function test_an_imported_receipt_keeps_its_method_when_edited_even_if_settings_disable_it(): void

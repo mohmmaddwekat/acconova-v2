@@ -327,7 +327,6 @@ class PartyAccountController extends Controller
                         ->orWhereNotIn(
                             'check_status',
                             [
-                                'bounced',
                                 'cancelled',
                             ],
                         );
@@ -371,12 +370,19 @@ class PartyAccountController extends Controller
                         return;
                     }
 
-                    $entries->push(
-                        $this->cashEntry(
-                            $movement,
-                            $side,
-                        ),
-                    );
+                    $entry = $this->cashEntry($movement, $side);
+                    if ($movement->method === 'check' && $movement->check_status === 'bounced') {
+                        // Keep the original and its reversal visible without changing
+                        // the existing current-status accounting basis of the cash box.
+                        $entry['status'] = 'bounced';
+                        $entry['allocated'] = '0.0000';
+                        $entry['unallocated'] = '0.0000';
+                        $entries->push($entry, $this->returnedChequeEntry($movement, $entry));
+
+                        return;
+                    }
+
+                    $entries->push($entry);
                 });
         }
 
@@ -627,6 +633,7 @@ class PartyAccountController extends Controller
                     'type',
                     'cash',
                 )
+                ->where('status', '!=', 'bounced')
                 ->sum(
                     fn (
                         array $entry,
@@ -665,7 +672,7 @@ class PartyAccountController extends Controller
             $opening = $sum($own->filter($before));
             $period = $own->filter($inPeriod);
             $invoices = $sum($period->where('type', 'invoice'));
-            $payments = $sum($period->where('type', 'cash'));
+            $payments = $sum($period->where('type', 'cash')->where('status', '!=', 'bounced'));
             $settlements = $sum($period->where('type', 'settlement'));
             $closing = $this->positionAt($own, $dateTo, $side);
 
@@ -1392,6 +1399,8 @@ class PartyAccountController extends Controller
                         .$movement->id,
             'status' => $movement->status,
             'method' => $movement->method,
+            'check_number' => $movement->check_number,
+            'check_status' => $movement->check_status,
             'allocated' => number_format(
                 (float) (
                     $movement
@@ -1424,6 +1433,25 @@ class PartyAccountController extends Controller
                     '0',
                     STR_PAD_LEFT,
                 ),
+        ];
+    }
+
+    /** @param array<string, mixed> $original */
+    private function returnedChequeEntry(CashMovement $movement, array $original): array
+    {
+        return [
+            ...$original,
+            'id' => 'cheque-return-'.$movement->id,
+            'type' => 'cheque_return',
+            'description' => 'Returned cheque',
+            'status' => 'bounced',
+            'effect_customer' => -$original['effect_customer'],
+            'effect_supplier' => -$original['effect_supplier'],
+            'returned_on' => $movement->check_returned_on?->toDateString(),
+            'return_reason' => $movement->check_return_reason,
+            'allocated' => '0.0000',
+            'unallocated' => '0.0000',
+            'sort_key' => $original['sort_key'].'-return',
         ];
     }
 
