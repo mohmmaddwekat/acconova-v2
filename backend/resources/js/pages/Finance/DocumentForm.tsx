@@ -449,7 +449,9 @@ export function DocumentForm({
     lookups,
     ar,
     initial,
+    onSaved,
 }: {
+    onSaved?: (document: DocumentDetail) => void;
     kind: 'sale_invoice' | 'purchase_invoice';
     lookups: FinanceLookups;
     ar: boolean;
@@ -2800,6 +2802,10 @@ export function DocumentForm({
 
             const saved = document;
             const finish = (): void => {
+                if (onSaved) {
+                    onSaved(saved);
+                    return;
+                }
                 if (! initial?.id && keepOpen) {
                     try {
                         sessionStorage.setItem(

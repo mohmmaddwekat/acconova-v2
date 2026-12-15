@@ -1,0 +1,111 @@
+import { ModalPortal } from '@/components/feedback/ModalPortal';
+import { apiRequest } from '@/lib/http';
+import { useLiveRefresh } from '@/lib/live';
+import { CashForm } from '@/pages/Finance/CashForm';
+import { DocumentForm } from '@/pages/Finance/DocumentForm';
+import { apiErrorText } from '@/pages/Finance/shared';
+import type { CashDetail, DocumentDetail, FinanceLookups } from '@/pages/Finance/types';
+import { CalendarDays, CheckCircle2, Clock3, ExternalLink, History, Pencil, RefreshCw, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+
+type SavedRow = {id:number;number:string;name:string|null;amount:string|null;currency:string|null;status:string;detail:string|null;kind?:string;method?:string;check_number?:string|null;line_count?:number;url:string|null;editor:string|null;direction?:'incoming'|'outgoing';target_id?:number;reference?:string|null};
+type Group = {type:string;count:number;page:number;last_page:number;rows:SavedRow[]};
+type Editor = {row:SavedRow;type:string;document?:DocumentDetail;cash?:CashDetail};
+const panel='rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]';
+const btn='inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--ac-line)] px-3 py-2 text-xs font-semibold hover:bg-[var(--ac-accent-soft)] disabled:opacity-40';
+const primary=btn+' bg-[var(--ac-accent-solid)] text-[var(--ac-accent-solid-text)]';
+const field='w-full rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2 text-sm';
+const labels:Record<string,[string,string]> = {draft:['مسودة','Draft'],posted:['معتمد','Posted'],issued:['صادرة','Issued'],paid:['مدفوعة','Paid'],partially_paid:['مدفوعة جزئياً','Partially paid'],overpaid:['دفعة زائدة','Overpaid'],bounced:['شيك راجع','Returned cheque'],present:['حاضر','Present'],absent:['غائب','Absent'],partially_reversed:['معكوس جزئياً','Partly reversed'],cash:['نقدي','Cash'],bank_transfer:['تحويل','Transfer'],check:['شيك','Cheque'],payment:['دفعة','Payment'],advance:['سلفة','Advance'],bonus:['مكافأة','Bonus'],deduction:['خصم','Deduction'],allowance:['بدل','Allowance'],work:['استحقاق عمل','Work'],contribution:['قسط','Contribution'],payout:['استلام','Payout'],draw:['مسحوبات','Draw'],draw_return:['رد مسحوبات','Draw return'],capital_deposit:['رأس مال','Capital deposit'],capital_return:['رد رأس مال','Capital return'],profit_payment:['دفع أرباح','Profit payment'],customer_receipt:['قبض عميل','Customer receipt'],supplier_payment:['دفع مورد','Supplier payment'],tax_payment:['ضريبة','Tax'],government_fee:['رسوم','Fees']};
+
+export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:boolean;date:string;today:string;setDate:(date:string)=>void;lookups:FinanceLookups|null;names:Record<string,string>;onChange:()=>void}) {
+    const t=(a:string,e:string)=>ar?a:e;
+    const label=(value:string)=>labels[value]?.[ar?0:1]??value;
+    const [groups,setGroups]=useState<Group[]>([]);
+    const [type,setType]=useState('all'),[page,setPage]=useState(1),[revision,setRevision]=useState(0);
+    const [loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
+    const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[editError,setEditError]=useState('');
+    const [amount,setAmount]=useState(''),[editDate,setEditDate]=useState(''),[notes,setNotes]=useState(''),[reason,setReason]=useState('');
+    const reload=useCallback(()=>setRevision(v=>v+1),[]);
+    useLiveRefresh(reload);
+    useEffect(()=>{setPage(1);setNotice('');},[date,type]);
+    useEffect(()=>{
+        if(!date)return;
+        const controller=new AbortController();
+        setLoading(true);setError('');
+        const params=new URLSearchParams({date,page:String(page)});
+        if(type!=='all')params.set('type',type);
+        apiRequest<{data:Group[]}>('/api/quick-entry/history?'+params,{signal:controller.signal})
+            .then(r=>{if(!controller.signal.aborted)setGroups(r.data);})
+            .catch(e=>{if(!controller.signal.aborted)setError(apiErrorText(e));})
+            .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+        return()=>controller.abort();
+    },[date,type,page,revision]);
+    const open=(row:SavedRow,groupType:string)=>{
+        setEditError('');setReason('');setAmount(String(Math.abs(Number(row.amount??0))));setEditDate(date);setNotes(row.detail??'');
+        setEditor({row,type:groupType});
+    };
+    const saved=(draft=false)=>{setEditor(null);setNotice(draft?t('حُفظت مسودة التصحيح؛ الأصل لم يتغير حتى الاعتماد.','Correction draft saved; the original remains until posting.'):t('تم حفظ التعديل وتحديث سجل اليوم.','Correction saved and day refreshed.'));reload();onChange();};
+    const startFinancial=async()=>{
+        if(!editor||busy)return;
+        const {row,type:groupType}=editor;
+        setBusy(true);setEditError('');
+        try {
+            const root=row.editor==='document'?'/api/finance/documents/':'/api/finance/cash-movements/';
+            const path=root+row.id+(row.status==='draft'?'':'/correct');
+            const options=row.status==='draft'?{}:{method:'POST',body:JSON.stringify({reason:reason.trim()})};
+            if(row.editor==='document'){
+                const r=await apiRequest<{data:DocumentDetail}>(path,options);
+                setEditor({row,type:groupType,document:r.data});
+            }else{
+                const r=await apiRequest<{data:CashDetail}>(path,options);
+                setEditor({row,type:groupType,cash:r.data});
+            }
+        }catch(e){setEditError(apiErrorText(e));}finally{setBusy(false);}
+    };
+    const saveSimple=async()=>{
+        if(!editor||busy)return;
+        const {row}=editor;
+        setBusy(true);setEditError('');
+        try{
+            const payload=row.editor==='staff'?{amount,notes,reason:reason.trim()}:{[row.editor==='partner'?'partner_id':'group_id']:row.target_id,kind:row.kind,method:row.method,amount,occurred_on:editDate,notes,confirmed:true,...(row.editor==='savings'?{reference:row.reference}: {})};
+            const path=row.editor==='staff'?'/api/staff/'+row.target_id+'/entries/'+row.id:'/api/finance/'+(row.editor==='partner'?'partners':'savings-groups')+'/entries/'+row.id;
+            await apiRequest(path,{method:'PATCH',body:JSON.stringify(payload)});
+            saved();
+        }catch(e){setEditError(apiErrorText(e));}finally{setBusy(false);}
+    };
+    const counts=groups.reduce((sum,g)=>sum+g.count,0),empty=groups.filter(g=>!g.count).length;
+    const displayed=groups.filter(g=>type==='all'?g.count>0:g.type===type);
+    const financial=editor?.row.editor==='document'||editor?.row.editor==='cash';
+    return <section className={panel+' overflow-hidden'}>
+        <header className="border-b border-[var(--ac-line)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="flex items-center gap-2 text-base font-bold"><History size={18}/>{t('سجل الإدخالات المحفوظة','Saved entries')}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('اعرض كل ما سُجل في اليوم المختار. الصفر يعني لا توجد سجلات، وليس بالضرورة أن هناك إدخالاً ناقصاً.','Review everything recorded on this day. Zero means no records, not necessarily missing work.')}</p></div><button className={btn} type="button" onClick={reload}><RefreshCw size={14}/>{t('تحديث','Refresh')}</button></div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                <label className="text-xs font-semibold">{t('اليوم المراد مراجعته','Review date')}<input className={field+' mt-1'} type="date" value={date} max={today} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
+                <div className="rounded-xl bg-[var(--ac-accent-soft)] p-3"><span className="text-xs">{t('السجلات المحفوظة','Saved records')}</span><b className="block text-xl tabular-nums">{loading?'…':counts}</b></div>
+                <div className="rounded-xl bg-[var(--ac-surface-soft)] p-3"><span className="text-xs">{t('أنواع بلا سجلات','Types without entries')}</span><b className="block text-xl tabular-nums">{loading?'…':empty}</b></div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5"><button className={type==='all'?primary:btn} onClick={()=>setType('all')}>{t('الكل','All')} · {counts}</button>{groups.map(g=><button key={g.type} className={type===g.type?primary:btn} onClick={()=>setType(g.type)}>{g.count?<CheckCircle2 size={13}/>:<Clock3 size={13}/>} {names[g.type]??g.type} · {g.count}</button>)}</div>
+        </header>
+        {notice&&<p role="status" className="p-3 text-sm text-emerald-600">{notice}</p>}
+        {loading?<p className="p-8 text-center text-sm">{t('جارٍ تحميل سجلات اليوم…','Loading saved records…')}</p>:error?<p role="alert" className="p-4 text-sm text-red-500">{error}</p>:<div className="space-y-3 p-3">
+            {!displayed.some(g=>g.rows.length)&&<div className="p-8 text-center text-sm text-[var(--ac-text-muted)]"><CalendarDays className="mx-auto mb-2" size={25}/>{t('لا توجد سجلات لهذا اليوم والنوع.','No saved records for this day and type.')}</div>}
+            {displayed.filter(g=>g.rows.length>0).map(g=><section key={g.type} className={panel+' overflow-hidden'}>
+                <div className="flex items-center justify-between gap-2 bg-[var(--ac-surface-soft)] px-3 py-2"><b className="text-sm">{names[g.type]??g.type} · {g.count}</b>{type==='all'&&g.count>20&&<button className={btn} onClick={()=>setType(g.type)}>{t('عرض الكل','View all')}</button>}</div>
+                <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-xs"><thead className="text-[var(--ac-text-muted)]"><tr>{[t('السند','Record'),t('الطرف / البيان','Party / item'),t('القيمة / الكمية','Amount / quantity'),t('الحالة','Status'),t('الإجراء','Action')].map(h=><th key={h} className="p-3 text-start">{h}</th>)}</tr></thead><tbody>{g.rows.map(row=><tr key={row.id} className="border-t border-[var(--ac-line)]"><td className="p-3 font-semibold">{row.number}<p className="mt-1 text-[10px] font-normal text-[var(--ac-text-muted)]">{row.check_number? t('شيك: ','Cheque: ')+row.check_number:row.line_count!=null?row.line_count+' '+t('بنود','lines'):''}</p></td><td className="p-3">{row.name|| (g.type==='misc'?t('متفرقات','Walk-in sale'):'—')}<p className="mt-1 max-w-[230px] break-words text-[10px] text-[var(--ac-text-muted)]">{[row.kind?label(row.kind):null,row.detail].filter(Boolean).join(' · ')}</p></td><td className="p-3 font-semibold"><bdi>{row.amount==null?'—':Number(row.amount).toLocaleString('en',{maximumFractionDigits:4})+' '+(row.currency??'')}</bdi><p className="text-[10px] font-normal">{row.method?label(row.method):''}</p></td><td className="p-3"><span className={row.status==='bounced'?'text-red-500':row.status==='draft'?'text-amber-600':'text-[var(--ac-text-soft)]'}>{label(row.status)}</span></td><td className="p-3"><div className="flex flex-wrap gap-1">{row.editor&&<button type="button" className={btn} onClick={()=>open(row,g.type)}><Pencil size={13}/>{t('تعديل','Edit')}</button>}{row.url&&<a className={btn} href={row.url} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{row.editor?t('الأصل','Original'):t('فتح السجل','Open record')}</a>}</div></td></tr>)}</tbody></table></div>
+                {type!=='all'&&g.last_page>1&&<div className="flex items-center justify-between p-3 text-xs"><button className={btn} disabled={page<=1} onClick={()=>setPage(p=>p-1)}>{t('السابق','Previous')}</button>{page}/{g.last_page}<button className={btn} disabled={page>=g.last_page} onClick={()=>setPage(p=>p+1)}>{t('التالي','Next')}</button></div>}
+            </section>)}
+        </div>}
+        {editor&&<ModalPortal><div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-2 sm:p-5"><section role="dialog" aria-modal="true" className={panel+' max-h-[92dvh] w-full overflow-y-auto shadow-xl '+(editor.document||editor.cash?'max-w-[1400px]':'max-w-lg')}>
+            <header className="sticky top-0 z-10 flex justify-between gap-2 border-b border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><b>{t('تعديل السجل','Edit record')} · {editor.row.number}</b><p className="text-xs text-[var(--ac-text-muted)]">{editor.row.name}</p></div><button type="button" className={btn} disabled={busy} onClick={()=>{if((editor.document||editor.cash)&&!window.confirm(t('إغلاق النموذج؟ قد تبقى مسودة التصحيح محفوظة.','Close editor? A correction draft may remain.')))return;setEditor(null);reload();onChange();}}}><X size={17}/>{t('إغلاق','Close')}</button></header>
+            {editor.document&&lookups?<div className="p-3"><DocumentForm kind={editor.type==='purchase'?'purchase_invoice':'sale_invoice'} lookups={lookups} ar={ar} initial={editor.document} onSaved={d=>saved(d.status==='draft')}/></div>:editor.cash&&lookups?<div className="p-3"><CashForm direction={editor.row.direction??'outgoing'} lookups={lookups} ar={ar} initial={editor.cash} embedded onSaved={(_movement,posted)=>saved(!posted)}/></div>:<div className="space-y-3 p-4">
+                {financial?<><p className="text-sm">{editor.row.status==='draft'?t('سيتم فتح المسودة الأصلية لتعديلها.','Open the existing draft for editing.'):t('سيتم إنشاء مسودة تصحيح مرتبطة بالسند. يبقى الأصل معتمداً إلى أن تعتمد التصحيح.','A linked correction draft will be created. The original remains posted until correction is posted.')}</p>{editor.row.status!=='draft'&&<label className="block text-xs">{t('سبب التصحيح','Correction reason')}<textarea className={field} value={reason} onChange={e=>setReason(e.target.value)} maxLength={1000}/></label>}<button className={primary} disabled={busy||!lookups||(editor.row.status!=='draft'&&reason.trim().length<5)} onClick={()=>void startFinancial()}>{t('فتح نموذج التعديل','Open editor')}</button></>:<>
+                    <label className="block text-xs">{t('المبلغ','Amount')}<input className={field} type="number" min="0.01" step="0.0001" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+                    {editor.row.editor!=='staff'&&<label className="block text-xs">{t('التاريخ','Date')}<input className={field} type="date" value={editDate} max={today} onChange={e=>setEditDate(e.target.value)}/></label>}
+                    <label className="block text-xs">{t('الملاحظات','Notes')}<textarea className={field} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/></label>
+                    {editor.row.editor==='staff'&&<label className="block text-xs">{t('سبب التصحيح','Correction reason')}<input className={field} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
+                    <button type="button" className={primary} disabled={busy||Number(amount)<=0||(editor.row.editor==='staff'&&!reason.trim())} onClick={()=>void saveSimple()}>{t('حفظ التعديل','Save correction')}</button>
+                </>}{editError&&<p role="alert" className="text-sm text-red-500">{editError}</p>}
+            </div>}
+        </section></div></ModalPortal>}
+    </section>;
+}

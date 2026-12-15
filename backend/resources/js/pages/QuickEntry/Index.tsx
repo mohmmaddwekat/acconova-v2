@@ -30,6 +30,7 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ReturnedChequePicker, chequeLabel } from '@/pages/Finance/ReturnedCheques';
+import { SavedHistory } from './SavedHistory';
 
 type RowType = 'sale' | 'purchase' | 'misc' | 'receipt' | 'payment' | 'petty' | 'prod' | 'staff' | 'attendance' | 'partner' | 'savings' | 'tax' | 'cheque_return';
 type Method = 'cash' | 'transfer' | 'check';
@@ -480,6 +481,8 @@ export default function QuickEntry() {
     const [rows, setRows] = useState<Row[]>([]);
     const [filter, setFilter] = useState<'all' | RowType>('all');
     const [selected, setSelected] = useState<string[]>([]);
+    const [tableMode, setTableMode] = useState<'new' | 'saved'>('new');
+    const [historyDate, setHistoryDate] = useState(today);
     const [anchor, setAnchor] = useState<string | null>(null);
     // What to create: which types, and for every day its own count per type (never one number for all days).
     const [plan, setPlan] = useState<Record<string, Partial<Record<RowType, number>>>>({});
@@ -1393,6 +1396,7 @@ export default function QuickEntry() {
             return;
         }
 
+        setTableMode('new');
         setRows((current) => [...current.filter((row) => ! isUntouched(row)), ...created]);
         setCollapsedDays((current) => current.filter((day) => ! days.includes(day)));
         setNotice(text(`أنشأت ${created.length} صفاً على ${days.length} يوم`, `Created ${created.length} rows over ${days.length} days`));
@@ -1987,6 +1991,7 @@ export default function QuickEntry() {
     const matrixTypes = visibleTypes.filter((type) => selectedDays.some((day) => dayTypes(day).includes(type)));
     const matrixTotal = selectedDays.reduce((sum, day) => sum + dayTypes(day).reduce((inner, type) => inner + plannedOf(day, type), 0), 0);
     const currentDay = activeDay && selected.includes(activeDay) ? activeDay : (selectedDays[0] ?? null);
+    useEffect(() => { if (currentDay) setHistoryDate(currentDay); }, [currentDay]);
     const currentTypes = currentDay ? dayTypes(currentDay) : [];
     const dupRow = dupRowId === null ? null : (rows.find((row) => row.id === dupRowId) ?? null);
     const duplicates = (row: Row): boolean =>
@@ -3163,7 +3168,11 @@ export default function QuickEntry() {
                             </button>
                         </section>
 
-                        <div className="overflow-hidden rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]">
+                        <div role="tablist" aria-label={text('نوع الجدول','Table mode')} className="grid grid-cols-2 gap-2 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2">
+                            <button type="button" role="tab" aria-selected={tableMode==='new'} className={(tableMode==='new'?btnPrimary:btnSecondary)+' justify-center py-3'} onClick={()=>setTableMode('new')}><Plus size={16}/>{text('إدخال جديد','New entries')} · {rows.length}</button>
+                            <button type="button" role="tab" aria-selected={tableMode==='saved'} className={(tableMode==='saved'?btnPrimary:btnSecondary)+' justify-center py-3'} onClick={()=>setTableMode('saved')}><CalendarDays size={16}/>{text('السجلات المحفوظة','Saved entries')}</button>
+                        </div>
+                        {tableMode==='saved' ? <SavedHistory ar={ar} date={historyDate} today={today} setDate={setHistoryDate} lookups={lookups} names={Object.fromEntries(TYPES.map(type=>[type,typeName(type)]))} onChange={()=>{loadProgress();loadBalances();loadLookups();loadCheques();loadFinancialAccounts();}}/> : <div className="overflow-hidden rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]">
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ac-line)] bg-[var(--ac-accent-soft,#eef4ff)] px-4 py-2.5 text-xs text-[var(--ac-text-muted)]">
                                 <span><kbd className="rounded border border-[var(--ac-line)] bg-white px-1.5">Enter</kbd> {text('الحقل التالي، وفي آخر حقل صف جديد بنفس اليوم والنوع. كل صف يحتفظ بتاريخه.', 'next field; in the last field a new row on the same day and type. Every row keeps its own date.')}</span>
                                 <span className="text-[11px]">
@@ -3300,7 +3309,7 @@ export default function QuickEntry() {
                                 <span>{text('أيام', 'Days')}: <b>{dates.length}</b> · {text('صفوف', 'Rows')}: <b>{filteredRows.length}</b> · {text('جاهز', 'Ready')}: <b>{readyCount}</b></span>
                                 <span>{text('فاتورتا نفس الطرف في نفس اليوم تُضمّان تلقائياً.', 'Two invoices for the same party on the same day merge automatically.')}</span>
                             </div>
-                        </div>
+                        </div>}
                     </div>
 
                     <aside className="min-w-0 space-y-3 xl:sticky xl:top-3">

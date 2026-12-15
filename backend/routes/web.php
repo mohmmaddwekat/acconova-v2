@@ -29,6 +29,7 @@ use App\Http\Controllers\Finance\MiscSaleController;
 use App\Http\Controllers\Finance\PaymentPlanController;
 use App\Http\Controllers\Finance\PettyExpenseController;
 use App\Http\Controllers\Finance\QuickEntryController;
+use App\Http\Controllers\Finance\QuickEntryHistoryController;
 use App\Http\Controllers\Finance\ReturnedChequeController;
 use App\Http\Controllers\Finance\TaxComplianceController;
 use App\Http\Controllers\Finance\TaxInvoicePrintController;
@@ -1609,6 +1610,7 @@ Route::prefix(
 
         Route::post('finance/quick-entry', [QuickEntryController::class, 'store']); // kept for the mobile app
         Route::post('quick-entry', [QuickEntryController::class, 'store']);
+        Route::get('quick-entry/history', [QuickEntryHistoryController::class, 'index']);
         Route::get('quick-entry/progress', [QuickEntryController::class, 'progress']);
         Route::get('quick-entry/balances', [QuickEntryController::class, 'balances']);
         Route::get('quick-entry/petty-items', [QuickEntryController::class, 'pettyItems']);
