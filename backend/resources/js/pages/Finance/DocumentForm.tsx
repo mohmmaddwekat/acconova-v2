@@ -450,8 +450,10 @@ export function DocumentForm({
     ar,
     initial,
     onSaved,
+    onDeleted,
 }: {
     onSaved?: (document: DocumentDetail) => void;
+    onDeleted?: () => void;
     kind: 'sale_invoice' | 'purchase_invoice';
     lookups: FinanceLookups;
     ar: boolean;
@@ -2890,6 +2892,10 @@ export function DocumentForm({
                 localDraftKey,
             );
 
+            if (onDeleted) {
+                onDeleted();
+                return;
+            }
             window.location.assign(
                 sales
                     ? '/app/invoices'

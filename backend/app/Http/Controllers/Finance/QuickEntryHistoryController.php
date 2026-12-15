@@ -136,10 +136,12 @@ class QuickEntryHistoryController extends Controller
         }
 
         // Team-only payroll/attendance permissions must never expose another department.
-        $staff = StaffMember::query()->get()->filter(fn (StaffMember $member): bool => StaffController::canPay($member) || StaffController::canRecordAttendance($member))->keyBy('id');
+        $canPayStaff = StaffController::allowed('staff.pay') || StaffController::allowed('staff.team_pay');
+        $canAttendStaff = StaffController::allowed('staff.attendance') || StaffController::allowed('staff.team_attendance');
+        $staff = ($canPayStaff || $canAttendStaff ? StaffMember::query()->get() : collect())->filter(fn (StaffMember $member): bool => StaffController::canPay($member) || StaffController::canRecordAttendance($member))->keyBy('id');
         $payIds = $staff->filter(fn (StaffMember $member): bool => StaffController::canPay($member))->keys()->all();
         $attendanceIds = $staff->filter(fn (StaffMember $member): bool => StaffController::canRecordAttendance($member))->keys()->all();
-        if (StaffController::allowed('staff.pay') || StaffController::allowed('staff.team_pay')) {
+        if ($canPayStaff) {
             $append('staff', StaffEntry::query()->whereIn('staff_member_id', $payIds)->where('kind', '!=', 'terms')->whereDate('occurred_on', $date), fn (StaffEntry $entry): array => $row($entry, [
                 'name' => $staff[$entry->staff_member_id]->name, 'amount' => $entry->amount, 'currency' => $staff[$entry->staff_member_id]->currency,
                 'kind' => $entry->kind, 'detail' => $entry->notes,
@@ -148,7 +150,7 @@ class QuickEntryHistoryController extends Controller
             ]));
         }
 
-        if (StaffController::allowed('staff.attendance') || StaffController::allowed('staff.team_attendance')) {
+        if ($canAttendStaff) {
             $append('attendance', DB::table('staff_attendances')->whereIn('staff_member_id', $attendanceIds)->whereDate('occurred_on', $date), fn ($mark): array => $row($mark, [
                 'name' => $staff[$mark->staff_member_id]->name, 'amount' => (string) $mark->quantity,
                 'status' => $mark->status, 'url' => '/app/staff/attendance',

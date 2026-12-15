@@ -49,6 +49,45 @@ class QuickEntryExistingTest extends TestCase
         $this->getJson('/api/quick-entry/existing?type=sale&date=2026-03-02')->assertUnprocessable();
     }
 
+    public function test_history_lists_saved_rows_by_day_with_zero_counts_and_source_ids(): void
+    {
+        $this->signIn();
+        $customer = $this->party('customer', 'History Customer');
+        $product = $this->product('History Product');
+        $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'sale', 'date' => '2026-03-02', 'party_id' => $customer, 'lines' => [['product_id' => $product, 'quantity' => '4', 'unit_price' => '25']]],
+            ['type' => 'receipt', 'date' => '2026-03-02', 'party_id' => $customer, 'payment' => ['amount' => '60', 'method' => 'cash']],
+            ['type' => 'receipt', 'date' => '2026-03-03', 'party_id' => $customer, 'payment' => ['amount' => '10', 'method' => 'cash']],
+        ]])->assertOk()->assertJsonPath('data.0.ok', true)->assertJsonPath('data.1.ok', true)->assertJsonPath('data.2.ok', true);
+
+        $groups = collect($this->getJson('/api/quick-entry/history?date=2026-03-02')->assertOk()->json('data'))->keyBy('type');
+        $this->assertSame(1, $groups['sale']['count']);
+        $this->assertSame('100.0000', $groups['sale']['rows'][0]['amount']);
+        $this->assertSame('document', $groups['sale']['rows'][0]['editor']);
+        $this->assertSame(1, $groups['receipt']['count']);
+        $this->assertSame('60.0000', $groups['receipt']['rows'][0]['amount']);
+        $this->assertSame('History Customer', $groups['receipt']['rows'][0]['name']);
+        $this->assertSame('cash', $groups['receipt']['rows'][0]['editor']);
+        $this->assertSame(0, $groups['purchase']['count']);
+        $this->assertSame([], $groups['purchase']['rows']);
+
+        $filtered = collect($this->getJson('/api/quick-entry/history?date=2026-03-02&type=receipt')->assertOk()->json('data'))->keyBy('type');
+        $this->assertSame(1, $filtered['sale']['count']);
+        $this->assertSame([], $filtered['sale']['rows']);
+        $this->assertSame($groups['receipt']['rows'][0]['id'], $filtered['receipt']['rows'][0]['id']);
+
+        $otherDay = collect($this->getJson('/api/quick-entry/history?date=2026-03-03')->assertOk()->json('data'))->keyBy('type');
+        $this->assertSame(0, $otherDay['sale']['count']);
+        $this->assertSame('10.0000', $otherDay['receipt']['rows'][0]['amount']);
+        $this->getJson('/api/quick-entry/history?date=not-a-date')->assertUnprocessable();
+
+        // Another workspace must not see this workspace's history.
+        $this->signIn();
+        $other = collect($this->getJson('/api/quick-entry/history?date=2026-03-02')->assertOk()->json('data'))->keyBy('type');
+        $this->assertSame(0, $other['sale']['count']);
+        $this->assertSame(0, $other['receipt']['count']);
+    }
+
     private function signIn(): void
     {
         $user = User::factory()->create();
