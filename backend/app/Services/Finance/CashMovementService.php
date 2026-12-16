@@ -526,12 +526,12 @@ class CashMovementService
      * Return the original cheque, not a second cash movement. Only explicit
      * endorsement links are trusted; matching numbers alone are not proof.
      */
-    public function returnCheque(int $id, string $date, ?string $reason, int $actorId): CashMovement
+    public function returnCheque(int $id, string $date, ?string $reason, int $actorId, bool $correctReturn = false): CashMovement
     {
-        return DB::transaction(function () use ($id, $date, $reason, $actorId): CashMovement {
+        return DB::transaction(function () use ($id, $date, $reason, $actorId, $correctReturn): CashMovement {
             DB::table('organizations')->where('id', app(TenantContext::class)->id())->lockForUpdate()->first();
             $original = CashMovement::query()->where('method', 'check')->where('status', 'posted')->whereNull('reversal_of_id')->lockForUpdate()->find($id);
-            if (! $original || in_array($original->check_status, ['bounced', 'cancelled'], true)) {
+            if (! $original || ($correctReturn ? $original->check_status !== 'bounced' : in_array($original->check_status, ['bounced', 'cancelled'], true))) {
                 throw SafeValidationException::forField('movement', 'cheque_return_unavailable');
             }
 
@@ -564,20 +564,24 @@ class CashMovementService
                 if ($date < $movement->movement_date->toDateString() || $date > today()->toDateString()) {
                     throw SafeValidationException::forField('date', 'cheque_return_invalid_date');
                 }
-                if ($movement->check_status === 'bounced') {
+                if ($correctReturn && ($movement->check_status !== 'bounced' || ! $movement->check_returned_on)) {
+                    throw SafeValidationException::forField('movement', 'cheque_return_link_conflict');
+                }
+                if (! $correctReturn && $movement->check_status === 'bounced') {
                     continue;
                 }
-                if ($this->periods->isClosed($movement->movement_date) || $this->periods->isClosed($date)) {
+                if ($this->periods->isClosed($movement->movement_date) || $this->periods->isClosed($date)
+                    || ($correctReturn && $this->periods->isClosed($movement->check_returned_on))) {
                     throw SafeValidationException::forField('date', 'cheque_return_closed_period');
                 }
             }
 
             foreach ($affected as $movement) {
-                if ($movement->check_status === 'bounced') {
+                if (! $correctReturn && $movement->check_status === 'bounced') {
                     continue;
                 }
 
-                $before = $this->snapshot($movement);
+                $before = [...$this->snapshot($movement), 'check_returned_on' => $movement->check_returned_on?->toDateString(), 'check_return_reason' => $movement->check_return_reason];
                 $movement->check_status = 'bounced';
                 $movement->check_returned_on = $date;
                 $movement->check_return_reason = $reason;
@@ -585,7 +589,7 @@ class CashMovementService
                 $movement->save();
                 $this->refreshLinkedBalances($movement);
                 app(LedgerPostingService::class)->sync($movement);
-                $this->audit->record($movement, 'check_status_changed', $actorId, $reason, $before, [...$this->snapshot($movement), 'check_returned_on' => $date, 'check_return_reason' => $reason]);
+                $this->audit->record($movement, $correctReturn ? 'cheque_return_corrected' : 'check_status_changed', $actorId, $reason, $before, [...$this->snapshot($movement), 'check_returned_on' => $date, 'check_return_reason' => $reason]);
             }
 
             return $original->fresh($this->relations());
