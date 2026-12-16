@@ -2,10 +2,14 @@
 
 namespace App\Services\Finance;
 
+use App\Models\CashAllocation;
+use App\Models\CashMovement;
 use App\Models\FinancialDocument;
 use App\Models\Party;
+use App\Models\PartyAdjustment;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Walk-in (متفرقات) sales: an anonymous customer, no manual payment step. Each sale is
@@ -24,11 +28,11 @@ class MiscSaleService
     /**
      * @param  array<string, mixed>  $data
      */
-    public function create(array $data, int $actorId): FinancialDocument
+    public function create(array $data, int $actorId, ?FinancialDocument $corrected = null): FinancialDocument
     {
-        return DB::transaction(function () use ($data, $actorId): FinancialDocument {
+        return DB::transaction(function () use ($data, $actorId, $corrected): FinancialDocument {
             $party = $this->party();
-            $currency = strtoupper((string) ($this->tenant->organization()->preferences['currency'] ?? 'ILS'));
+            $currency = $corrected?->currency ?? strtoupper((string) ($this->tenant->organization()->preferences['currency'] ?? 'ILS'));
             $date = (string) $data['issue_date'];
 
             $draft = $this->documents->createDraft([
@@ -44,11 +48,11 @@ class MiscSaleService
                 'market_type' => 'local',
                 'branch_label' => null,
                 'currency' => $currency,
-                'exchange_rate' => '1',
+                'exchange_rate' => $corrected?->exchange_rate ?? '1',
                 'shipping_total' => '0',
                 'payment_terms' => null,
                 'notes' => $data['notes'] ?? null,
-                'internal_notes' => null,
+                'internal_notes' => $corrected ? 'Correction of '.$corrected->number : null,
                 'document_discount_type' => $data['document_discount_type'] ?? 'percent',
                 'document_discount_value' => $data['document_discount_value'] ?? '0',
                 'lines' => collect($data['lines'])->map(fn (array $line): array => [
@@ -97,6 +101,42 @@ class MiscSaleService
             $this->cash->post($receipt, $actorId);
 
             return $invoice->fresh();
+        }, 3);
+    }
+
+    /**
+     * Correct the invoice and its automatically generated receipt as one atomic operation.
+     * Unusual allocations or adjustments must be handled by the dedicated finance workflow.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function correct(int $documentId, array $data, string $reason, int $actorId): FinancialDocument
+    {
+        return DB::transaction(function () use ($documentId, $data, $reason, $actorId): FinancialDocument {
+            DB::table('organizations')->where('id', $this->tenant->id())->lockForUpdate()->first();
+            $original = FinancialDocument::query()->where('is_misc_sale', true)->lockForUpdate()->findOrFail($documentId);
+            $allocations = CashAllocation::query()->where('financial_document_id', $original->id)->lockForUpdate()->get();
+            $receipt = $allocations->count() === 1
+                ? CashMovement::query()->lockForUpdate()->find($allocations->first()->cash_movement_id)
+                : null;
+            if ($original->status !== 'paid' || ! $receipt || ! $receipt->is_misc_sale
+                || $receipt->status !== 'posted' || $receipt->direction !== 'incoming'
+                || $receipt->category !== 'customer_receipt' || $receipt->method !== 'cash'
+                || $receipt->reversal_of_id !== null || $receipt->party_id !== $original->party_id
+                || $receipt->currency !== $original->currency || $receipt->reference !== $original->number
+                || $receipt->amount !== $original->total || $allocations->first()->amount !== $original->total
+                || $receipt->allocations()->count() !== 1
+                || PartyAdjustment::query()->where('financial_document_id', $original->id)->exists()
+                || DB::table('return_requests')->where('financial_document_id', $original->id)->exists()
+                || CashMovement::query()->where('corrected_from_id', $receipt->id)->where('status', 'draft')->exists()
+                || FinancialDocument::query()->where('corrected_from_id', $original->id)->where('status', 'draft')->exists()) {
+                throw ValidationException::withMessages(['document' => ['This walk-in sale has linked changes or allocations and requires a dedicated finance correction.']]);
+            }
+
+            $this->cash->reverse($receipt, $reason, $actorId);
+            $this->documents->void($original, $reason, $actorId);
+
+            return $this->create($data, $actorId, $original);
         }, 3);
     }
 
