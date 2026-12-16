@@ -1991,7 +1991,6 @@ export default function QuickEntry() {
     const matrixTypes = visibleTypes.filter((type) => selectedDays.some((day) => dayTypes(day).includes(type)));
     const matrixTotal = selectedDays.reduce((sum, day) => sum + dayTypes(day).reduce((inner, type) => inner + plannedOf(day, type), 0), 0);
     const currentDay = activeDay && selected.includes(activeDay) ? activeDay : (selectedDays[0] ?? null);
-    useEffect(() => { if (currentDay) setHistoryDate(currentDay); }, [currentDay]);
     const currentTypes = currentDay ? dayTypes(currentDay) : [];
     const dupRow = dupRowId === null ? null : (rows.find((row) => row.id === dupRowId) ?? null);
     const duplicates = (row: Row): boolean =>
