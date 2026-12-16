@@ -75,6 +75,25 @@ class MiscSalesTest extends TestCase
             ->assertJsonPath('data.total', '180.0000');
     }
 
+    public function test_walk_in_correction_replaces_invoice_and_cash_receipt_without_duplicate_active_sales(): void
+    {
+        $this->signIn();
+        $original = $this->postJson('/api/finance/misc-sales', $this->sale('100', 2))->assertCreated()->json('data.id');
+        $payload = $this->sale('90', 3);
+        $payload['reason'] = 'Correct the recorded quantity and unit price';
+        $payload['lines'][0]['affects_inventory'] = false;
+        $history = collect($this->getJson('/api/quick-entry/history?date='.today()->toDateString())->assertOk()->json('data'))->keyBy('type');
+        $this->assertSame('misc', $history['misc']['rows'][0]['editor']);
+
+        $replacement = $this->postJson('/api/finance/misc-sales/'.$original.'/correct', $payload)
+            ->assertOk()->assertJsonPath('data.total', '270.0000')->assertJsonPath('data.status', 'paid')->json('data.id');
+        $this->assertDatabaseHas('financial_documents', ['id' => $original, 'status' => 'voided']);
+        $this->assertDatabaseHas('financial_documents', ['id' => $replacement, 'is_misc_sale' => true, 'paid_total' => '270.0000']);
+        $this->assertDatabaseHas('cash_movements', ['is_misc_sale' => true, 'status' => 'reversed', 'amount' => '200.0000']);
+        $this->assertDatabaseHas('cash_movements', ['is_misc_sale' => true, 'status' => 'posted', 'amount' => '270.0000']);
+        $this->postJson('/api/finance/misc-sales/'.$original.'/correct', $payload)->assertUnprocessable();
+    }
+
     private function signIn(): void
     {
         $user = User::factory()->create();
