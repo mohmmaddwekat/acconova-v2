@@ -3,6 +3,7 @@ import { useLiveRefresh } from '@/lib/live';
 import { CashForm } from '@/pages/Finance/CashForm';
 import { DocumentForm } from '@/pages/Finance/DocumentForm';
 import { SavedProductionEditor } from '@/pages/Production/Index';
+import { SavedMiscEditor } from './SavedMiscEditor';
 import { apiErrorText } from '@/pages/Finance/shared';
 import type { CashDetail, DocumentDetail, FinanceLookups } from '@/pages/Finance/types';
 import { CalendarDays, CheckCircle2, ChevronDown, Clock3, ExternalLink, History, Pencil, RefreshCw, X } from 'lucide-react';
@@ -115,7 +116,7 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,c
     },new Map<string,typeof records>()));
     const maxPage=pagination.last_page;
     const attendance=editor?.row.editor==='attendance';
-    const editorPanel=editor&&(editor.row.editor==='production'?<SavedProductionEditor key={editor.row.id} runId={editor.row.id} ar={ar} onClose={()=>{setEditor(null);reload();onChange();}} onSaved={()=>saved()}/>:<section aria-label={t('تعديل السجل','Edit record')} className={panel+' overflow-hidden border-[var(--ac-accent)]'}>
+    const editorPanel=editor&&(editor.row.editor==='production'?<SavedProductionEditor key={editor.row.id} runId={editor.row.id} ar={ar} onClose={()=>{setEditor(null);reload();onChange();}} onSaved={()=>saved()}/>:editor.row.editor==='misc'&&lookups?<SavedMiscEditor key={editor.row.id} id={editor.row.id} ar={ar} today={today} lookups={lookups} onClose={()=>{setEditor(null);reload();onChange();}} onSaved={()=>saved()}/>:<section aria-label={t('تعديل السجل','Edit record')} className={panel+' overflow-hidden border-[var(--ac-accent)]'}>
             <header className="sticky top-0 z-10 flex justify-between gap-2 border-b border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><b>{t('تعديل السجل','Edit record')} · {editor.row.number}</b><p className="text-xs text-[var(--ac-text-muted)]">{editor.row.name}</p></div><button type="button" className={btn} disabled={busy} onClick={()=>{if((editor.document||editor.cash)&&!window.confirm(t('إغلاق النموذج؟ قد تبقى مسودة التصحيح محفوظة.','Close editor? A correction draft may remain.')))return;setEditor(null);reload();onChange();}}><X size={17}/>{t('إغلاق','Close')}</button></header>
             {editor.document&&lookups?<div className="p-3"><DocumentForm kind={editor.type==='purchase'?'purchase_invoice':'sale_invoice'} lookups={lookups} ar={ar} initial={editor.document} onSaved={d=>saved(d.status==='draft')} onDeleted={()=>saved()}/></div>:editor.cash&&lookups?<div className="p-3"><CashForm direction={editor.row.direction??'outgoing'} lookups={lookups} ar={ar} initial={editor.cash} embedded onSaved={(_movement,posted)=>saved(!posted)}/></div>:<div className="space-y-3 p-4">
                 {attendance?<><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
