@@ -15,6 +15,7 @@ use App\Services\Finance\FinanceAuthorization;
 use App\Services\Finance\PartnerCashEntries;
 use App\Support\ProductionRunAccess;
 use App\Tenancy\TenantContext;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -195,7 +196,7 @@ class QuickEntryHistoryController extends Controller
         $union = null;
         foreach ($sources as $type => $source) {
             $keys = (clone $source['query'])->select('id')->selectRaw('DATE('.$source['column'].') as entry_date')->selectRaw('? as entry_type', [$type]);
-            $keys = $keys instanceof \Illuminate\Database\Eloquent\Builder ? $keys->toBase() : $keys;
+            $keys = $keys instanceof Builder ? $keys->toBase() : $keys;
             $union = $union === null ? $keys : $union->unionAll($keys);
         }
         $total = array_sum(array_column($sources, 'count'));
