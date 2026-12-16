@@ -88,11 +88,17 @@ class QuickEntryExistingTest extends TestCase
         $this->assertSame(['2026-03-02', '2026-03-03'], collect($range['receipt']['rows'])->pluck('date')->sort()->values()->all());
         $this->getJson('/api/quick-entry/history?date=2026-03-03&end_date=2026-03-02')->assertUnprocessable();
 
+        $unified = $this->getJson('/api/quick-entry/history?date=2026-03-02&end_date=2026-03-03&unified=1')->assertOk()->assertJsonPath('pagination.total', 3)->assertJsonPath('pagination.last_page', 1);
+        $this->assertCount(3, collect($unified->json('data'))->flatMap(fn ($group) => $group['rows']));
+        $selected = $this->getJson('/api/quick-entry/history?date=2026-03-02&end_date=2026-03-04&days%5B%5D=2026-03-02&days%5B%5D=2026-03-04&unified=1')->assertOk()->assertJsonPath('pagination.total', 2);
+        $this->assertSame(['2026-03-02'], collect($selected->json('data'))->flatMap(fn ($group) => $group['rows'])->pluck('date')->unique()->values()->all());
+
         // Another workspace must not see this workspace's history.
         $this->signIn();
         $other = collect($this->getJson('/api/quick-entry/history?date=2026-03-02')->assertOk()->json('data'))->keyBy('type');
         $this->assertSame(0, $other['sale']['count']);
         $this->assertSame(0, $other['receipt']['count']);
+        $this->getJson('/api/quick-entry/history?date=2026-03-02&end_date=2026-03-03&unified=1')->assertOk()->assertJsonPath('pagination.total', 0);
     }
 
     private function signIn(): void
