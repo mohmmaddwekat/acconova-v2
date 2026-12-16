@@ -6,6 +6,7 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class QuickEntryExistingTest extends TestCase
@@ -108,7 +109,7 @@ class QuickEntryExistingTest extends TestCase
         $product = $this->product('Pagination Product');
         $rows = [];
         for ($index = 0; $index < 51; $index++) {
-            $date = \Illuminate\Support\Carbon::parse('2026-03-01')->addDays($index)->toDateString();
+            $date = Carbon::parse('2026-03-01')->addDays($index)->toDateString();
             $rows[] = $index % 2 === 0
                 ? ['type' => 'receipt', 'date' => $date, 'party_id' => $customer, 'payment' => ['amount' => '1', 'method' => 'cash']]
                 : ['type' => 'sale', 'date' => $date, 'party_id' => $customer, 'lines' => [['product_id' => $product, 'quantity' => '1', 'unit_price' => '1']]];
