@@ -28,7 +28,8 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
     const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[editError,setEditError]=useState('');
     const [amount,setAmount]=useState(''),[editDate,setEditDate]=useState(''),[notes,setNotes]=useState(''),[reason,setReason]=useState('');
     const reload=useCallback(()=>setRevision(v=>v+1),[]);
-    useLiveRefresh(reload);
+    const refreshIfIdle=useCallback(()=>{if(!editor)reload();},[editor,reload]);
+    useLiveRefresh(refreshIfIdle);
     useEffect(()=>{setPage(1);setNotice('');},[date,rangeEnd,type]);
     useEffect(()=>{
         if(!date)return;
@@ -78,7 +79,7 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
     const counts=groups.reduce((sum,g)=>sum+g.count,0),empty=groups.filter(g=>!g.count).length;
     const displayed=groups.filter(g=>type==='all'?g.count>0:g.type===type);
     const financial=editor?.row.editor==='document'||editor?.row.editor==='cash';
-    const records=displayed.flatMap(g=>g.rows.map(row=>({row,type:g.type}))).sort((a,b)=>a.row.date.localeCompare(b.row.date)||a.type.localeCompare(b.type)||a.row.id-b.row.id);
+    const records=displayed.flatMap(g=>g.rows.map(row=>({row,type:g.type}))).sort((a,b)=>(a.row.date??'').localeCompare(b.row.date??'')||a.type.localeCompare(b.type)||a.row.id-b.row.id);
     const maxPage=Math.max(1,...displayed.map(g=>g.last_page));
     const editorPanel=editor&&<section aria-label={t('تعديل السجل','Edit record')} className={panel+' overflow-hidden border-[var(--ac-accent)]'}>
             <header className="sticky top-0 z-10 flex justify-between gap-2 border-b border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><b>{t('تعديل السجل','Edit record')} · {editor.row.number}</b><p className="text-xs text-[var(--ac-text-muted)]">{editor.row.name}</p></div><button type="button" className={btn} disabled={busy} onClick={()=>{if((editor.document||editor.cash)&&!window.confirm(t('إغلاق النموذج؟ قد تبقى مسودة التصحيح محفوظة.','Close editor? A correction draft may remain.')))return;setEditor(null);reload();onChange();}}><X size={17}/>{t('إغلاق','Close')}</button></header>
@@ -96,15 +97,15 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
         <header className="border-b border-[var(--ac-line)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h3 className="flex items-center gap-2 text-base font-bold"><History size={18}/>{t('مراجعة وتعديل السجلات','Review and edit entries')}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('اختر فترة واعرض جميع أنواع العمليات في جدول واحد. افتح الصف لتعديله دون مغادرة الجدول.','Choose a period and review all entry types in one table. Expand a row to edit without leaving the table.')}</p></div>
-                <button className={btn} type="button" onClick={reload}><RefreshCw size={14}/>{t('تحديث','Refresh')}</button>
+                <button className={btn} type="button" disabled={!!editor} onClick={reload}><RefreshCw size={14}/>{t('تحديث','Refresh')}</button>
             </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-4">
-                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
-                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={date} max={today} value={rangeEnd} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
+                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} disabled={!!editor} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
+                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={date} max={today} disabled={!!editor} value={rangeEnd} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
                 <div className="rounded-xl bg-[var(--ac-accent-soft)] p-3"><span className="text-xs">{t('السجلات المحفوظة','Saved records')}</span><b className="block text-xl tabular-nums">{loading?'…':counts}</b></div>
                 <div className="rounded-xl bg-[var(--ac-surface-soft)] p-3"><span className="text-xs">{t('أنواع بلا سجلات','Types without entries')}</span><b className="block text-xl tabular-nums">{loading?'…':empty}</b></div>
             </div>
-            <div className="mt-3 flex flex-wrap gap-1.5"><button type="button" className={type==='all'?primary:btn} onClick={()=>setType('all')}>{t('الكل','All')} · {counts}</button>{groups.map(g=><button type="button" key={g.type} className={type===g.type?primary:btn} onClick={()=>setType(g.type)}>{g.count?<CheckCircle2 size={13}/>:<Clock3 size={13}/>} {names[g.type]??g.type} · {g.count}</button>)}</div>
+            <div className="mt-3 flex flex-wrap gap-1.5"><button type="button" className={type==='all'?primary:btn} disabled={!!editor} onClick={()=>setType('all')}>{t('الكل','All')} · {counts}</button>{groups.map(g=><button type="button" key={g.type} className={type===g.type?primary:btn} disabled={!!editor} onClick={()=>setType(g.type)}>{g.count?<CheckCircle2 size={13}/>:<Clock3 size={13}/>} {names[g.type]??g.type} · {g.count}</button>)}</div>
         </header>
         {notice&&<p role="status" className="p-3 text-sm text-emerald-600">{notice}</p>}
         {loading?<p className="p-8 text-center text-sm">{t('جارٍ تحميل السجلات…','Loading entries…')}</p>:error?<p role="alert" className="p-4 text-sm text-red-500">{error}</p>:records.length===0?<div className="p-8 text-center text-sm text-[var(--ac-text-muted)]"><CalendarDays className="mx-auto mb-2" size={25}/>{t('لا توجد سجلات في هذه الفترة والنوع.','No records in this period and type.')}</div>:<div className="overflow-x-auto">
@@ -128,6 +129,7 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
                 })}</tbody>
             </table>
         </div>}
+        {editor&&(loading||!!error||!records.some(({row,type:rowType})=>row.id===editor.row.id&&rowType===editor.type))&&<div className="p-3">{editorPanel}</div>}
         {!loading&&!error&&maxPage>1&&<footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] p-3 text-xs"><span>{t('دفعة عرض','Batch')} {page}/{maxPage} · {records.length} {t('صف','rows')}</span><div className="flex gap-2"><button type="button" className={btn} disabled={page<=1||!!editor} onClick={()=>setPage(p=>p-1)}>{t('السابق','Previous')}</button><button type="button" className={btn} disabled={page>=maxPage||!!editor} onClick={()=>setPage(p=>p+1)}>{t('التالي','Next')}</button></div></footer>}
     </section>;
 }
