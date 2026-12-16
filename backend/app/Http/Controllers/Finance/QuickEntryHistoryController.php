@@ -28,6 +28,9 @@ class QuickEntryHistoryController extends Controller
         $data = $request->validate([
             'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date', 'before_or_equal:today'],
+            'days' => ['nullable', 'array', 'min:1', 'max:366'],
+            'days.*' => ['date_format:Y-m-d', 'before_or_equal:today', 'distinct'],
+            'unified' => ['nullable', 'boolean'],
             'type' => ['nullable', Rule::in($types)],
             'page' => ['nullable', 'integer', 'min:1', 'max:100000'],
         ]);
@@ -35,19 +38,31 @@ class QuickEntryHistoryController extends Controller
         abort_unless($user, 403);
         $date = $data['date'];
         $endDate = $data['end_date'] ?? $date;
-        $within = fn ($query, string $column) => $query->whereDate($column, '>=', $date)->whereDate($column, '<=', $endDate);
+        $within = function ($query, string $column) use ($date, $endDate, $data) {
+            if (! empty($data['days'])) {
+                return $query->whereIn(DB::raw('DATE('.$column.')'), $data['days']);
+            }
+
+            return $query->whereDate($column, '>=', $date)->whereDate($column, '<=', $endDate);
+        };
         $organization = app(TenantContext::class)->id();
         $allows = fn (string $permission): bool => FinanceAuthorization::allows($user, $permission);
         $canCorrect = $allows('finance.cash.correct');
         $canManageFunds = $allows('finance.cash.receive') && $allows('finance.cash.pay');
         $groups = [];
-        $append = function (string $type, $query, callable $map) use (&$groups, $data): void {
+        $sources = [];
+        $unified = (bool) ($data['unified'] ?? false);
+        $page = (int) ($data['page'] ?? 1);
+        $append = function (string $type, $query, callable $map, string $column = 'occurred_on') use (&$groups, &$sources, $data, $unified, $page): void {
             $count = (clone $query)->count();
-            $page = (int) ($data['page'] ?? 1);
-            $rows = ! isset($data['type']) || $data['type'] === $type
-                ? $query->orderBy('id')->forPage($page, 20)->get()->map($map)->values()
+            $included = ! isset($data['type']) || $data['type'] === $type;
+            $rows = $included && ! $unified
+                ? $query->orderBy($column)->orderBy('id')->forPage($page, 20)->get()->map($map)->values()
                 : [];
             $groups[] = ['type' => $type, 'count' => $count, 'page' => $page, 'last_page' => max(1, (int) ceil($count / 20)), 'rows' => $rows];
+            if ($unified && $included && $count > 0) {
+                $sources[$type] = ['query' => $query, 'map' => $map, 'column' => $column, 'count' => $count];
+            }
         };
         $row = fn ($record, array $extra = []): array => [
             'id' => (int) $record->id,
@@ -81,7 +96,7 @@ class QuickEntryHistoryController extends Controller
                 'line_count' => $doc->lines_count,
                 'url' => '/app/invoices/'.($purchase ? 'purchases/' : 'sales/').$doc->id,
                 'editor' => $type !== 'misc' && $allows($permission.'.manage') && ($doc->status === 'draft' || $allows('finance.documents.correct')) ? 'document' : null,
-            ]));
+            ]), 'issue_date');
         }
 
         if ($allows('finance.cash.view')) {
@@ -111,7 +126,7 @@ class QuickEntryHistoryController extends Controller
                     };
                 }
 
-                $append($type, $query, fn (CashMovement $movement): array => $cashRow($movement, $type));
+                $append($type, $query, fn (CashMovement $movement): array => $cashRow($movement, $type), $type === 'cheque_return' ? 'check_returned_on' : 'movement_date');
             }
 
             foreach (['partner', 'savings'] as $type) {
@@ -158,12 +173,46 @@ class QuickEntryHistoryController extends Controller
         }
 
         if ($canAttendStaff) {
-            $append('attendance', $within(DB::table('staff_attendances')->whereIn('staff_member_id', $attendanceIds), 'occurred_on'), fn ($mark): array => $row($mark, [
+            $append('attendance', $within(DB::table('staff_attendances')->where('organization_id', $organization)->whereIn('staff_member_id', $attendanceIds), 'occurred_on'), fn ($mark): array => $row($mark, [
                 'name' => $staff[$mark->staff_member_id]->name, 'amount' => (string) $mark->quantity,
                 'status' => $mark->status, 'url' => '/app/staff/attendance',
+                'editor' => 'attendance', 'target_id' => (int) $mark->staff_member_id,
+                'detail' => $mark->notes,
+                'attendance' => [
+                    'overtime_hours' => (string) $mark->overtime_hours,
+                    'overtime_rate' => (string) $mark->overtime_rate,
+                    'deduction_override' => $mark->deduction_override,
+                    'day_amount_override' => $mark->day_amount_override,
+                ],
             ]));
         }
 
-        return response()->json(['data' => $groups]);
+        if (! $unified) {
+            return response()->json(['data' => $groups]);
+        }
+
+        // Page the combined key set before hydrating records, keeping tenant and permission scopes.
+        $union = null;
+        foreach ($sources as $type => $source) {
+            $keys = (clone $source['query'])->select('id')->selectRaw('DATE('.$source['column'].') as entry_date')->selectRaw('? as entry_type', [$type]);
+            $keys = $keys instanceof \Illuminate\Database\Eloquent\Builder ? $keys->toBase() : $keys;
+            $union = $union === null ? $keys : $union->unionAll($keys);
+        }
+        $total = array_sum(array_column($sources, 'count'));
+        $lastPage = max(1, (int) ceil($total / 50));
+        $page = min($page, $lastPage);
+        $keys = $union === null ? collect() : DB::query()->fromSub($union, 'history_keys')
+            ->orderBy('entry_date')->orderBy('entry_type')->orderBy('id')->forPage($page, 50)->get();
+        foreach ($groups as &$group) {
+            $type = $group['type'];
+            $ids = $keys->where('entry_type', $type)->pluck('id');
+            if ($ids->isNotEmpty()) {
+                $source = $sources[$type];
+                $group['rows'] = $source['query']->whereIn('id', $ids)->get()->map($source['map'])->values();
+            }
+        }
+        unset($group);
+
+        return response()->json(['data' => $groups, 'pagination' => ['page' => $page, 'last_page' => $lastPage, 'total' => $total]]);
     }
 }
