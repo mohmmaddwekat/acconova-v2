@@ -1647,6 +1647,7 @@ Route::prefix(
         Route::get('finance/cash-movements/cheques-on-hand', [CashMovementController::class, 'chequesOnHand']);
         Route::get('finance/misc-sales/summary', [MiscSaleController::class, 'summary']);
         Route::post('finance/misc-sales', [MiscSaleController::class, 'store']);
+        Route::post('finance/misc-sales/{document}/correct', [MiscSaleController::class, 'correct'])->whereNumber('document');
         Route::get('finance/savings-groups', [FinanceSavingsController::class, 'index']);
         Route::post('finance/savings-groups', [FinanceSavingsController::class, 'saveGroup']);
         Route::patch('finance/savings-groups/{group}', [FinanceSavingsController::class, 'saveGroup'])->whereNumber('group');
