@@ -13,6 +13,7 @@ use App\Models\StaffEntry;
 use App\Models\StaffMember;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Finance\PartnerCashEntries;
+use App\Services\Production\ProductionRunService;
 use App\Support\ProductionRunAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,6 +24,44 @@ use Illuminate\Validation\Rule;
 
 class QuickEntryHistoryController extends Controller
 {
+    public function correctProduction(Request $request, string $run, ProductionRunService $service): JsonResponse
+    {
+        abort_unless(ProductionRunAccess::canManage($request->user()), 403);
+        $data = $request->validate([
+            'expected_revision' => ['required', 'integer', 'min:1'],
+            'reason' => ['required', 'string', 'min:5', 'max:1000'],
+            'occurred_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'note' => ['nullable', 'string', 'max:2000'],
+            'outputs' => ['required', 'array', 'min:1', 'max:100'],
+            'outputs.*.product_id' => ['required', 'integer', 'min:1'],
+            'outputs.*.warehouse_id' => ['required', 'integer', 'min:1'],
+            'outputs.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999999', 'regex:/^\d+(\.\d{1,4})?$/'],
+            'outputs.*.recipe_id' => ['nullable', 'integer', 'min:1'],
+            'outputs.*.selections' => ['nullable', 'array'],
+            'outputs.*.selections.*' => ['integer', 'min:1'],
+            'outputs.*.materials' => ['present', 'array', 'max:250'],
+            'outputs.*.materials.*.raw_material_id' => ['required', 'integer', 'min:1'],
+            'outputs.*.materials.*.warehouse_id' => ['required', 'integer', 'min:1'],
+            'outputs.*.materials.*.actual_quantity' => ['required', 'numeric', 'gt:0', 'max:999999999', 'regex:/^\d+(\.\d{1,4})?$/'],
+            'outputs.*.materials.*.note' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $actor = (int) $request->user()->id;
+
+        $replacement = DB::transaction(function () use ($run, $service, $data, $actor): ProductionRun {
+            $original = ProductionRun::query()->lockForUpdate()->findOrFail($run);
+            // Reversal and replacement posting must succeed or roll back together.
+            $service->reverseRun($original, (int) $data['expected_revision'], $data['reason'], $actor);
+            $draft = $service->createDraft([
+                ...$data,
+                'note' => trim('Correction of '.$original->run_number."\n".($data['note'] ?? '')),
+            ], $actor);
+
+            return $service->post($draft, $draft->revision, $actor);
+        }, 3);
+
+        return response()->json(['data' => ['id' => $replacement->id, 'number' => $replacement->run_number]]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $types = ['sale', 'purchase', 'misc', 'receipt', 'payment', 'petty', 'prod', 'staff', 'attendance', 'partner', 'savings', 'tax', 'cheque_return'];
@@ -155,6 +194,7 @@ class QuickEntryHistoryController extends Controller
                 'name' => $run->outputs->map(fn ($output) => $output->product?->name)->filter()->unique()->implode(' / '),
                 'amount' => (string) $run->outputs->whereNull('reversed_at')->sum('quantity'),
                 'status' => $run->status->value, 'url' => '/app/inventory/production',
+                'editor' => ProductionRunAccess::canManage($user) ? 'production' : null,
             ]));
         }
 
