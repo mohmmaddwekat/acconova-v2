@@ -1757,6 +1757,7 @@ function ProductionEditor({
     copy,
     onClose,
     onChanged,
+    embedded = false,
 }: {
     open: boolean;
 
@@ -1775,7 +1776,11 @@ function ProductionEditor({
     onClose: () => void;
 
     onChanged: () => void;
+    embedded?: boolean;
 }) {
+    const correcting = embedded && !!run && run.status !== 'draft';
+    const [correctionReason,setCorrectionReason] = useState('');
+    const ar = document.documentElement.lang === 'ar';
     const defaultWarehouseId =
         useMemo(
             () =>
@@ -1889,6 +1894,7 @@ function ProductionEditor({
             setError(
                 null,
             );
+            setCorrectionReason('');
 
             setPreview(
                 null,
@@ -1913,7 +1919,7 @@ function ProductionEditor({
                 );
 
                 setOutputs(
-                    run.outputs.map(
+                    run.outputs.filter(output=>!output.reversed_at).map(
                         (
                             output,
                         ) => ({
@@ -1994,7 +2000,7 @@ function ProductionEditor({
                     ),
                 );
 
-                void previewProductionRun(
+                if (!correcting) void previewProductionRun(
                     run.id,
                 )
                     .then(
@@ -2036,6 +2042,7 @@ function ProductionEditor({
             defaultWarehouseId,
             open,
             run,
+            correcting,
         ],
     );
 
@@ -2389,10 +2396,6 @@ function ProductionEditor({
                     ) >
                         0
                     &&
-                    output.materials
-                        .length >
-                        0
-                    &&
                     output.materials.every(
                         (
                             material,
@@ -2486,11 +2489,23 @@ function ProductionEditor({
                 ),
         };
 
+        if (correcting && correctionReason.trim().length < 5) {
+            setError(ar?'أدخل سبب التصحيح (5 أحرف على الأقل).':'Enter a correction reason (at least 5 characters).');
+            return;
+        }
+        if (correcting && !window.confirm(ar?'تأكيد عكس المخزون القديم وتسجيل الإنتاج المصحح؟':'Confirm reversing the original stock movements and posting the corrected run?')) return;
+
         setBusy(
             true,
         );
 
         try {
+            if (correcting && run) {
+                await apiRequest('/api/quick-entry/history/production/'+run.id+'/correct',{method:'POST',body:JSON.stringify({...payload,expected_revision:run.revision,reason:correctionReason.trim()})});
+                onChanged();
+                onClose();
+                return;
+            }
             const nextRun =
                 savedRun
                     ? await updateProductionRun(
@@ -2586,9 +2601,8 @@ function ProductionEditor({
         return null;
     }
 
-    return (
-        <ModalPortal><div className="fixed inset-0 z-[120] flex justify-end bg-[var(--ac-text)]/25 backdrop-blur-[2px]">
-            <section className="flex h-dvh w-full max-w-[980px] flex-col bg-[var(--ac-bg)] shadow-[-30px_0_80px_rgba(20,35,30,0.16)]">
+    const content = (
+            <section className={embedded?'flex w-full min-w-0 flex-col rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg)]':'flex h-dvh w-full max-w-[980px] flex-col bg-[var(--ac-bg)] shadow-[-30px_0_80px_rgba(20,35,30,0.16)]'}>
                 <header className="flex shrink-0 items-center justify-between border-b border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-4 sm:px-6">
                     <div>
                         <div className="flex items-center gap-2">
@@ -2616,6 +2630,7 @@ function ProductionEditor({
 
                     <button
                         type="button"
+                        disabled={busy}
                         onClick={
                             onClose
                         }
@@ -2641,6 +2656,7 @@ function ProductionEditor({
                         </div>
                     )}
 
+                    {correcting&&<div className="mb-4 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-sm"><p className="mb-2">{ar?'سيتم عكس الإنتاج الأصلي وإعادة تسجيل الكميات والمواد المصححة معاً. إذا تعذر تسجيل المخزون، لن يتغير الأصل.':'The original production will be reversed and the corrected output and materials posted together. If stock posting fails, the original remains unchanged.'}</p><label className="text-xs font-semibold">{ar?'سبب التصحيح':'Correction reason'}<input className="mt-1 w-full rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg)] p-2" value={correctionReason} onChange={event=>setCorrectionReason(event.target.value)} maxLength={1000}/></label></div>}
                     <div className="mb-5 grid gap-4 rounded-[22px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 sm:grid-cols-2">
                         <label className="text-xs font-semibold">
                             {
@@ -3397,7 +3413,7 @@ function ProductionEditor({
                             </p>
                         )}
 
-                    {savedRun && <button type="button" disabled={busy} className="rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg-soft)] px-4 py-2 text-sm font-semibold disabled:opacity-50" onClick={async () => {if(!window.confirm(document.documentElement.lang === 'ar' ? 'أرشفة المسودة؟' : 'Archive draft?'))return;setBusy(true);try{await apiRequest('/api/production-runs/'+savedRun.id,{method:'DELETE',body:JSON.stringify({expected_revision:savedRun.revision})});onChanged();onClose();}catch(failure){setError(failure instanceof Error ? failure.message : String(failure));}finally{setBusy(false);}}}>{document.documentElement.lang === 'ar' ? 'أرشفة المسودة' : 'Archive draft'}</button>}<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    {!embedded && savedRun && <button type="button" disabled={busy} className="rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg-soft)] px-4 py-2 text-sm font-semibold disabled:opacity-50" onClick={async () => {if(!window.confirm(document.documentElement.lang === 'ar' ? 'أرشفة المسودة؟' : 'Archive draft?'))return;setBusy(true);try{await apiRequest('/api/production-runs/'+savedRun.id,{method:'DELETE',body:JSON.stringify({expected_revision:savedRun.revision})});onChanged();onClose();}catch(failure){setError(failure instanceof Error ? failure.message : String(failure));}finally{setBusy(false);}}}>{document.documentElement.lang === 'ar' ? 'أرشفة المسودة' : 'Archive draft'}</button>}<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                         <button
                             type="button"
                             onClick={
@@ -3422,10 +3438,10 @@ function ProductionEditor({
                         >
                             {busy
                                 ? copy.saving
-                                : copy.savePreview}
+                                : correcting?(ar?'حفظ واعتماد التصحيح':'Save and post correction'):copy.savePreview}
                         </button>
 
-                        {savedRun &&
+                        {!correcting && savedRun &&
                             preview && (
                                 <button
                                     type="button"
@@ -3449,8 +3465,8 @@ function ProductionEditor({
                     </div>
                 </footer>
             </section>
-        </div></ModalPortal>
     );
+    return embedded?content:<ModalPortal><div className="fixed inset-0 z-[120] flex justify-end bg-[var(--ac-text)]/25 backdrop-blur-[2px]">{content}</div></ModalPortal>;
 }
 
 /**
