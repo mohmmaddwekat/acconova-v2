@@ -18,6 +18,48 @@ class ProductionRunWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_quick_entry_production_correction_posts_replacement_and_rolls_back_on_failure(): void
+    {
+        $workspace = $this->workspace();
+        $date = today()->toDateString();
+        $payload = [
+            'occurred_on' => $date,
+            'outputs' => [[
+                'product_id' => $workspace['red_box']->id,
+                'warehouse_id' => $workspace['finished']->id,
+                'quantity' => '10',
+                'materials' => [[
+                    'raw_material_id' => $workspace['plastic']->id,
+                    'warehouse_id' => $workspace['raw']->id,
+                    'actual_quantity' => '2',
+                ]],
+            ]],
+        ];
+        $draft = $this->postJson('/api/production-runs', $payload)->assertCreated()->json('data');
+        $original = $this->postJson('/api/production-runs/'.$draft['id'].'/post', ['expected_revision' => $draft['revision']])->assertOk()->json('data');
+        $history = collect($this->getJson('/api/quick-entry/history?date='.$date)->assertOk()->json('data'))->keyBy('type');
+        $this->assertSame('production', $history['prod']['rows'][0]['editor']);
+
+        $payload['expected_revision'] = $original['revision'];
+        $payload['reason'] = 'Correct physical production count';
+        $payload['outputs'][0]['quantity'] = '12';
+        $payload['outputs'][0]['materials'][0]['actual_quantity'] = '2000';
+        $url = '/api/quick-entry/history/production/'.$original['id'].'/correct';
+        $this->postJson($url, $payload)->assertUnprocessable();
+        $this->assertDatabaseHas('production_runs', ['id' => $original['id'], 'status' => 'posted', 'revision' => $original['revision']]);
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $workspace['red_box']->id, 'warehouse_id' => $workspace['finished']->id, 'on_hand' => '10.0000']);
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $workspace['plastic']->id, 'warehouse_id' => $workspace['raw']->id, 'on_hand' => '998.0000']);
+
+        $payload['outputs'][0]['materials'][0]['actual_quantity'] = '3';
+        $replacement = $this->postJson($url, $payload)->assertOk()->json('data.id');
+        $this->assertDatabaseHas('production_runs', ['id' => $original['id'], 'status' => 'reversed']);
+        $this->assertDatabaseHas('production_runs', ['id' => $replacement, 'status' => 'posted']);
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $workspace['red_box']->id, 'warehouse_id' => $workspace['finished']->id, 'on_hand' => '12.0000']);
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $workspace['plastic']->id, 'warehouse_id' => $workspace['raw']->id, 'on_hand' => '997.0000']);
+        $this->postJson($url, $payload)->assertUnprocessable();
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $workspace['red_box']->id, 'warehouse_id' => $workspace['finished']->id, 'on_hand' => '12.0000']);
+    }
+
     public function test_draft_can_be_archived_restored_and_permanently_deleted(): void
     {
         $workspace = $this->workspace();
