@@ -21,8 +21,9 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,o
     const label=(value:string)=>labels[value]?.[ar?0:1]??value;
     const [groups,setGroups]=useState<Group[]>([]);
     const [endDate,setEndDate]=useState(date);
-    const [calendarOnly,setCalendarOnly]=useState(selectedDays.length>0);
-    const calendarKey=JSON.stringify(selectedDays);
+    const [calendarOnly,setCalendarOnly]=useState(selectedDays.length>0&&selectedDays.length<=366);
+    const [calendarDays,setCalendarDays]=useState(()=>selectedDays.length<=366?[...selectedDays]:[]);
+    const calendarKey=JSON.stringify(calendarDays);
     const [pagination,setPagination]=useState({page:1,last_page:1,total:0});
     useEffect(()=>setEndDate(date),[date]);
     const rangeEnd=endDate<date?date:endDate;
@@ -117,10 +118,10 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,o
                 <div><h3 className="flex items-center gap-2 text-base font-bold"><History size={18}/>{t('مراجعة وتعديل السجلات','Review and edit entries')}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('اختر فترة واعرض جميع أنواع العمليات في جدول واحد. افتح الصف لتعديله دون مغادرة الجدول.','Choose a period and review all entry types in one table. Expand a row to edit without leaving the table.')}</p></div>
                 <button className={btn} type="button" disabled={!!editor} onClick={reload}><RefreshCw size={14}/>{t('تحديث','Refresh')}</button>
             </div>
-            {selectedDays.length>0&&<div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" className={calendarOnly?primary:btn} disabled={!!editor||selectedDays.length>366} onClick={()=>setCalendarOnly(true)}>{t('الأيام المختارة من التقويم','Selected calendar days')} · {selectedDays.length}</button><button type="button" className={!calendarOnly?primary:btn} disabled={!!editor} onClick={()=>setCalendarOnly(false)}>{t('فترة مخصصة','Custom period')}</button>{calendarOnly&&<span className="text-xs text-[var(--ac-text-muted)]">{selectedDays.join(' · ')}</span>}</div>}
+            {(selectedDays.length>0||calendarDays.length>0)&&<div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" className={calendarOnly?primary:btn} disabled={!!editor||selectedDays.length===0||selectedDays.length>366} onClick={()=>{setCalendarDays([...selectedDays]);setCalendarOnly(true);}}>{t('الأيام المختارة من التقويم','Selected calendar days')} · {selectedDays.length}</button><button type="button" className={!calendarOnly?primary:btn} disabled={!!editor} onClick={()=>setCalendarOnly(false)}>{t('فترة مخصصة','Custom period')}</button>{calendarOnly&&<span className="text-xs text-[var(--ac-text-muted)]">{calendarDays.join(' · ')}</span>}</div>}
             <div className="mt-4 grid gap-2 sm:grid-cols-4">
-                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} disabled={!!editor||calendarOnly&&selectedDays.length>0} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
-                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={date} max={today} disabled={!!editor||calendarOnly&&selectedDays.length>0} value={rangeEnd} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
+                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} disabled={!!editor||calendarOnly&&calendarDays.length>0} value={calendarOnly&&calendarDays.length?calendarDays[0]:date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
+                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={date} max={today} disabled={!!editor||calendarOnly&&selectedDays.length>0} value={calendarOnly&&calendarDays.length?calendarDays[calendarDays.length-1]:rangeEnd} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
                 <div className="rounded-xl bg-[var(--ac-accent-soft)] p-3"><span className="text-xs">{t('السجلات المحفوظة','Saved records')}</span><b className="block text-xl tabular-nums">{loading?'…':counts}</b></div>
                 <div className="rounded-xl bg-[var(--ac-surface-soft)] p-3"><span className="text-xs">{t('أنواع بلا سجلات','Types without entries')}</span><b className="block text-xl tabular-nums">{loading?'…':empty}</b></div>
             </div>
@@ -141,9 +142,9 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,o
                             <td className="p-3 whitespace-nowrap font-semibold"><bdi>{row.amount==null?'—':Number(row.amount).toLocaleString('en',{maximumFractionDigits:4})+' '+(row.currency??'')}</bdi></td>
                             <td className="p-3">{row.method?label(row.method):'—'}</td>
                             <td className="p-3 whitespace-nowrap"><span className={row.status==='bounced'?'text-red-500':row.status==='draft'?'text-amber-600':'text-[var(--ac-text-soft)]'}>{label(row.status)}</span></td>
-                            <td className="p-3"><div className="flex flex-wrap gap-1">{row.editor&&<button type="button" className={active?primary:btn} disabled={!!editor} onClick={()=>open(row,rowType)}><Pencil size={13}/>{active?t('قيد التعديل','Editing'):t('تعديل','Edit')}</button>}{row.url&&<a className={btn} href={row.url} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{row.editor?t('الأصل','Original'):t('فتح السجل','Open record')}</a>}</div></td>
+                            <td className="sticky end-0 bg-[var(--ac-surface)] p-3"><div className="flex flex-wrap gap-1">{row.editor&&<button type="button" className={active?primary:btn} disabled={!!editor} onClick={()=>open(row,rowType)}><Pencil size={13}/>{active?t('قيد التعديل','Editing'):t('تعديل','Edit')}</button>}{row.url&&<a className={btn} href={row.url} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{row.editor?t('الأصل','Original'):t('فتح السجل','Open record')}</a>}</div></td>
                         </tr>
-                        {active&&<tr><td colSpan={8} className="border-b border-[var(--ac-line)] p-2 sm:p-3">{editorPanel}</td></tr>}
+                        {active&&<tr><td colSpan={8} className="border-b border-[var(--ac-line)] p-2 sm:p-3"><div className="sticky start-0 max-w-[calc(100vw-3rem)] sm:max-w-none">{editorPanel}</div></td></tr>}
                     </Fragment>;
                 })}</tbody>
             </table>
