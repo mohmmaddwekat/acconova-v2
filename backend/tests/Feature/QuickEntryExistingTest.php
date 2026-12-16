@@ -129,6 +129,17 @@ class QuickEntryExistingTest extends TestCase
         $this->assertCount(50, $firstDates);
         $this->assertSame('2026-04-19', $firstDates->max());
         $this->assertSame(['2026-04-20'], $secondDates->all());
+
+        // Calendar changes must retrieve exactly the selected days, even if a previous single-day bound is sent.
+        $calendarUrl = '/api/quick-entry/history?date=2026-03-16&end_date=2026-03-16&unified=1';
+        $threeDays = $this->getJson($calendarUrl.'&days%5B%5D=2026-03-14&days%5B%5D=2026-03-15&days%5B%5D=2026-03-16')
+            ->assertOk()->assertJsonPath('pagination.total', 3);
+        $this->assertSame(['2026-03-14', '2026-03-15', '2026-03-16'], collect($threeDays->json('data'))->flatMap(fn ($group) => $group['rows'])->pluck('date')->sort()->values()->all());
+
+        $twoDays = $this->getJson($calendarUrl.'&days%5B%5D=2026-03-14&days%5B%5D=2026-03-16')
+            ->assertOk()->assertJsonPath('pagination.total', 2);
+        $this->assertSame(['2026-03-14', '2026-03-16'], collect($twoDays->json('data'))->flatMap(fn ($group) => $group['rows'])->pluck('date')->sort()->values()->all());
+        $this->getJson($calendarUrl)->assertOk()->assertJsonPath('pagination.total', 1);
     }
 
     private function signIn(): void
