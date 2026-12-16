@@ -81,6 +81,13 @@ class QuickEntryExistingTest extends TestCase
         $this->assertSame('10.0000', $otherDay['receipt']['rows'][0]['amount']);
         $this->getJson('/api/quick-entry/history?date=not-a-date')->assertUnprocessable();
 
+        $range = collect($this->getJson('/api/quick-entry/history?date=2026-03-02&end_date=2026-03-03')->assertOk()->json('data'))->keyBy('type');
+        $this->assertSame(1, $range['sale']['count']);
+        $this->assertSame(2, $range['receipt']['count']);
+        $this->assertSame('2026-03-02', $range['sale']['rows'][0]['date']);
+        $this->assertSame(['2026-03-02', '2026-03-03'], collect($range['receipt']['rows'])->pluck('date')->sort()->values()->all());
+        $this->getJson('/api/quick-entry/history?date=2026-03-03&end_date=2026-03-02')->assertUnprocessable();
+
         // Another workspace must not see this workspace's history.
         $this->signIn();
         $other = collect($this->getJson('/api/quick-entry/history?date=2026-03-02')->assertOk()->json('data'))->keyBy('type');
