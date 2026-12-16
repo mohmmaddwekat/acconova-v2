@@ -101,6 +101,35 @@ class QuickEntryExistingTest extends TestCase
         $this->getJson('/api/quick-entry/history?date=2026-03-02&end_date=2026-03-03&unified=1')->assertOk()->assertJsonPath('pagination.total', 0);
     }
 
+    public function test_unified_history_pages_globally_in_date_order(): void
+    {
+        $this->signIn();
+        $customer = $this->party('customer', 'Pagination Customer');
+        $product = $this->product('Pagination Product');
+        $rows = [];
+        for ($index = 0; $index < 51; $index++) {
+            $date = \Illuminate\Support\Carbon::parse('2026-03-01')->addDays($index)->toDateString();
+            $rows[] = $index % 2 === 0
+                ? ['type' => 'receipt', 'date' => $date, 'party_id' => $customer, 'payment' => ['amount' => '1', 'method' => 'cash']]
+                : ['type' => 'sale', 'date' => $date, 'party_id' => $customer, 'lines' => [['product_id' => $product, 'quantity' => '1', 'unit_price' => '1']]];
+        }
+        foreach (array_chunk(array_reverse($rows), 10) as $batch) {
+            $result = $this->postJson('/api/quick-entry', ['rows' => $batch])->assertOk();
+            foreach ($result->json('data') as $entry) {
+                $this->assertTrue($entry['ok']);
+            }
+        }
+
+        $url = '/api/quick-entry/history?date=2026-03-01&end_date=2026-04-30&unified=1';
+        $first = $this->getJson($url)->assertOk()->assertJsonPath('pagination.total', 51)->assertJsonPath('pagination.last_page', 2);
+        $second = $this->getJson($url.'&page=2')->assertOk()->assertJsonPath('pagination.page', 2);
+        $firstDates = collect($first->json('data'))->flatMap(fn ($group) => $group['rows'])->pluck('date');
+        $secondDates = collect($second->json('data'))->flatMap(fn ($group) => $group['rows'])->pluck('date');
+        $this->assertCount(50, $firstDates);
+        $this->assertSame('2026-04-19', $firstDates->max());
+        $this->assertSame(['2026-04-20'], $secondDates->all());
+    }
+
     private function signIn(): void
     {
         $user = User::factory()->create();
