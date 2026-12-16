@@ -7,7 +7,7 @@ import type { CashDetail, DocumentDetail, FinanceLookups } from '@/pages/Finance
 import { CalendarDays, CheckCircle2, Clock3, ExternalLink, History, Pencil, RefreshCw, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 
-type SavedRow = {id:number;date:string;number:string;name:string|null;amount:string|null;currency:string|null;status:string;detail:string|null;kind?:string;method?:string;check_number?:string|null;line_count?:number;url:string|null;editor:string|null;direction?:'incoming'|'outgoing';target_id?:number;reference?:string|null};
+type SavedRow = {id:number;date:string;number:string;name:string|null;amount:string|null;currency:string|null;status:string;detail:string|null;kind?:string;method?:string;check_number?:string|null;line_count?:number;url:string|null;editor:string|null;direction?:'incoming'|'outgoing';target_id?:number;reference?:string|null;attendance?:{overtime_hours:string;overtime_rate:string;deduction_override:string|number|null;day_amount_override:string|number|null}};
 type Group = {type:string;count:number;page:number;last_page:number;rows:SavedRow[]};
 type Editor = {row:SavedRow;type:string;document?:DocumentDetail;cash?:CashDetail};
 const panel='rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]';
@@ -16,35 +16,45 @@ const primary=btn+' bg-[var(--ac-accent-solid)] text-[var(--ac-accent-solid-text
 const field='w-full rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2 text-sm';
 const labels:Record<string,[string,string]> = {draft:['مسودة','Draft'],posted:['معتمد','Posted'],issued:['صادرة','Issued'],paid:['مدفوعة','Paid'],partially_paid:['مدفوعة جزئياً','Partially paid'],overpaid:['دفعة زائدة','Overpaid'],bounced:['شيك راجع','Returned cheque'],present:['حاضر','Present'],absent:['غائب','Absent'],partially_reversed:['معكوس جزئياً','Partly reversed'],cash:['نقدي','Cash'],bank_transfer:['تحويل','Transfer'],check:['شيك','Cheque'],payment:['دفعة','Payment'],advance:['سلفة','Advance'],bonus:['مكافأة','Bonus'],deduction:['خصم','Deduction'],allowance:['بدل','Allowance'],work:['استحقاق عمل','Work'],contribution:['قسط','Contribution'],payout:['استلام','Payout'],draw:['مسحوبات','Draw'],draw_return:['رد مسحوبات','Draw return'],capital_deposit:['رأس مال','Capital deposit'],capital_return:['رد رأس مال','Capital return'],profit_payment:['دفع أرباح','Profit payment'],customer_receipt:['قبض عميل','Customer receipt'],supplier_payment:['دفع مورد','Supplier payment'],tax_payment:['ضريبة','Tax'],government_fee:['رسوم','Fees']};
 
-export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:boolean;date:string;today:string;setDate:(date:string)=>void;lookups:FinanceLookups|null;names:Record<string,string>;onChange:()=>void}) {
+export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,onChange}:{ar:boolean;date:string;today:string;setDate:(date:string)=>void;selectedDays:string[];lookups:FinanceLookups|null;names:Record<string,string>;onChange:()=>void}) {
     const t=(a:string,e:string)=>ar?a:e;
     const label=(value:string)=>labels[value]?.[ar?0:1]??value;
     const [groups,setGroups]=useState<Group[]>([]);
     const [endDate,setEndDate]=useState(date);
+    const [calendarOnly,setCalendarOnly]=useState(selectedDays.length>0);
+    const calendarKey=JSON.stringify(selectedDays);
+    const [pagination,setPagination]=useState({page:1,last_page:1,total:0});
     useEffect(()=>setEndDate(date),[date]);
     const rangeEnd=endDate<date?date:endDate;
     const [type,setType]=useState('all'),[page,setPage]=useState(1),[revision,setRevision]=useState(0);
     const [loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
     const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[editError,setEditError]=useState('');
     const [amount,setAmount]=useState(''),[editDate,setEditDate]=useState(''),[notes,setNotes]=useState(''),[reason,setReason]=useState('');
+    const [attendanceStatus,setAttendanceStatus]=useState('present');
+    const [overtimeHours,setOvertimeHours]=useState('0'),[overtimeRate,setOvertimeRate]=useState('0');
+    const [deduction,setDeduction]=useState(''),[dayAmount,setDayAmount]=useState('');
     const reload=useCallback(()=>setRevision(v=>v+1),[]);
     const refreshIfIdle=useCallback(()=>{if(!editor)reload();},[editor,reload]);
     useLiveRefresh(refreshIfIdle);
-    useEffect(()=>{setPage(1);setNotice('');},[date,rangeEnd,type]);
+    useEffect(()=>{setPage(1);setNotice('');},[date,rangeEnd,type,calendarOnly,calendarKey]);
     useEffect(()=>{
         if(!date)return;
         const controller=new AbortController();
         setLoading(true);setError('');
-        const params=new URLSearchParams({date,end_date:rangeEnd,page:String(page)});
+        const params=new URLSearchParams({date,end_date:rangeEnd,page:String(page),unified:'1'});
+        if(calendarOnly) JSON.parse(calendarKey).forEach((day:string)=>params.append('days[]',day));
         if(type!=='all')params.set('type',type);
-        apiRequest<{data:Group[]}>('/api/quick-entry/history?'+params,{signal:controller.signal})
-            .then(r=>{if(!controller.signal.aborted)setGroups(r.data);})
+        apiRequest<{data:Group[];pagination:{page:number;last_page:number;total:number}}>('/api/quick-entry/history?'+params,{signal:controller.signal})
+            .then(r=>{if(!controller.signal.aborted){setGroups(r.data);setPagination(r.pagination);}})
             .catch(e=>{if(!controller.signal.aborted)setError(apiErrorText(e));})
             .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
         return()=>controller.abort();
-    },[date,rangeEnd,type,page,revision]);
+    },[date,rangeEnd,type,page,revision,calendarOnly,calendarKey]);
     const open=(row:SavedRow,groupType:string)=>{
         setEditError('');setReason('');setAmount(String(Math.abs(Number(row.amount??0))));setEditDate(row.date||date);setNotes(row.detail??'');
+        setAttendanceStatus(row.status==='absent'?'absent':'present');
+        setOvertimeHours(row.attendance?.overtime_hours??'0');setOvertimeRate(row.attendance?.overtime_rate??'0');
+        setDeduction(String(row.attendance?.deduction_override??''));setDayAmount(String(row.attendance?.day_amount_override??''));
         setEditor({row,type:groupType});
     };
     const saved=(draft=false)=>{setEditor(null);setNotice(draft?t('حُفظت مسودة التصحيح؛ الأصل لم يتغير حتى الاعتماد.','Correction draft saved; the original remains until posting.'):t('تم حفظ التعديل وتحديث السجل.','Correction saved and history refreshed.'));reload();onChange();};
@@ -70,8 +80,8 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
         const {row}=editor;
         setBusy(true);setEditError('');
         try{
-            const payload=row.editor==='staff'?{amount,notes,reason:reason.trim()}:{[row.editor==='partner'?'partner_id':'group_id']:row.target_id,kind:row.kind,method:row.method,amount,occurred_on:editDate,notes,confirmed:true,...(row.editor==='savings'?{reference:row.reference}: {})};
-            const path=row.editor==='staff'?'/api/staff/'+row.target_id+'/entries/'+row.id:'/api/finance/'+(row.editor==='partner'?'partners':'savings-groups')+'/entries/'+row.id;
+            const payload=row.editor==='attendance'?{occurred_on:editDate,status:attendanceStatus,quantity:attendanceStatus==='present'?amount:null,overtime_hours:attendanceStatus==='present'?overtimeHours:'0',overtime_rate:overtimeRate,notes,reason:reason.trim(),deduction_override:attendanceStatus==='absent'&&deduction!==''?deduction:null,day_amount_override:attendanceStatus==='present'&&dayAmount!==''?dayAmount:null}:row.editor==='staff'?{amount,notes,reason:reason.trim()}:{[row.editor==='partner'?'partner_id':'group_id']:row.target_id,kind:row.kind,method:row.method,amount,occurred_on:editDate,notes,confirmed:true,...(row.editor==='savings'?{reference:row.reference}: {})};
+            const path=row.editor==='attendance'?'/api/staff/'+row.target_id+'/attendance/'+row.id:row.editor==='staff'?'/api/staff/'+row.target_id+'/entries/'+row.id:'/api/finance/'+(row.editor==='partner'?'partners':'savings-groups')+'/entries/'+row.id;
             await apiRequest(path,{method:'PATCH',body:JSON.stringify(payload)});
             saved();
         }catch(e){setEditError(apiErrorText(e));}finally{setBusy(false);}
@@ -80,11 +90,19 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
     const displayed=groups.filter(g=>type==='all'?g.count>0:g.type===type);
     const financial=editor?.row.editor==='document'||editor?.row.editor==='cash';
     const records=displayed.flatMap(g=>g.rows.map(row=>({row,type:g.type}))).sort((a,b)=>(a.row.date??'').localeCompare(b.row.date??'')||a.type.localeCompare(b.type)||a.row.id-b.row.id);
-    const maxPage=Math.max(1,...displayed.map(g=>g.last_page));
+    const maxPage=pagination.last_page;
+    const attendance=editor?.row.editor==='attendance';
     const editorPanel=editor&&<section aria-label={t('تعديل السجل','Edit record')} className={panel+' overflow-hidden border-[var(--ac-accent)]'}>
             <header className="sticky top-0 z-10 flex justify-between gap-2 border-b border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><b>{t('تعديل السجل','Edit record')} · {editor.row.number}</b><p className="text-xs text-[var(--ac-text-muted)]">{editor.row.name}</p></div><button type="button" className={btn} disabled={busy} onClick={()=>{if((editor.document||editor.cash)&&!window.confirm(t('إغلاق النموذج؟ قد تبقى مسودة التصحيح محفوظة.','Close editor? A correction draft may remain.')))return;setEditor(null);reload();onChange();}}><X size={17}/>{t('إغلاق','Close')}</button></header>
             {editor.document&&lookups?<div className="p-3"><DocumentForm kind={editor.type==='purchase'?'purchase_invoice':'sale_invoice'} lookups={lookups} ar={ar} initial={editor.document} onSaved={d=>saved(d.status==='draft')} onDeleted={()=>saved()}/></div>:editor.cash&&lookups?<div className="p-3"><CashForm direction={editor.row.direction??'outgoing'} lookups={lookups} ar={ar} initial={editor.cash} embedded onSaved={(_movement,posted)=>saved(!posted)}/></div>:<div className="space-y-3 p-4">
-                {financial?<><p className="text-sm">{editor.row.status==='draft'?t('سيتم فتح المسودة الأصلية لتعديلها.','Open the existing draft for editing.'):t('سيتم إنشاء مسودة تصحيح مرتبطة بالسند. يبقى الأصل معتمداً إلى أن تعتمد التصحيح.','A linked correction draft will be created. The original remains posted until correction is posted.')}</p>{editor.row.status!=='draft'&&<label className="block text-xs">{t('سبب التصحيح','Correction reason')}<textarea className={field} value={reason} onChange={e=>setReason(e.target.value)} maxLength={1000}/></label>}<button className={primary} disabled={busy||!lookups||(editor.row.status!=='draft'&&reason.trim().length<5)} onClick={()=>void startFinancial()}>{t('فتح نموذج التعديل','Open editor')}</button></>:<>
+                {attendance?<><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <label className="text-xs font-semibold">{t('الحالة','Status')}<select className={field} value={attendanceStatus} onChange={e=>{setAttendanceStatus(e.target.value);if(e.target.value==='present'&&Number(amount)<=0)setAmount('1');}}><option value="present">{t('حاضر','Present')}</option><option value="absent">{t('غائب','Absent')}</option></select></label>
+                    <label className="text-xs font-semibold">{t('التاريخ','Date')}<input className={field} type="date" value={editDate} max={today} onChange={e=>setEditDate(e.target.value)}/></label>
+                    {attendanceStatus==='present'?<><label className="text-xs font-semibold">{t('الكمية / ساعات العمل','Quantity / hours')}<input className={field} type="number" min="0.0001" step="0.0001" value={amount} onChange={e=>setAmount(e.target.value)}/></label><label className="text-xs font-semibold">{t('ساعات إضافية','Overtime hours')}<input className={field} type="number" min="0" max="24" step="0.0001" value={overtimeHours} onChange={e=>setOvertimeHours(e.target.value)}/></label><label className="text-xs font-semibold">{t('أجرة الساعة الإضافية','Overtime rate')}<input className={field} type="number" min="0" step="0.0001" value={overtimeRate} onChange={e=>setOvertimeRate(e.target.value)}/></label><label className="text-xs font-semibold">{t('مبلغ يوم مخصص (اختياري)','Custom day amount (optional)')}<input className={field} type="number" min="0.0001" step="0.0001" value={dayAmount} onChange={e=>setDayAmount(e.target.value)}/></label></>:<label className="text-xs font-semibold">{t('خصم مخصص (اختياري)','Custom deduction (optional)')}<input className={field} type="number" min="0" step="0.0001" value={deduction} onChange={e=>setDeduction(e.target.value)}/></label>}
+                    <label className="text-xs font-semibold sm:col-span-2">{t('الملاحظات','Notes')}<textarea className={field} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/></label>
+                    <label className="text-xs font-semibold sm:col-span-2">{t('سبب التصحيح','Correction reason')}<input className={field} value={reason} onChange={e=>setReason(e.target.value)} maxLength={1000}/></label></div>
+                    <button type="button" className={primary} disabled={busy||!reason.trim()||!editDate||(attendanceStatus==='present'&&Number(amount)<=0)} onClick={()=>void saveSimple()}>{t('حفظ وتصحيح المستحقات','Save and correct payroll')}</button>
+                </>:financial?<><p className="text-sm">{editor.row.status==='draft'?t('سيتم فتح المسودة الأصلية لتعديلها.','Open the existing draft for editing.'):t('سيتم إنشاء مسودة تصحيح مرتبطة بالسند. يبقى الأصل معتمداً إلى أن تعتمد التصحيح.','A linked correction draft will be created. The original remains posted until correction is posted.')}</p>{editor.row.status!=='draft'&&<label className="block text-xs">{t('سبب التصحيح','Correction reason')}<textarea className={field} value={reason} onChange={e=>setReason(e.target.value)} maxLength={1000}/></label>}<button className={primary} disabled={busy||!lookups||(editor.row.status!=='draft'&&reason.trim().length<5)} onClick={()=>void startFinancial()}>{t('فتح نموذج التعديل','Open editor')}</button></>:<>
                     <label className="block text-xs">{t('المبلغ','Amount')}<input className={field} type="number" min="0.01" step="0.0001" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
                     {editor.row.editor!=='staff'&&<label className="block text-xs">{t('التاريخ','Date')}<input className={field} type="date" value={editDate} max={today} onChange={e=>setEditDate(e.target.value)}/></label>}
                     <label className="block text-xs">{t('الملاحظات','Notes')}<textarea className={field} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/></label>
@@ -99,9 +117,10 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
                 <div><h3 className="flex items-center gap-2 text-base font-bold"><History size={18}/>{t('مراجعة وتعديل السجلات','Review and edit entries')}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('اختر فترة واعرض جميع أنواع العمليات في جدول واحد. افتح الصف لتعديله دون مغادرة الجدول.','Choose a period and review all entry types in one table. Expand a row to edit without leaving the table.')}</p></div>
                 <button className={btn} type="button" disabled={!!editor} onClick={reload}><RefreshCw size={14}/>{t('تحديث','Refresh')}</button>
             </div>
+            {selectedDays.length>0&&<div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" className={calendarOnly?primary:btn} disabled={!!editor||selectedDays.length>366} onClick={()=>setCalendarOnly(true)}>{t('الأيام المختارة من التقويم','Selected calendar days')} · {selectedDays.length}</button><button type="button" className={!calendarOnly?primary:btn} disabled={!!editor} onClick={()=>setCalendarOnly(false)}>{t('فترة مخصصة','Custom period')}</button>{calendarOnly&&<span className="text-xs text-[var(--ac-text-muted)]">{selectedDays.join(' · ')}</span>}</div>}
             <div className="mt-4 grid gap-2 sm:grid-cols-4">
-                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} disabled={!!editor} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
-                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={date} max={today} disabled={!!editor} value={rangeEnd} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
+                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} disabled={!!editor||calendarOnly&&selectedDays.length>0} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
+                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={date} max={today} disabled={!!editor||calendarOnly&&selectedDays.length>0} value={rangeEnd} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
                 <div className="rounded-xl bg-[var(--ac-accent-soft)] p-3"><span className="text-xs">{t('السجلات المحفوظة','Saved records')}</span><b className="block text-xl tabular-nums">{loading?'…':counts}</b></div>
                 <div className="rounded-xl bg-[var(--ac-surface-soft)] p-3"><span className="text-xs">{t('أنواع بلا سجلات','Types without entries')}</span><b className="block text-xl tabular-nums">{loading?'…':empty}</b></div>
             </div>
@@ -130,6 +149,6 @@ export function SavedHistory({ar,date,today,setDate,lookups,names,onChange}:{ar:
             </table>
         </div>}
         {editor&&(loading||!!error||!records.some(({row,type:rowType})=>row.id===editor.row.id&&rowType===editor.type))&&<div className="p-3">{editorPanel}</div>}
-        {!loading&&!error&&maxPage>1&&<footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] p-3 text-xs"><span>{t('دفعة عرض','Batch')} {page}/{maxPage} · {records.length} {t('صف','rows')}</span><div className="flex gap-2"><button type="button" className={btn} disabled={page<=1||!!editor} onClick={()=>setPage(p=>p-1)}>{t('السابق','Previous')}</button><button type="button" className={btn} disabled={page>=maxPage||!!editor} onClick={()=>setPage(p=>p+1)}>{t('التالي','Next')}</button></div></footer>}
+        {!loading&&!error&&maxPage>1&&<footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] p-3 text-xs"><span>{t('دفعة عرض','Batch')} {pagination.page}/{maxPage} · {records.length} {t('صف','rows')}</span><div className="flex gap-2"><button type="button" className={btn} disabled={pagination.page<=1||!!editor} onClick={()=>setPage(pagination.page-1)}>{t('السابق','Previous')}</button><button type="button" className={btn} disabled={pagination.page>=maxPage||!!editor} onClick={()=>setPage(pagination.page+1)}>{t('التالي','Next')}</button></div></footer>}
     </section>;
 }
