@@ -22,12 +22,15 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,c
     const [groups,setGroups]=useState<Group[]>([]);
     const [collapsedDays,setCollapsedDays]=useState<string[]>([]);
     const [endDate,setEndDate]=useState(date);
-    const [calendarOnly,setCalendarOnly]=useState(selectedDays.length>0&&selectedDays.length<=366);
-    const [calendarDays,setCalendarDays]=useState(()=>selectedDays.length<=366?[...selectedDays]:[]);
-    const calendarKey=JSON.stringify(calendarDays);
+    const [calendarOnly,setCalendarOnly]=useState(true);
+    const selectionKey=JSON.stringify([...new Set(selectedDays)].sort());
+    const [calendarKey,setCalendarKey]=useState(selectionKey);
+    const calendarDays=JSON.parse(calendarKey) as string[];
     const [pagination,setPagination]=useState({page:1,last_page:1,total:0});
-    useEffect(()=>setEndDate(date),[date]);
     const rangeEnd=endDate<date?date:endDate;
+    const useSelection=calendarOnly&&calendarDays.length>0;
+    const queryFrom=useSelection?calendarDays[0]:date;
+    const queryTo=useSelection?calendarDays[calendarDays.length-1]:rangeEnd;
     const [type,setType]=useState('all'),[page,setPage]=useState(1),[revision,setRevision]=useState(0);
     const [loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
     const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[editError,setEditError]=useState('');
@@ -38,20 +41,30 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,c
     const reload=useCallback(()=>setRevision(v=>v+1),[]);
     const refreshIfIdle=useCallback(()=>{if(!editor)reload();},[editor,reload]);
     useLiveRefresh(refreshIfIdle);
-    useEffect(()=>{setPage(1);setNotice('');},[date,rangeEnd,type,calendarOnly,calendarKey]);
+    // Follow every calendar selection change, not just the initial mount.
+    // Keep the current filter stable while a correction is being edited.
+    useEffect(()=>{if(!editor)setCalendarKey(selectionKey);},[selectionKey,editor]);
+    const queryDays=useSelection?calendarKey:'[]';
+    useEffect(()=>{setPage(1);setNotice('');},[queryFrom,queryTo,type,queryDays]);
     useEffect(()=>{
-        if(!date)return;
+        if(!queryFrom)return;
+        const days=JSON.parse(queryDays) as string[];
+        if(days.length>366){
+            setGroups([]);setPagination({page:1,last_page:1,total:0});setLoading(false);
+            setError(ar?'اختر 366 يوماً أو أقل، أو استخدم فترة مخصصة.':'Select up to 366 days, or use a custom period.');
+            return;
+        }
         const controller=new AbortController();
         setLoading(true);setError('');
-        const params=new URLSearchParams({date,end_date:rangeEnd,page:String(page),unified:'1'});
-        if(calendarOnly) JSON.parse(calendarKey).forEach((day:string)=>params.append('days[]',day));
+        const params=new URLSearchParams({date:queryFrom,end_date:queryTo,page:String(page),unified:'1'});
+        days.forEach(day=>params.append('days[]',day));
         if(type!=='all')params.set('type',type);
         apiRequest<{data:Group[];pagination:{page:number;last_page:number;total:number}}>('/api/quick-entry/history?'+params,{signal:controller.signal})
             .then(r=>{if(!controller.signal.aborted){setGroups(r.data);setPagination(r.pagination);}})
             .catch(e=>{if(!controller.signal.aborted)setError(apiErrorText(e));})
             .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
         return()=>controller.abort();
-    },[date,rangeEnd,type,page,revision,calendarOnly,calendarKey]);
+    },[queryFrom,queryTo,type,page,revision,queryDays,ar]);
     const open=(row:SavedRow,groupType:string)=>{
         setEditError('');setReason('');setAmount(String(Math.abs(Number(row.amount??0))));setEditDate(row.date||date);setNotes(row.detail??'');
         setAttendanceStatus(row.status==='absent'?'absent':'present');
@@ -126,10 +139,10 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,c
                 <div><h3 className="flex items-center gap-2 text-base font-bold"><History size={18}/>{t('مراجعة وتعديل السجلات','Review and edit entries')}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('اختر فترة واعرض جميع أنواع العمليات في جدول واحد. افتح الصف لتعديله دون مغادرة الجدول.','Choose a period and review all entry types in one table. Expand a row to edit without leaving the table.')}</p></div>
                 <button className={btn} type="button" disabled={!!editor} onClick={reload}><RefreshCw size={14}/>{t('تحديث','Refresh')}</button>
             </div>
-            {(selectedDays.length>0||calendarDays.length>0)&&<div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" className={calendarOnly?primary:btn} disabled={!!editor||selectedDays.length===0||selectedDays.length>366} onClick={()=>{setCalendarDays([...selectedDays]);setCalendarOnly(true);}}>{t('الأيام المختارة من التقويم','Selected calendar days')} · {selectedDays.length}</button><button type="button" className={!calendarOnly?primary:btn} disabled={!!editor} onClick={()=>setCalendarOnly(false)}>{t('فترة مخصصة','Custom period')}</button>{calendarOnly&&<span className="text-xs text-[var(--ac-text-muted)]">{calendarDays.join(' · ')}</span>}</div>}
+            <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" className={calendarOnly?primary:btn} disabled={!!editor} onClick={()=>{setCalendarKey(selectionKey);setCalendarOnly(true);}}>{t('الأيام المختارة من التقويم','Selected calendar days')} · {calendarDays.length}</button><button type="button" className={!calendarOnly?primary:btn} disabled={!!editor} onClick={()=>{if(useSelection){setDate(queryFrom);setEndDate(queryTo);}setCalendarOnly(false);}}>{t('فترة مخصصة','Custom period')}</button>{useSelection&&<span className="text-xs text-[var(--ac-text-muted)]"><bdi>{calendarDays.map(day=>day.split('-').reverse().join('/')).join(' · ')}</bdi></span>}{calendarOnly&&!calendarDays.length&&<span className="text-xs text-[var(--ac-text-muted)]">{t('لم يتم تحديد أيام من التقويم؛ يعرض التاريخ الحالي.','No calendar days selected; showing the current date.')}</span>}{editor&&calendarKey!==selectionKey&&<span className="text-xs text-[var(--ac-text-muted)]">{t('سيتم تحديث الأيام بعد إغلاق التعديل.','Calendar changes will apply after editing.')}</span>}</div>
             <div className="mt-4 grid gap-2 sm:grid-cols-4">
-                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} disabled={!!editor||calendarOnly&&calendarDays.length>0} value={calendarOnly&&calendarDays.length?calendarDays[0]:date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></label>
-                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={date} max={today} disabled={!!editor||calendarOnly&&selectedDays.length>0} value={calendarOnly&&calendarDays.length?calendarDays[calendarDays.length-1]:rangeEnd} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
+                <label className="text-xs font-semibold">{t('من تاريخ','From date')}<input className={field+' mt-1'} type="date" min="2000-01-01" max={today} disabled={!!editor||calendarOnly} value={queryFrom} onChange={e=>{if(e.target.value){setDate(e.target.value);if(e.target.value>endDate)setEndDate(e.target.value);}}}/></label>
+                <label className="text-xs font-semibold">{t('إلى تاريخ','To date')}<input className={field+' mt-1'} type="date" min={queryFrom} max={today} disabled={!!editor||calendarOnly} value={queryTo} onChange={e=>{if(e.target.value)setEndDate(e.target.value);}}/></label>
                 <div className="rounded-xl bg-[var(--ac-accent-soft)] p-3"><span className="text-xs">{t('السجلات المحفوظة','Saved records')}</span><b className="block text-xl tabular-nums">{loading?'…':counts}</b></div>
                 <div className="rounded-xl bg-[var(--ac-surface-soft)] p-3"><span className="text-xs">{t('أنواع بلا سجلات','Types without entries')}</span><b className="block text-xl tabular-nums">{loading?'…':empty}</b></div>
             </div>
