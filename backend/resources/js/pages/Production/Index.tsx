@@ -35,6 +35,7 @@ import {
     useCallback,
     useEffect,
     useMemo,
+    useRef,
     useState,
     type ReactNode,
 } from 'react';
@@ -1780,7 +1781,7 @@ function ProductionEditor({
 }) {
     const correcting = embedded && !!run && run.status !== 'draft';
     const [correctionReason,setCorrectionReason] = useState('');
-    const ar = document.documentElement.lang === 'ar';
+    const ar = useLocale() === 'ar';
     const defaultWarehouseId =
         useMemo(
             () =>
@@ -2395,6 +2396,8 @@ function ProductionEditor({
                         output.quantity,
                     ) >
                         0
+                    &&
+                    (embedded || output.materials.length > 0)
                     &&
                     output.materials.every(
                         (
@@ -3467,6 +3470,29 @@ function ProductionEditor({
             </section>
     );
     return embedded?content:<ModalPortal><div className="fixed inset-0 z-[120] flex justify-end bg-[var(--ac-text)]/25 backdrop-blur-[2px]">{content}</div></ModalPortal>;
+}
+
+/** Reuse the existing production editor directly in a quick-entry row. */
+export function SavedProductionEditor({runId,ar,onClose,onSaved}:{runId:number;ar:boolean;onClose:()=>void;onSaved:()=>void}) {
+    const [data,setData]=useState<{run:ProductionRun;products:Product[];rawMaterials:Product[];warehouses:Warehouse[]}|null>(null);
+    const [error,setError]=useState('');
+    const changed=useRef(false);
+    useEffect(()=>{
+        let active=true;
+        setData(null);setError('');changed.current=false;
+        async function catalog(type:'product'|'raw_material') {
+            const first=await fetchProducts({type,status:'active',perPage:100});
+            const rest=await Promise.all(Array.from({length:Math.max(0,first.meta.last_page-1)},(_,index)=>fetchProducts({type,status:'active',perPage:100,page:index+2})));
+            return [first,...rest].flatMap(response=>response.data).filter(item=>item.track_inventory);
+        }
+        Promise.all([fetchProductionRun(runId),catalog('product'),catalog('raw_material'),fetchWarehouses('active')])
+            .then(([run,products,rawMaterials,warehouses])=>{if(active)setData({run,products,rawMaterials,warehouses});})
+            .catch(failure=>{if(active)setError(failure instanceof Error?failure.message:String(failure));});
+        return()=>{active=false;};
+    },[runId]);
+    const close=()=>{if(changed.current)onSaved();else onClose();};
+    if(!data)return <div className="space-y-2 p-4"><p role={error?'alert':'status'}>{error||(ar?'جارٍ تحميل بيانات الإنتاج…':'Loading production…')}</p><button type="button" className="rounded-xl border border-[var(--ac-line)] px-4 py-2" onClick={close}>{ar?'إغلاق':'Close'}</button></div>;
+    return <ProductionEditor open embedded {...data} copy={getCopy(ar?'ar':'en')} onChanged={()=>{changed.current=true;}} onClose={close}/>;
 }
 
 /**
