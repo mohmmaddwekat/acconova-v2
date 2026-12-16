@@ -53,6 +53,20 @@ class ReturnedChequeController extends Controller
         return response()->json(['data' => $rows, 'can_manage' => FinanceAuthorization::allows($request->user(), 'finance.cash.correct')]);
     }
 
+    public function correct(Request $request, string $movement, CashMovementService $service): JsonResponse
+    {
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.correct');
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'reason' => ['required', 'string', 'max:1000'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        $corrected = $service->returnCheque((int) $movement, $data['date'], $data['reason'], (int) $request->user()->id, true);
+
+        return response()->json(['data' => ['id' => $corrected->id, 'number' => $corrected->number, 'status' => $corrected->check_status]]);
+    }
+
     public function store(Request $request, CashMovementService $service): JsonResponse
     {
         FinanceAuthorization::authorize($request->user(), 'finance.cash.view');
