@@ -135,7 +135,9 @@ class QuickEntryHistoryController extends Controller
                 'detail' => $doc->external_number,
                 'line_count' => $doc->lines_count,
                 'url' => '/app/invoices/'.($purchase ? 'purchases/' : 'sales/').$doc->id,
-                'editor' => $type !== 'misc' && $allows($permission.'.manage') && ($doc->status === 'draft' || $allows('finance.documents.correct')) ? 'document' : null,
+                'editor' => $type === 'misc'
+                    ? ($doc->status === 'paid' && $allows('finance.sales.manage') && $allows('finance.documents.correct') && $allows('finance.cash.receive') && $canCorrect ? 'misc' : null)
+                    : ($allows($permission.'.manage') && ($doc->status === 'draft' || $allows('finance.documents.correct')) ? 'document' : null),
             ]), 'issue_date');
         }
 
@@ -148,7 +150,7 @@ class QuickEntryHistoryController extends Controller
                 'detail' => $type === 'cheque_return' ? $movement->check_return_reason : ($movement->notes ?: $movement->reference),
                 'kind' => $movement->category, 'method' => $movement->method, 'check_number' => $movement->check_number,
                 'url' => '/app/'.($movement->direction === 'incoming' ? 'receipts/' : 'payments/').$movement->id,
-                'editor' => $type !== 'cheque_return' && $movement->check_status !== 'bounced' && ($movement->direction === 'incoming' ? $allows('finance.cash.receive') : $allows('finance.cash.pay')) && ($movement->status === 'draft' || $canCorrect) ? 'cash' : null,
+                'editor' => $type !== 'cheque_return' && ! $movement->is_misc_sale && $movement->check_status !== 'bounced' && ($movement->direction === 'incoming' ? $allows('finance.cash.receive') : $allows('finance.cash.pay')) && ($movement->status === 'draft' || $canCorrect) ? 'cash' : null,
                 'direction' => $movement->direction,
                 'date' => substr((string) ($type === 'cheque_return' ? $movement->check_returned_on : $movement->movement_date), 0, 10),
             ]);
