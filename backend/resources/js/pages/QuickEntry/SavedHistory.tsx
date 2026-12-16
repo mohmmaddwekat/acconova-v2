@@ -4,7 +4,7 @@ import { CashForm } from '@/pages/Finance/CashForm';
 import { DocumentForm } from '@/pages/Finance/DocumentForm';
 import { apiErrorText } from '@/pages/Finance/shared';
 import type { CashDetail, DocumentDetail, FinanceLookups } from '@/pages/Finance/types';
-import { CalendarDays, CheckCircle2, Clock3, ExternalLink, History, Pencil, RefreshCw, X } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronDown, Clock3, ExternalLink, History, Pencil, RefreshCw, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 
 type SavedRow = {id:number;date:string;number:string;name:string|null;amount:string|null;currency:string|null;status:string;detail:string|null;kind?:string;method?:string;check_number?:string|null;line_count?:number;url:string|null;editor:string|null;direction?:'incoming'|'outgoing';target_id?:number;reference?:string|null;attendance?:{overtime_hours:string;overtime_rate:string;deduction_override:string|number|null;day_amount_override:string|number|null}};
@@ -16,10 +16,11 @@ const primary=btn+' bg-[var(--ac-accent-solid)] text-[var(--ac-accent-solid-text
 const field='w-full rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] p-2 text-sm';
 const labels:Record<string,[string,string]> = {draft:['مسودة','Draft'],posted:['معتمد','Posted'],issued:['صادرة','Issued'],paid:['مدفوعة','Paid'],partially_paid:['مدفوعة جزئياً','Partially paid'],overpaid:['دفعة زائدة','Overpaid'],bounced:['شيك راجع','Returned cheque'],present:['حاضر','Present'],absent:['غائب','Absent'],partially_reversed:['معكوس جزئياً','Partly reversed'],cash:['نقدي','Cash'],bank_transfer:['تحويل','Transfer'],check:['شيك','Cheque'],payment:['دفعة','Payment'],advance:['سلفة','Advance'],bonus:['مكافأة','Bonus'],deduction:['خصم','Deduction'],allowance:['بدل','Allowance'],work:['استحقاق عمل','Work'],contribution:['قسط','Contribution'],payout:['استلام','Payout'],draw:['مسحوبات','Draw'],draw_return:['رد مسحوبات','Draw return'],capital_deposit:['رأس مال','Capital deposit'],capital_return:['رد رأس مال','Capital return'],profit_payment:['دفع أرباح','Profit payment'],customer_receipt:['قبض عميل','Customer receipt'],supplier_payment:['دفع مورد','Supplier payment'],tax_payment:['ضريبة','Tax'],government_fee:['رسوم','Fees']};
 
-export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,onChange}:{ar:boolean;date:string;today:string;setDate:(date:string)=>void;selectedDays:string[];lookups:FinanceLookups|null;names:Record<string,string>;onChange:()=>void}) {
+export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,colors,onChange}:{ar:boolean;date:string;today:string;setDate:(date:string)=>void;selectedDays:string[];lookups:FinanceLookups|null;names:Record<string,string>;colors:Record<string,string>;onChange:()=>void}) {
     const t=(a:string,e:string)=>ar?a:e;
     const label=(value:string)=>labels[value]?.[ar?0:1]??value;
     const [groups,setGroups]=useState<Group[]>([]);
+    const [collapsedDays,setCollapsedDays]=useState<string[]>([]);
     const [endDate,setEndDate]=useState(date);
     const [calendarOnly,setCalendarOnly]=useState(selectedDays.length>0&&selectedDays.length<=366);
     const [calendarDays,setCalendarDays]=useState(()=>selectedDays.length<=366?[...selectedDays]:[]);
@@ -91,6 +92,13 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,o
     const displayed=groups.filter(g=>type==='all'?g.count>0:g.type===type);
     const financial=editor?.row.editor==='document'||editor?.row.editor==='cash';
     const records=displayed.flatMap(g=>g.rows.map(row=>({row,type:g.type}))).sort((a,b)=>(a.row.date??'').localeCompare(b.row.date??'')||a.type.localeCompare(b.type)||a.row.id-b.row.id);
+    const dayGroups=Array.from(records.reduce((days,record)=>{
+        const day=record.row.date;
+        const group=days.get(day)??[];
+        group.push(record);
+        days.set(day,group);
+        return days;
+    },new Map<string,typeof records>()));
     const maxPage=pagination.last_page;
     const attendance=editor?.row.editor==='attendance';
     const editorPanel=editor&&<section aria-label={t('تعديل السجل','Edit record')} className={panel+' overflow-hidden border-[var(--ac-accent)]'}>
@@ -128,23 +136,48 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,names,o
             <div className="mt-3 flex flex-wrap gap-1.5"><button type="button" className={type==='all'?primary:btn} disabled={!!editor} onClick={()=>setType('all')}>{t('الكل','All')} · {counts}</button>{groups.map(g=><button type="button" key={g.type} className={type===g.type?primary:btn} disabled={!!editor} onClick={()=>setType(g.type)}>{g.count?<CheckCircle2 size={13}/>:<Clock3 size={13}/>} {names[g.type]??g.type} · {g.count}</button>)}</div>
         </header>
         {notice&&<p role="status" className="p-3 text-sm text-emerald-600">{notice}</p>}
+        {!loading&&!error&&records.length>0&&<div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ac-line)] bg-[var(--ac-accent-soft)] px-4 py-2 text-xs">
+            <span className="text-[var(--ac-text-muted)]">{dayGroups.length} {t('يوم في هذه الصفحة','days on this page')} · {records.length} {t('صف','rows')}</span>
+            <div className="flex flex-wrap gap-1.5"><button type="button" className={btn} onClick={()=>setCollapsedDays(current=>[...new Set([...current,...dayGroups.map(([day])=>day)])].filter(day=>day!==editor?.row.date))}><ChevronDown size={14} className="rotate-180"/>{t('طيّ الأيام','Collapse days')}</button><button type="button" className={btn} onClick={()=>setCollapsedDays([])}><ChevronDown size={14}/>{t('فتح الأيام','Open days')}</button></div>
+        </div>}
         {loading?<p className="p-8 text-center text-sm">{t('جارٍ تحميل السجلات…','Loading entries…')}</p>:error?<p role="alert" className="p-4 text-sm text-red-500">{error}</p>:records.length===0?<div className="p-8 text-center text-sm text-[var(--ac-text-muted)]"><CalendarDays className="mx-auto mb-2" size={25}/>{t('لا توجد سجلات في هذه الفترة والنوع.','No records in this period and type.')}</div>:<div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-start text-xs">
                 <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]"><tr>{[t('النوع','Type'),t('التاريخ','Date'),t('الطرف / البيان','Party / item'),t('السند / الرقم','Record / number'),t('الإجمالي / المبلغ','Total / amount'),t('الدفعة / الطريقة','Payment / method'),t('الحالة','Status'),t('الإجراء','Action')].map(h=><th key={h} className="px-3 py-3 text-start font-bold whitespace-nowrap">{h}</th>)}</tr></thead>
-                <tbody>{records.map(({row,type:rowType})=>{
+                <tbody>{dayGroups.map(([day,group])=>{
+                    const editingDay=editor?.row.date===day;
+                    const folded=collapsedDays.includes(day)&&!editingDay;
+                    const confirmed=group.every(({row})=>row.status!=='draft'&&row.status!=='bounced');
+                    const summary=Object.entries(group.reduce<Record<string,number>>((result,{type:rowType})=>{result[rowType]=(result[rowType]??0)+1;return result;},{}));
+                    const parsed=new Date(day+'T00:00:00');
+                    const weekday=Number.isNaN(parsed.getTime())?'':new Intl.DateTimeFormat(ar?'ar':'en',{weekday:'long'}).format(parsed);
+                    return <Fragment key={day}>
+                        <tr className="border-t border-[var(--ac-line)] bg-[var(--ac-accent-soft,#e3eeff)]" style={confirmed?{backgroundColor:'color-mix(in srgb, #0b8a5a 15%, var(--ac-surface))'}:undefined}>
+                            <td colSpan={8} className="px-4 py-2">
+                                <div className="sticky start-0 flex max-w-[calc(100vw-3rem)] flex-wrap items-center gap-2 text-sm font-bold sm:max-w-none">
+                                    <button type="button" aria-expanded={!folded} aria-label={folded?t('فتح هذا اليوم','Open this day'):t('طيّ هذا اليوم','Collapse this day')} disabled={editingDay} className="grid size-7 place-items-center rounded-md text-[var(--ac-accent)] hover:bg-[var(--ac-surface)] disabled:opacity-50" onClick={()=>setCollapsedDays(current=>current.includes(day)?current.filter(value=>value!==day):[...current,day])}><ChevronDown size={16} className={folded?(ar?'rotate-90':'-rotate-90'):''}/></button>
+                                    <button type="button" disabled={editingDay} className="flex flex-wrap items-center gap-2 text-start" onClick={()=>setCollapsedDays(current=>current.includes(day)?current.filter(value=>value!==day):[...current,day])}>{weekday} <bdi dir="ltr">{day.slice(8)}/{day.slice(5,7)}/{day.slice(0,4)}</bdi></button>
+                                    <span className="rounded-full bg-[var(--ac-surface)] px-2 py-0.5 text-[11px] text-[var(--ac-text)]">{group.length} {t('صف','rows')}</span>
+                                    {summary.map(([rowType,count])=><span key={rowType} className="inline-flex items-center gap-1 rounded-md bg-[var(--ac-surface)] px-2 py-1 text-[11px] font-normal"><span className="size-2 rounded-full" style={{backgroundColor:colors[rowType]??'var(--ac-accent)'}}/>{names[rowType]??rowType} · {count}</span>)}
+                                </div>
+                            </td>
+                        </tr>
+                        {!folded&&group.map(({row,type:rowType})=>{
                     const active=editor?.row.id===row.id&&editor.type===rowType;
+                    const rowColor=colors[rowType]??'var(--ac-accent)';
                     return <Fragment key={rowType+':'+row.id}>
-                        <tr className={'border-t border-[var(--ac-line)] '+(active?'bg-[var(--ac-accent-soft)]':'hover:bg-[var(--ac-surface-soft)]')}>
-                            <td className="p-3 font-semibold whitespace-nowrap">{names[rowType]??rowType}</td>
+                        <tr className={'border-t border-[var(--ac-line)] '+(active?'bg-[var(--ac-accent-soft)]':'hover:bg-[var(--ac-surface-soft)]')} style={{backgroundColor:`color-mix(in srgb, ${rowColor} ${active?18:7}%, var(--ac-surface))`}}>
+                            <td className="p-3 font-semibold whitespace-nowrap" style={{borderInlineStart:`6px solid ${rowColor}`}}><span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{backgroundColor:rowColor}}/>{names[rowType]??rowType}</span></td>
                             <td className="p-3 whitespace-nowrap"><bdi>{row.date}</bdi></td>
                             <td className="p-3">{row.name||(rowType==='misc'?t('متفرقات','Walk-in sale'):'—')}<p className="mt-1 max-w-[240px] break-words text-[11px] text-[var(--ac-text-muted)]">{[row.kind?label(row.kind):null,row.detail].filter(Boolean).join(' · ')}</p></td>
                             <td className="p-3 whitespace-nowrap font-semibold">{row.number}<p className="mt-1 text-[11px] font-normal text-[var(--ac-text-muted)]">{row.check_number?t('شيك: ','Cheque: ')+row.check_number:row.line_count!=null?row.line_count+' '+t('بنود','lines'):''}</p></td>
                             <td className="p-3 whitespace-nowrap font-semibold"><bdi>{row.amount==null?'—':Number(row.amount).toLocaleString('en',{maximumFractionDigits:4})+' '+(row.currency??'')}</bdi></td>
                             <td className="p-3">{row.method?label(row.method):'—'}</td>
                             <td className="p-3 whitespace-nowrap"><span className={row.status==='bounced'?'text-red-500':row.status==='draft'?'text-amber-600':'text-[var(--ac-text-soft)]'}>{label(row.status)}</span></td>
-                            <td className="sticky end-0 bg-[var(--ac-surface)] p-3"><div className="flex flex-wrap gap-1">{row.editor&&<button type="button" className={active?primary:btn} disabled={!!editor} onClick={()=>open(row,rowType)}><Pencil size={13}/>{active?t('قيد التعديل','Editing'):t('تعديل','Edit')}</button>}{row.url&&<a className={btn} href={row.url} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{row.editor?t('الأصل','Original'):t('فتح السجل','Open record')}</a>}</div></td>
+                            <td className="sticky end-0 p-3" style={{backgroundColor:`color-mix(in srgb, ${rowColor} ${active?18:7}%, var(--ac-surface))`}}><div className="flex flex-wrap gap-1">{row.editor&&<button type="button" className={active?primary:btn} disabled={!!editor} onClick={()=>open(row,rowType)}><Pencil size={13}/>{active?t('قيد التعديل','Editing'):t('تعديل','Edit')}</button>}{row.url&&<a className={btn} href={row.url} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{row.editor?t('الأصل','Original'):t('فتح السجل','Open record')}</a>}</div></td>
                         </tr>
                         {active&&<tr><td colSpan={8} className="border-b border-[var(--ac-line)] p-2 sm:p-3"><div className="sticky start-0 max-w-[calc(100vw-3rem)] sm:max-w-none">{editorPanel}</div></td></tr>}
+                    </Fragment>;
+                        })}
                     </Fragment>;
                 })}</tbody>
             </table>
