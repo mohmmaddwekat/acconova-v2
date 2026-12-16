@@ -410,6 +410,18 @@ class FinanceWorkflowTest extends TestCase
         $supplierReturn = collect($supplierAccount->json('transactions'))->firstWhere('id', 'cheque-return-'.$payment);
         $this->assertSame('8800.0000', $supplierReturn['debit']);
         $this->assertSame($returned, $supplierReturn['returned_on']);
+
+        $newDate = today()->subDay()->toDateString();
+        $this->patchJson('/api/finance/returned-cheques/'.$payment, ['date' => $newDate, 'reason' => 'Corrected bank return date', 'confirmed' => true])->assertOk();
+        foreach ([$receipt, $payment] as $id) {
+            $corrected = CashMovement::query()->withoutGlobalScopes()->findOrFail($id);
+            $this->assertSame($newDate, $corrected->check_returned_on->toDateString());
+            $this->assertSame('Corrected bank return date', $corrected->check_return_reason);
+            $this->assertSame('bounced', $corrected->check_status);
+        }
+        $this->getJson($path)->assertOk()->assertJsonPath('data.incoming', 0)->assertJsonPath('data.outgoing', 0);
+        $this->assertDatabaseCount('cash_movements', 3);
+        $this->patchJson('/api/finance/returned-cheques/'.$payment, ['date' => today()->subDays(3)->toDateString(), 'reason' => 'Invalid return date', 'confirmed' => true])->assertUnprocessable();
     }
 
     public function test_an_imported_receipt_keeps_its_method_when_edited_even_if_settings_disable_it(): void
