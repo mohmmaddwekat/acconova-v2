@@ -349,21 +349,14 @@ class StaffCorrectionController extends Controller
                     )
                     ->delete();
 
-                if ($request->isMethod('DELETE')) {
-                    // The monthly salary was worked out with this day; recalculate it without it.
-                    app(StaffMonthlyEntitlementService::class)->syncMember($member, (int) $request->user()->id);
-                }
+                $response = $request->isMethod('DELETE')
+                    ? response()->json(['saved' => true])
+                    : $workforce->attendance($request, $staff);
 
-                return $request->isMethod(
-                    'DELETE',
-                )
-                    ? response()->json([
-                        'saved' => true,
-                    ])
-                    : $workforce->attendance(
-                        $request,
-                        $staff,
-                    );
+                // Rebuild both old and new monthly periods, and attendance-backed entries.
+                app(StaffMonthlyEntitlementService::class)->syncMember($member, (int) $request->user()->id);
+
+                return $response;
             },
         );
     }
