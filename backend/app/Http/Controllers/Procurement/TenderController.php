@@ -1,0 +1,392 @@
+<?php
+
+namespace App\Http\Controllers\Procurement;
+
+use App\Http\Controllers\Controller;
+use App\Http\Controllers\Operations\CommercialOperationsController;
+use App\Models\Party;
+use App\Models\Product;
+use App\Models\Warehouse;
+use App\Services\Finance\FinanceAuthorization;
+use App\Services\Finance\FinanceNumberService;
+use App\Tenancy\TenantContext;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
+
+class TenderController extends Controller
+{
+    public function page(Request $request): Response
+    {
+        $this->authorizeView($request);
+
+        return Inertia::render('Procurement/Tenders');
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $this->authorizeView($request);
+        $organizationId = $this->organizationId();
+        $tenders = DB::table('procurement_tenders')->where('organization_id', $organizationId)->orderByDesc('id')->limit(250)->get();
+        $invitations = DB::table('procurement_tender_invitations as i')
+            ->join('parties as p', function ($join): void {
+                $join->on('p.id', '=', 'i.supplier_id')->on('p.organization_id', '=', 'i.organization_id');
+            })
+            ->where('i.organization_id', $organizationId)->whereIn('i.tender_id', $tenders->pluck('id'))
+            ->get(['i.id', 'i.tender_id', 'i.supplier_id', 'i.proposal', 'i.total', 'i.scores', 'i.submitted_at', 'p.name', 'p.company_name'])
+            ->groupBy('tender_id');
+
+        foreach ($tenders as $tender) {
+            $tender->items = json_decode($tender->items, true);
+            $tender->weights = json_decode($tender->weights, true);
+            $tender->sealed = (bool) $tender->sealed;
+            $tender->can_close = $tender->status === 'open' && (! $tender->sealed || $tender->deadline < today()->toDateString());
+            $hidden = $tender->sealed && in_array($tender->status, ['draft', 'open', 'cancelled'], true);
+            $offers = $invitations->get($tender->id, collect());
+            $lowest = $offers->whereNotNull('submitted_at')->min('total');
+            foreach ($offers as $offer) {
+                $offer->supplier_name = $offer->company_name ?: $offer->name;
+                unset($offer->name, $offer->company_name);
+                $offer->proposal = $hidden ? null : json_decode($offer->proposal ?? 'null', true);
+                $offer->scores = $hidden ? null : json_decode($offer->scores ?? 'null', true);
+                $offer->total = $hidden ? null : $offer->total;
+                $offer->weighted_score = $hidden || ! $offer->scores || $offer->total === null
+                    ? null : $this->weightedScore($tender->weights, $offer, (float) $lowest);
+            }
+            $tender->offers = $offers->values();
+        }
+
+        return response()->json([
+            'data' => $tenders,
+            'can_manage' => FinanceAuthorization::allows($request->user(), 'finance.purchases.manage'),
+            'currency' => $this->currency(),
+            'suppliers' => Party::query()->usableForNewBusiness()->whereHas('roles', fn ($q) => $q->where('role', 'supplier'))
+                ->orderBy('name')->limit(1000)->get(['id', 'name', 'company_name']),
+            'products' => Product::query()->usableForNewBusiness()->orderBy('name')->limit(2000)->get(['id', 'name', 'unit']),
+        ]);
+    }
+
+    public function store(Request $request, FinanceNumberService $numbers): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $data = $this->tenderData($request);
+        $id = DB::table('procurement_tenders')->insertGetId([
+            ...$data,
+            'organization_id' => $this->organizationId(),
+            'number' => $numbers->next('procurement_tender', strtoupper($data['type'])),
+            'currency' => $this->currency(),
+            'status' => 'draft',
+            'created_by' => $request->user()->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(['data' => ['id' => $id]], 201);
+    }
+
+    public function update(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless($row->status === 'draft', 422, 'Only draft tenders can be edited.');
+        $data = $this->tenderData($request);
+        abort_unless($data['type'] === $row->type, 422, 'Tender type cannot be changed.');
+        $this->save($row, $data);
+
+        return response()->json(['data' => ['id' => $row->id]]);
+    }
+
+    public function publish(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless($row->status === 'draft' && $row->deadline >= today()->toDateString(), 422);
+        abort_unless($this->invitations($row)->exists(), 422, 'Invite at least one supplier before publishing.');
+        $this->save($row, ['status' => 'open']);
+
+        return response()->json(['data' => ['status' => 'open']]);
+    }
+
+    public function close(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless($row->status === 'open', 422);
+        abort_if($row->sealed && $row->deadline >= today()->toDateString(), 422, 'Sealed submissions cannot be opened before the deadline.');
+        $this->save($row, ['status' => 'closed']);
+
+        return response()->json(['data' => ['status' => 'closed']]);
+    }
+
+    public function cancel(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless(in_array($row->status, ['draft', 'open', 'closed'], true), 422);
+        $this->save($row, ['status' => 'cancelled']);
+
+        return response()->json(['data' => ['status' => 'cancelled']]);
+    }
+
+    public function invite(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless(in_array($row->status, ['draft', 'open'], true) && $row->deadline >= today()->toDateString(), 422);
+        $data = $request->validate(['supplier_id' => ['required', 'integer']]);
+        Party::query()->usableForNewBusiness()->whereHas('roles', fn ($q) => $q->where('role', 'supplier'))->findOrFail($data['supplier_id']);
+        $previous = $this->invitations($row)->where('supplier_id', $data['supplier_id'])->first();
+        abort_if($previous?->submitted_at, 422, 'A submitted offer cannot be replaced by a new invitation.');
+        $token = bin2hex(random_bytes(32));
+        $this->invitations($row)->updateOrInsert(
+            ['supplier_id' => $data['supplier_id'], 'organization_id' => $row->organization_id, 'tender_id' => $row->id],
+            ['token_hash' => hash('sha256', $token), 'updated_at' => now(), 'created_at' => $previous?->created_at ?? now()],
+        );
+
+        return response()->json(['data' => ['url' => route('supplier-tender.show', ['token' => $token])]], 201);
+    }
+
+    public function portal(string $token): HttpResponse
+    {
+        [$tender, $invitation] = $this->portalRecords($token);
+        abort_unless($tender->status === 'open', 404);
+
+        return Inertia::render('Procurement/SupplierTender', [
+            'tender' => [
+                'number' => $tender->number, 'type' => $tender->type, 'title' => $tender->title,
+                'requirements' => $tender->requirements, 'currency' => $tender->currency,
+                'deadline' => $tender->deadline, 'items' => array_map(fn (array $item): array => [
+                    'description' => $item['description'], 'quantity' => $item['quantity'],
+                ], json_decode($tender->items, true)),
+            ],
+            'submitted' => $invitation->submitted_at !== null,
+            'accepting' => $tender->deadline >= today()->toDateString() && $invitation->submitted_at === null,
+            'submitUrl' => route('supplier-tender.submit', ['token' => $token], false),
+        ])->toResponse(request())->withHeaders(['Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer']);
+    }
+
+    public function submit(Request $request, string $token): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $token): JsonResponse {
+            [$tender, $invitation] = $this->portalRecords($token, true);
+            $this->saveOffer($request, $tender, $invitation);
+
+            return response()->json(['data' => ['submitted' => true]], 201)->header('Cache-Control', 'no-store');
+        });
+    }
+
+    public function recordOffer(Request $request, string $tender, string $invitation): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_if($row->sealed, 422, 'Sealed offers must be submitted through the supplier portal.');
+        $offer = $this->invitations($row)->where('id', $invitation)->first();
+        abort_unless($offer, 404);
+        $this->saveOffer($request, $row, $offer);
+
+        return response()->json(['data' => ['submitted' => true]], 201);
+    }
+
+    public function score(Request $request, string $tender, string $invitation): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
+        $score = $request->validate([
+            'technical' => ['required', 'integer', 'between:0,100'],
+            'delivery' => ['required', 'integer', 'between:0,100'],
+            'warranty' => ['required', 'integer', 'between:0,100'],
+        ]);
+        $offer = $this->invitations($row)->where('id', $invitation)->whereNotNull('submitted_at')->first();
+        abort_unless($offer, 404);
+        $this->invitations($row)->where('id', $offer->id)->update(['scores' => json_encode($score), 'updated_at' => now()]);
+
+        return response()->json(['data' => $score]);
+    }
+
+    public function award(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
+        $data = $request->validate(['invitation_id' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:2000']]);
+        $winner = $this->invitations($row)->where('id', $data['invitation_id'])->whereNotNull('submitted_at')->whereNotNull('scores')->first();
+        abort_unless($winner, 422, 'Evaluate the submitted offer before awarding.');
+        abort_if($this->invitations($row)->whereNotNull('submitted_at')->whereNull('scores')->exists(), 422, 'Evaluate all submitted offers before awarding.');
+        $this->save($row, ['status' => 'awarded', 'winning_invitation_id' => $winner->id, 'awarded_by' => $request->user()->id, 'award_reason' => $data['reason']]);
+
+        return response()->json(['data' => ['status' => 'awarded']]);
+    }
+
+    public function convert(Request $request, string $tender, CommercialOperationsController $operations): JsonResponse
+    {
+        $this->authorizeManage($request);
+        $row = $this->find($tender, true);
+        abort_unless($row->status === 'awarded' && ! $row->purchase_order_id, 422);
+        abort_unless($this->currency() === $row->currency, 422, 'The organization currency has changed.');
+        $winner = $this->invitations($row)->where('id', $row->winning_invitation_id)->first();
+        abort_unless($winner?->submitted_at, 422);
+        $proposal = json_decode($winner->proposal, true);
+        $warehouse = Warehouse::query()->default()->first() ?? Warehouse::query()->orderBy('id')->first();
+        $lines = [];
+        foreach (json_decode($row->items, true) as $index => $item) {
+            $product = $item['product_id'] ? Product::query()->usableForNewBusiness()->findOrFail($item['product_id']) : null;
+            $tracksInventory = $product && $product->tracksInventory();
+            abort_if($tracksInventory && ! $warehouse, 422, 'A warehouse is required for tracked products.');
+            $lines[] = [
+                'product_id' => $product?->id,
+                'warehouse_id' => $tracksInventory ? $warehouse->id : null,
+                'description' => $item['description'],
+                'quantity' => $item['quantity'],
+                'unit_price' => $proposal['unit_prices'][$index],
+                'affects_inventory' => (bool) $tracksInventory,
+            ];
+        }
+        $request->merge([
+            'party_id' => $winner->supplier_id, 'issue_date' => today()->toDateString(),
+            'expected_on' => today()->addDays($proposal['delivery_days'])->toDateString(),
+            'valid_until' => null,
+            'notes' => mb_substr('Tender '.$row->number.' — '.$proposal['payment_terms'], 0, 5000),
+            'lines' => $lines,
+        ]);
+        $response = $operations->store($request, 'purchase-orders');
+        $document = $response->getData()->data;
+        $this->save($row, ['status' => 'converted', 'purchase_order_id' => $document->id]);
+
+        return response()->json(['data' => ['id' => $document->id, 'number' => $document->number]], 201);
+    }
+
+    private function tenderData(Request $request): array
+    {
+        $data = $request->validate([
+            'type' => ['required', Rule::in(['rfp', 'rfq', 'rfi'])],
+            'title' => ['required', 'string', 'max:180'],
+            'requirements' => ['required', 'string', 'max:20000'],
+            'budget' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,4'],
+            'deadline' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'sealed' => ['required', 'boolean'],
+            'items' => ['required', 'array', 'list', 'min:1', 'max:100'],
+            'items.*' => ['required', 'array:description,product_id,quantity'],
+            'items.*.description' => ['required', 'string', 'max:255'],
+            'items.*.product_id' => ['nullable', 'integer'],
+            'items.*.quantity' => ['required', 'numeric', 'min:0.0001', 'max:1000000', 'decimal:0,4'],
+            'weights' => ['required', 'array:price,technical,delivery,warranty'],
+            'weights.*' => ['required', 'integer', 'between:0,100'],
+            'weights.price' => ['required'],
+            'weights.technical' => ['required'],
+            'weights.delivery' => ['required'],
+            'weights.warranty' => ['required'],
+        ]);
+        if (array_sum($data['weights']) !== 100) {
+            throw ValidationException::withMessages(['weights' => 'Evaluation weights must total 100.']);
+        }
+        foreach ($data['items'] as &$item) {
+            $item['product_id'] = $item['product_id'] ?? null;
+            if ($item['product_id']) {
+                Product::query()->usableForNewBusiness()->findOrFail($item['product_id']);
+            }
+        }
+        unset($item);
+        $data['items'] = json_encode($data['items'], JSON_THROW_ON_ERROR);
+        $data['weights'] = json_encode($data['weights'], JSON_THROW_ON_ERROR);
+
+        return $data;
+    }
+
+    private function saveOffer(Request $request, object $tender, object $invitation): void
+    {
+        abort_unless($tender->status === 'open' && $tender->deadline >= today()->toDateString(), 422, 'Submissions are closed.');
+        abort_if($invitation->submitted_at, 422, 'An offer has already been submitted.');
+        $items = json_decode($tender->items, true);
+        $isRfi = $tender->type === 'rfi';
+        $data = $request->validate([
+            'unit_prices' => [$isRfi ? 'nullable' : 'required', 'array', 'list', 'size:'.count($items)],
+            'unit_prices.*' => ['required', 'numeric', 'min:0', 'max:100000000', 'decimal:0,4'],
+            'technical' => ['required', 'string', 'max:20000'],
+            'delivery_days' => ['required', 'integer', 'between:0,3650'],
+            'warranty_months' => ['required', 'integer', 'between:0,1200'],
+            'payment_terms' => ['required', 'string', 'max:2000'],
+        ]);
+        $total = null;
+        if (! $isRfi) {
+            $total = 0;
+            foreach ($items as $index => $item) {
+                $total += (float) $item['quantity'] * (float) $data['unit_prices'][$index];
+            }
+            abort_if($total > 99999999999999.9999, 422, 'Offer total exceeds the maximum.');
+        }
+        $this->invitations($tender)->where('id', $invitation->id)->update([
+            'proposal' => json_encode($data, JSON_THROW_ON_ERROR),
+            'total' => $total === null ? null : number_format($total, 4, '.', ''),
+            'submitted_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function weightedScore(array $weights, object $offer, float $lowest): float
+    {
+        $price = (float) $offer->total === 0.0 ? 100 : 100 * $lowest / (float) $offer->total;
+
+        return round(($price * $weights['price'] + $offer->scores['technical'] * $weights['technical'] + $offer->scores['delivery'] * $weights['delivery'] + $offer->scores['warranty'] * $weights['warranty']) / 100, 2);
+    }
+
+    private function portalRecords(string $token, bool $lock = false): array
+    {
+        $hash = hash('sha256', $token);
+        $invitation = DB::table('procurement_tender_invitations')->where('token_hash', $hash)->first();
+        abort_unless($invitation, 404);
+        $query = DB::table('procurement_tenders')->where('id', $invitation->tender_id)->where('organization_id', $invitation->organization_id);
+        $tender = ($lock ? $query->lockForUpdate() : $query)->first();
+        abort_unless($tender, 404);
+        $query = $this->invitations($tender)->where('id', $invitation->id)->where('token_hash', $hash);
+        $invitation = ($lock ? $query->lockForUpdate() : $query)->first();
+        abort_unless($invitation, 404);
+
+        return [$tender, $invitation];
+    }
+
+    private function invitations(object $tender): Builder
+    {
+        return DB::table('procurement_tender_invitations')->where('organization_id', $tender->organization_id)->where('tender_id', $tender->id);
+    }
+
+    private function find(string $id, bool $lock = false): object
+    {
+        $query = DB::table('procurement_tenders')->where('organization_id', $this->organizationId())->where('id', $id);
+        $row = ($lock ? $query->lockForUpdate() : $query)->first();
+        abort_unless($row, 404);
+
+        return $row;
+    }
+
+    private function save(object $tender, array $data): void
+    {
+        DB::table('procurement_tenders')->where('organization_id', $tender->organization_id)->where('id', $tender->id)
+            ->update([...$data, 'updated_at' => now()]);
+    }
+
+    private function organizationId(): int
+    {
+        return app(TenantContext::class)->id();
+    }
+
+    private function currency(): string
+    {
+        return strtoupper((string) (app(TenantContext::class)->organization()->preferences['currency'] ?? 'ILS'));
+    }
+
+    private function authorizeView(Request $request): void
+    {
+        abort_unless(FinanceAuthorization::allows($request->user(), 'finance.purchases.view') || FinanceAuthorization::allows($request->user(), 'finance.purchases.manage'), 403);
+    }
+
+    private function authorizeManage(Request $request): void
+    {
+        FinanceAuthorization::authorize($request->user(), 'finance.purchases.manage');
+    }
+}
