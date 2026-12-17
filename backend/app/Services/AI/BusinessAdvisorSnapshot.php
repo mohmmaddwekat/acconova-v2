@@ -136,7 +136,8 @@ final class BusinessAdvisorSnapshot
             ->where('organization_id', $this->tenant->id())
             ->where('kind', $kind)
             ->whereIn('status', ['issued', 'partially_paid', 'paid', 'overpaid'])
-            ->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()])
+            ->where('issue_date', '>=', $from->toDateString())
+            ->where('issue_date', '<', $to->addDay()->toDateString())
             ->groupBy('currency')
             ->selectRaw('currency, count(*) as invoice_count, sum(total) as invoiced_total')
             ->get()->keyBy('currency');
