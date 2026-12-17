@@ -82,6 +82,7 @@ use Inertia\Inertia;
 require __DIR__.'/tasks.php';
 require __DIR__.'/procurement-tenders.php';
 require __DIR__.'/order-flow-reports.php';
+require __DIR__.'/ledger-activity-reports.php';
 
 Route::post(
     '/api/billing/webhook',

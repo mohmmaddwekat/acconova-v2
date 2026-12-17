@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Procurement\ContractController;
 use App\Http\Controllers\Procurement\TenderController;
 use App\Http\Controllers\Reports\ProcurementReportController;
 use App\Http\Middleware\AuthorizePagePermission;
@@ -9,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', RequireActiveSubscription::class, AuthorizePagePermission::class, ResolveOrganization::class])->group(function (): void {
     Route::get('/app/reports/procurement', [ProcurementReportController::class, 'page'])->name('app.reports.procurement');
+    Route::get('/app/purchases/contracts', [ContractController::class, 'page'])->name('app.purchases.contracts');
     Route::get('/app/purchases/tenders', [TenderController::class, 'page'])->name('app.purchases.tenders');
 });
 
@@ -30,3 +32,12 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
 
 Route::get('/supplier-tender/{token}', [TenderController::class, 'portal'])->where('token', '[a-f0-9]{64}')->middleware('throttle:30,1')->name('supplier-tender.show');
 Route::post('/supplier-tender/{token}', [TenderController::class, 'submit'])->where('token', '[a-f0-9]{64}')->middleware('throttle:10,1')->name('supplier-tender.submit');
+
+Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api/procurement/contracts')->group(function (): void {
+    Route::get('/', [ContractController::class, 'index']);
+    Route::post('/', [ContractController::class, 'store']);
+    Route::patch('/{contract}', [ContractController::class, 'update'])->whereNumber('contract');
+    Route::post('/{contract}/transition', [ContractController::class, 'transition'])->whereNumber('contract');
+    Route::post('/{contract}/obligations', [ContractController::class, 'addObligation'])->whereNumber('contract');
+    Route::patch('/{contract}/obligations/{obligation}', [ContractController::class, 'resolveObligation'])->whereNumber(['contract', 'obligation']);
+});
