@@ -92,6 +92,8 @@ class PurchaseRequisitionController extends Controller
                     'requisitions.reviewed_at',
                     'requisitions.converted_document_id',
                     'documents.number as converted_document_number',
+                    DB::raw("(SELECT t.id FROM procurement_tenders t WHERE t.requisition_id = requisitions.id AND t.organization_id = requisitions.organization_id AND t.status != 'cancelled' ORDER BY t.id DESC LIMIT 1) as tender_id"),
+                    DB::raw("(SELECT t.purchase_order_id FROM procurement_tenders t WHERE t.requisition_id = requisitions.id AND t.organization_id = requisitions.organization_id AND t.status = 'converted' ORDER BY t.id DESC LIMIT 1) as tender_purchase_order_id"),
                     'requisitions.created_at',
                 ]),
             'options' => [
@@ -245,9 +247,11 @@ class PurchaseRequisitionController extends Controller
             'finance.purchases.manage',
         );
 
-        $row = $this->find($requisition);
+        $row = $this->find($requisition, true);
 
         abort_unless($row->status === 'approved', 422);
+        abort_if(DB::table('procurement_tenders')->where('organization_id', app(TenantContext::class)->id())
+            ->where('requisition_id', $row->id)->where('status', '!=', 'cancelled')->exists(), 422, 'This requisition is linked to a tender. Complete or cancel the tender instead.');
         abort_unless($row->preferred_supplier_id, 422);
         abort_unless($row->product_id, 422);
 
@@ -337,15 +341,15 @@ class PurchaseRequisitionController extends Controller
         ], 201);
     }
 
-    private function find(string $id): object
+    private function find(string $id, bool $lock = false): object
     {
-        $row = DB::table('purchase_requisitions')
+        $query = DB::table('purchase_requisitions')
             ->where(
                 'organization_id',
                 app(TenantContext::class)->id(),
             )
-            ->where('id', (int) $id)
-            ->first();
+            ->where('id', (int) $id);
+        $row = ($lock ? $query->lockForUpdate() : $query)->first();
 
         abort_unless($row, 404);
 

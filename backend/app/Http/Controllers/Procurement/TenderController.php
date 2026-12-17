@@ -7,8 +7,8 @@ use App\Http\Controllers\Operations\CommercialOperationsController;
 use App\Models\Party;
 use App\Models\Product;
 use App\Models\Warehouse;
-use App\Services\Finance\FinanceAuthorization;
 use App\Services\Finance\FinanceNumberService;
+use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -64,8 +64,17 @@ class TenderController extends Controller
 
         return response()->json([
             'data' => $tenders,
-            'can_manage' => FinanceAuthorization::allows($request->user(), 'finance.purchases.manage'),
+            'can_manage' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.manage'),
+            'can_evaluate' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.evaluate'),
+            'can_award' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.award'),
+            'can_convert' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.convert'),
             'currency' => $this->currency(),
+            'requisitions' => DB::table('purchase_requisitions as r')
+                ->where('r.organization_id', $organizationId)->where('r.status', 'approved')
+                ->whereNotExists(function ($query): void {
+                    $query->selectRaw('1')->from('procurement_tenders as t')->whereColumn('t.requisition_id', 'r.id')
+                        ->whereColumn('t.organization_id', 'r.organization_id')->where('t.status', '!=', 'cancelled');
+                })->orderByDesc('r.id')->limit(250)->get(['r.id', 'r.number', 'r.description', 'r.quantity', 'r.product_id', 'r.note', 'r.expected_unit_cost']),
             'suppliers' => Party::query()->usableForNewBusiness()->whereHas('roles', fn ($q) => $q->where('role', 'supplier'))
                 ->orderBy('name')->limit(1000)->get(['id', 'name', 'company_name']),
             'products' => Product::query()->usableForNewBusiness()->orderBy('name')->limit(2000)->get(['id', 'name', 'unit']),
@@ -76,6 +85,7 @@ class TenderController extends Controller
     {
         $this->authorizeManage($request);
         $data = $this->tenderData($request);
+        $data = $this->applyRequisition($data);
         $id = DB::table('procurement_tenders')->insertGetId([
             ...$data,
             'organization_id' => $this->organizationId(),
@@ -97,6 +107,8 @@ class TenderController extends Controller
         abort_unless($row->status === 'draft', 422, 'Only draft tenders can be edited.');
         $data = $this->tenderData($request);
         abort_unless($data['type'] === $row->type, 422, 'Tender type cannot be changed.');
+        abort_unless((int) ($data['requisition_id'] ?? 0) === (int) $row->requisition_id, 422, 'Source requisition cannot be changed.');
+        $data = $this->applyRequisition($data, $row->id);
         $this->save($row, $data);
 
         return response()->json(['data' => ['id' => $row->id]]);
@@ -195,7 +207,7 @@ class TenderController extends Controller
 
     public function score(Request $request, string $tender, string $invitation): JsonResponse
     {
-        $this->authorizeManage($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.evaluate');
         $row = $this->find($tender, true);
         abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
         $score = $request->validate([
@@ -212,7 +224,7 @@ class TenderController extends Controller
 
     public function award(Request $request, string $tender): JsonResponse
     {
-        $this->authorizeManage($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.award');
         $row = $this->find($tender, true);
         abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
         $data = $request->validate(['invitation_id' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:2000']]);
@@ -226,10 +238,14 @@ class TenderController extends Controller
 
     public function convert(Request $request, string $tender, CommercialOperationsController $operations): JsonResponse
     {
-        $this->authorizeManage($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.convert');
         $row = $this->find($tender, true);
         abort_unless($row->status === 'awarded' && ! $row->purchase_order_id, 422);
         abort_unless($this->currency() === $row->currency, 422, 'The organization currency has changed.');
+        if ($row->requisition_id) {
+            abort_unless(DB::table('purchase_requisitions')->where('organization_id', $row->organization_id)
+                ->where('id', $row->requisition_id)->lockForUpdate()->first()?->status === 'approved', 422, 'Source requisition is no longer approved.');
+        }
         $winner = $this->invitations($row)->where('id', $row->winning_invitation_id)->first();
         abort_unless($winner?->submitted_at, 422);
         $proposal = json_decode($winner->proposal, true);
@@ -258,6 +274,10 @@ class TenderController extends Controller
         $response = $operations->store($request, 'purchase-orders');
         $document = $response->getData()->data;
         $this->save($row, ['status' => 'converted', 'purchase_order_id' => $document->id]);
+        if ($row->requisition_id) {
+            DB::table('purchase_requisitions')->where('organization_id', $row->organization_id)->where('id', $row->requisition_id)
+                ->update(['status' => 'converted', 'updated_at' => now()]);
+        }
 
         return response()->json(['data' => ['id' => $document->id, 'number' => $document->number]], 201);
     }
@@ -266,6 +286,7 @@ class TenderController extends Controller
     {
         $data = $request->validate([
             'type' => ['required', Rule::in(['rfp', 'rfq', 'rfi'])],
+            'requisition_id' => ['nullable', 'integer'],
             'title' => ['required', 'string', 'max:180'],
             'requirements' => ['required', 'string', 'max:20000'],
             'budget' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,4'],
@@ -295,6 +316,31 @@ class TenderController extends Controller
         unset($item);
         $data['items'] = json_encode($data['items'], JSON_THROW_ON_ERROR);
         $data['weights'] = json_encode($data['weights'], JSON_THROW_ON_ERROR);
+
+        return $data;
+    }
+
+    private function applyRequisition(array $data, ?int $tenderId = null): array
+    {
+        $id = $data['requisition_id'] ?? null;
+        if (! $id) {
+            return $data;
+        }
+
+        abort_if($data['type'] === 'rfi', 422, 'Information requests cannot consume a purchase requisition.');
+        $requisition = DB::table('purchase_requisitions')->where('organization_id', $this->organizationId())
+            ->where('id', $id)->lockForUpdate()->first();
+        abort_unless($requisition, 404);
+        abort_unless($requisition->status === 'approved', 422, 'The purchase requisition must be approved.');
+        $alreadyLinked = DB::table('procurement_tenders')->where('organization_id', $this->organizationId())
+            ->where('requisition_id', $id)->where('status', '!=', 'cancelled')
+            ->when($tenderId, fn ($query) => $query->where('id', '!=', $tenderId))->exists();
+        abort_if($alreadyLinked, 422, 'The requisition already has an active tender.');
+        $data['items'] = json_encode([[
+            'product_id' => $requisition->product_id,
+            'quantity' => $requisition->quantity,
+            'description' => $requisition->description,
+        ]], JSON_THROW_ON_ERROR);
 
         return $data;
     }
@@ -382,11 +428,11 @@ class TenderController extends Controller
 
     private function authorizeView(Request $request): void
     {
-        abort_unless(FinanceAuthorization::allows($request->user(), 'finance.purchases.view') || FinanceAuthorization::allows($request->user(), 'finance.purchases.manage'), 403);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.view');
     }
 
     private function authorizeManage(Request $request): void
     {
-        FinanceAuthorization::authorize($request->user(), 'finance.purchases.manage');
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.manage');
     }
 }

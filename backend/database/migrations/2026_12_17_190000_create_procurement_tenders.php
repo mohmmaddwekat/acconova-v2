@@ -11,6 +11,7 @@ return new class extends Migration
         Schema::create('procurement_tenders', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('organization_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('requisition_id')->nullable()->constrained('purchase_requisitions')->nullOnDelete();
             $table->string('number', 80);
             $table->string('type', 3);
             $table->string('title', 180);

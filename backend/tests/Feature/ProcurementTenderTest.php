@@ -88,6 +88,24 @@ class ProcurementTenderTest extends TestCase
         $this->postJson('/api/procurement/tenders/'.$id.'/invite', ['supplier_id' => $supplier])->assertNotFound();
     }
 
+    public function test_an_approved_requisition_can_only_feed_one_active_tender(): void
+    {
+        [$owner, $organization] = $this->workspace('owner');
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $requisition = $this->postJson('/api/purchase-requisitions', [
+            'description' => 'Required spare part', 'quantity' => 7,
+        ])->assertCreated()->json('data.id');
+        $payload = [...$this->draft(), 'requisition_id' => $requisition];
+        $this->postJson('/api/procurement/tenders', $payload)->assertUnprocessable();
+        $this->patchJson('/api/purchase-requisitions/'.$requisition.'/review', ['decision' => 'approved'])->assertOk();
+        $id = $this->postJson('/api/procurement/tenders', $payload)->assertCreated()->json('data.id');
+        $this->getJson('/api/procurement/tenders')->assertOk()->assertJsonPath('data.0.items.0.description', 'Required spare part');
+        $this->postJson('/api/procurement/tenders', $payload)->assertUnprocessable();
+        $this->postJson('/api/purchase-requisitions/'.$requisition.'/convert')->assertUnprocessable();
+        $this->postJson('/api/procurement/tenders/'.$id.'/cancel')->assertOk();
+        $this->postJson('/api/procurement/tenders', $payload)->assertCreated();
+    }
+
     private function workspace(string $role): array
     {
         $user = User::factory()->create();
