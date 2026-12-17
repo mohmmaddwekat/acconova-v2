@@ -7,9 +7,11 @@ import { useState } from 'react';
 
 type Metric = { key: string; current: number; previous: number | null; unit: string };
 type Block = { key: string; source: string; timing: 'period' | 'current'; metrics: Metric[]; note: string };
+type Signal = { type: string; block: string; metric: string; severity: 'attention' | 'review' | 'positive'; current: number; previous: number | null; unit: string; source: string; timing: 'period' | 'current'; change_percent: number | null };
+type Scenario = { type: 'collection' | 'purchase_reduction' | 'invoice_growth'; base: number; unit: string; source: string; timing: 'period' | 'current'; block: string };
 type Evidence = {
     from: string; to: string; previous_from: string; previous_to: string;
-    as_of: string; focus: string; blocks: Block[]; limitations: string[];
+    as_of: string; focus: string; blocks: Block[]; limitations: string[]; signals: Signal[]; scenarios: Scenario[];
 };
 type Result = { evidence: Evidence; analysis: string; total_tokens: number };
 
@@ -32,6 +34,23 @@ const names: Record<string, [string, string]> = {
     production_runs: ['عمليات إنتاج', 'Production runs'], production_products: ['أصناف منتجة', 'Produced products'],
     tenders_created: ['مناقصات منشأة', 'Tenders created'], open_tenders: ['مناقصات مفتوحة', 'Open tenders'],
     expired_open_tenders: ['مفتوحة تجاوزت موعدها', 'Open past deadline'],
+};
+
+const signalLabels: Record<string, [string, string, string, string]> = {
+    sales_growth: ['ارتفاع إجمالي الفواتير', 'Higher invoice totals', 'راجع حجم الطلب وهوامش المنتجات للتأكد من أن النمو مربح.', 'Review demand and product margins to verify profitable growth.'],
+    sales_decline: ['انخفاض إجمالي الفواتير', 'Lower invoice totals', 'راجع الأصناف والعملاء والخصومات ومعدل تحويل العروض.', 'Review products, customers, discounts and quote conversion.'],
+    collect_overdue: ['فرصة تحسين التحصيل', 'Collection opportunity', 'رتّب متابعة الفواتير المتأخرة حسب موعد الاستحقاق وحجم الرصيد.', 'Prioritize overdue invoices by due date and balance.'],
+    review_payables: ['مستحقات موردين متأخرة', 'Overdue supplier invoices', 'راجع خطة السداد وشروط الموردين قبل الاستحقاقات التالية.', 'Review payment plans and supplier terms before upcoming due dates.'],
+    cash_outflow: ['صافي حركة الصندوق سالب', 'Negative cash-box movement', 'راجع مصادر المقبوضات والمدفوعات؛ الحركة السالبة لا تعني خسارة بحد ذاتها.', 'Inspect receipts and payments; negative movement is not necessarily a loss.'],
+    negative_cash_box: ['رصيد الصندوق المسجل سالب', 'Negative recorded cash-box balance', 'طابق السجلات مع النقد الفعلي وأرصدة الافتتاح قبل اتخاذ قرار.', 'Reconcile records to physical cash and opening balances before deciding.'],
+    stockouts: ['أصناف نافدة', 'Stockouts', 'راجع الطلب والمخزون المتاح ومواعيد التوريد لتجنب فقد المبيعات.', 'Review demand, available inventory and supplier lead times to avoid lost sales.'],
+    low_stock: ['مخزون منخفض', 'Low stock', 'راجع نقطة إعادة الطلب والتوريد والأصناف ذات الأولوية.', 'Review reorder levels, supply and priority items.'],
+    expired_tenders: ['مناقصات تجاوزت موعدها', 'Open tenders past deadline', 'راجع إغلاق المناقصات أو تمديدها حسب سياسة المشتريات.', 'Review closing or extending tenders under purchasing policy.'],
+};
+const scenarioLabels: Record<Scenario['type'], [string, string, string, string]> = {
+    collection: ['تحصيل جزء من المتأخرات', 'Recover part of overdue receivables', 'سيولة محتملة إذا تم تحصيل المبلغ فعليًا؛ ليست ربحًا إضافيًا.', 'Potential liquidity if actually collected; not additional profit.'],
+    purchase_reduction: ['تخفيض إجمالي فواتير الشراء', 'Reduce purchase invoice totals', 'فرق افتراضي في قيمة الفواتير، وليس وفرًا محاسبيًا مؤكدًا؛ افحص الكميات والجودة والضرائب.', 'Hypothetical difference in invoice totals, not proven accounting savings; check quantities, quality and tax.'],
+    invoice_growth: ['زيادة إجمالي فواتير المبيعات', 'Increase sales invoice totals', 'زيادة افتراضية في الفوترة وليس النقد أو الربح؛ افحص التكاليف والخصومات والتحصيل.', 'Hypothetical invoicing increase, not cash or profit; check costs, discounts and collection.'],
 };
 
 const notes: Record<string, string> = {
@@ -69,9 +88,13 @@ export default function BusinessAdvisor() {
     const [loading, setLoading] = useState<'evidence' | 'analysis' | null>(null);
     const [error, setError] = useState('');
     const [billing, setBilling] = useState(false);
+    const [scenarioIndex, setScenarioIndex] = useState(0);
+    const [scenarioPercent, setScenarioPercent] = useState(10);
+    const scenario = evidence?.scenarios?.[scenarioIndex];
+    const scenarioImpact = scenario ? scenario.base * scenarioPercent / 100 : 0;
     const valid = Boolean(from && to && from <= to && to <= today);
     const format = (number: number | null) => number === null ? '—' : new Intl.NumberFormat(ar ? 'ar' : 'en', { maximumFractionDigits: 4 }).format(number);
-    const reset = () => { setEvidence(null); setAnalysis(null); setError(''); setBilling(false); };
+    const reset = () => { setEvidence(null); setAnalysis(null); setError(''); setBilling(false); setScenarioIndex(0); };
 
     async function review(generate: boolean) {
         if (!valid || loading) return;
@@ -79,6 +102,7 @@ export default function BusinessAdvisor() {
         setError('');
         setBilling(false);
         setAnalysis(null);
+        setScenarioIndex(0);
         try {
             const period = { from, to, focus };
             if (generate) {
@@ -137,6 +161,50 @@ export default function BusinessAdvisor() {
                     <p className="flex gap-2 text-xs text-[var(--ac-text-muted)]"><ShieldCheck size={16} className="shrink-0"/>{t('المعاينة لا تستهلك رصيد الذكاء الاصطناعي. إنشاء التحليل يرسل المؤشرات المصرح بها إلى مزود الذكاء الاصطناعي ويستهلك الرصيد. لا يعدّل أي سجلات، ولا يحفظ نص التحليل في سجل المحادثات.', 'Preview does not use AI credits. Generation sends authorized aggregate metrics to the AI provider and uses credits. It never changes business records or saves the review text in chat history.')}</p>
                     {error && <div role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-[var(--ac-text)]">{error} {billing && <Link className="underline" href="/app/billing">{t('إدارة الرصيد', 'Manage credits')}</Link>}</div>}
                 </section>
+                {evidence && Boolean(evidence.signals?.length) && <section className="space-y-3">
+                    <div>
+                        <h2 className="text-lg font-bold">{t('الفرص والمخاطر الظاهرة في البيانات', 'Evidence-based opportunities and risks')}</h2>
+                        <p className="text-xs text-[var(--ac-text-muted)]">{t('مؤشرات آلية لا تستهلك رصيد الذكاء الاصطناعي. ليست توقعات أو تقييمًا نهائيًا للشركة.', 'Deterministic indicators without AI credit use. Not predictions or a final health rating.')}</p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        {evidence.signals.map(signal => <article key={signal.type + ':' + signal.unit} className={surface + ' flex flex-col gap-2'}>
+                            <span className={'w-fit rounded-md px-2 py-1 text-xs font-bold ' + (signal.severity === 'positive' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : signal.severity === 'attention' ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400')}>
+                                {signal.severity === 'positive' ? t('اتجاه إيجابي', 'Positive trend') : signal.severity === 'attention' ? t('يحتاج انتباه', 'Attention') : t('يحتاج مراجعة', 'Review')}
+                            </span>
+                            <h3 className="text-sm font-bold">{signalLabels[signal.type]?.[ar ? 0 : 1] ?? signal.type}</h3>
+                            <div className="text-xl font-bold tabular-nums">{format(signal.current)} <span className="text-xs font-medium text-[var(--ac-text-muted)]">{signal.unit}</span></div>
+                            {signal.previous !== null && <p className="text-xs text-[var(--ac-text-muted)]">{t('السابق', 'Previous')}: {format(signal.previous)} {signal.change_percent !== null && (' · ' + format(signal.change_percent) + '%')}</p>}
+                            <p className="flex-1 text-xs leading-5 text-[var(--ac-text-muted)]">{signalLabels[signal.type]?.[ar ? 2 : 3]}</p>
+                            <Link href={signal.source} className="text-xs font-semibold text-[var(--ac-accent)]">{t('مراجعة المصدر', 'Review source')} ↗</Link>
+                        </article>)}
+                    </div>
+                </section>}
+                {scenario && evidence && <section className={surface + ' space-y-4'}>
+                    <div>
+                        <h2 className="text-lg font-bold">{t('محاكاة قرار — ماذا لو؟', 'Decision simulation — what if?')}</h2>
+                        <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('محاكاة حسابية فورية تعتمد على الأرقام المختارة، ولا تغيّر أي بيانات.', 'Instant arithmetic simulation using selected evidence; no records change.')}</p>
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2">
+                        <div className="space-y-3">
+                            <label className="block space-y-1 text-sm font-semibold">{t('السيناريو', 'Scenario')}
+                                <select className={field} value={scenarioIndex} onChange={e => setScenarioIndex(Number(e.target.value))}>
+                                    {evidence.scenarios.map((item, index) => <option key={item.type + ':' + item.unit} value={index}>{scenarioLabels[item.type][ar ? 0 : 1]} · {item.unit}</option>)}
+                                </select>
+                            </label>
+                            <label className="block space-y-2 text-sm font-semibold">
+                                <span className="flex justify-between">{t('النسبة المفترضة', 'Assumed percentage')} <span>{scenarioPercent}%</span></span>
+                                <input aria-label={t('النسبة المفترضة', 'Assumed percentage')} type="range" min={0} max={100} step={1} value={scenarioPercent} onChange={e => setScenarioPercent(Number(e.target.value))} className="w-full accent-[var(--ac-accent)]"/>
+                            </label>
+                        </div>
+                        <div className="rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg)] p-4">
+                            <p className="text-xs text-[var(--ac-text-muted)]">{t('القيمة المسجلة', 'Recorded base')}: {format(scenario.base)} {scenario.unit}</p>
+                            <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('الأثر الافتراضي', 'Hypothetical impact')}</p>
+                            <div className="text-2xl font-bold tabular-nums text-[var(--ac-accent)]">{format(scenarioImpact)} <span className="text-sm">{scenario.unit}</span></div>
+                            <p className="mt-2 text-xs leading-5 text-[var(--ac-text-muted)]">{scenarioLabels[scenario.type][ar ? 2 : 3]}</p>
+                        </div>
+                    </div>
+                    <Link href={scenario.source} className="text-xs font-semibold text-[var(--ac-accent)]">{t('مصدر القيمة المستخدمة', 'Source of base value')} ↗</Link>
+                </section>}
                 {analysis && <section className={surface + ' space-y-4'} aria-live="polite">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-lg font-bold">{t('رؤية المستشار وخطة العمل', 'Advisor insights and action plan')}</h2>

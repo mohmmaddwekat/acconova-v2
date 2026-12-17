@@ -121,6 +121,7 @@ final class BusinessAdvisorSnapshot
             'as_of' => now()->toIso8601String(),
             'focus' => $focus,
             'blocks' => $blocks,
+            ...BusinessAdvisorSignals::fromBlocks($blocks),
             'limitations' => [
                 'Only selected sources the current user may access are included. Missing blocks are not zero.',
                 'Empty invoice groups mean no matching records, not proof of a complete ledger.',
