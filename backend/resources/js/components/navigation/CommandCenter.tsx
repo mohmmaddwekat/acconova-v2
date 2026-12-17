@@ -355,6 +355,15 @@ export function CommandCenter() {
             aliases: ['نقل مخزون', 'stock transfer', 'warehouse transfer'],
         },
         {
+            key: 'procurement-tenders',
+            label: text('المناقصات وطلبات العروض', 'Tenders & RFx'),
+            detail: text('إدارة طلبات العروض ومقارنة الموردين', 'Manage requests and compare supplier offers'),
+            href: '/app/purchases/tenders',
+            icon: ClipboardList,
+            kind: 'module',
+            aliases: ['مناقصات', 'rfp', 'rfq', 'rfi', 'tenders', 'procurement'],
+        },
+        {
             key: 'purchase-requisitions',
             label: text('طلبات الشراء', 'Purchase requisitions'),
             detail: text('طلبات المواد قبل إنشاء فاتورة الشراء', 'Item requests before creating purchase invoices'),

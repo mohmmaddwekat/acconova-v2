@@ -177,6 +177,10 @@ export function ContextBar({
             'أوامر البيع',
             'Sales orders',
         ],
+        '/app/purchases/tenders': [
+            'المناقصات وطلبات العروض',
+            'Tenders & RFx',
+        ],
         '/app/purchases/orders': [
             'أوامر الشراء',
             'Purchase orders',

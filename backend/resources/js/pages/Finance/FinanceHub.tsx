@@ -184,6 +184,13 @@ export function FinanceHub({
             visible: lookups.permissions.sales_view,
         },
         {
+            title: text('المناقصات وطلبات العروض', 'Tenders & RFx'),
+            description: text('اطلب عروض الموردين وقارنها واختر العرض الفائز.', 'Request, compare and award supplier proposals.'),
+            href: '/app/purchases/tenders',
+            icon: ClipboardList,
+            visible: lookups.permissions.purchases_view,
+        },
+        {
             title: text('أوامر الشراء', 'Purchase orders'),
             description: text(
                 'تتبع ما تم طلبه من المورد وما استلم وما تمت فوترته.',

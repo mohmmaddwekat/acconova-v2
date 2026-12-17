@@ -1,0 +1,28 @@
+<?php
+
+use App\Http\Controllers\Procurement\TenderController;
+use App\Http\Middleware\AuthorizePagePermission;
+use App\Http\Middleware\RequireActiveSubscription;
+use App\Http\Middleware\ResolveOrganization;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware(['auth', 'verified', RequireActiveSubscription::class, AuthorizePagePermission::class, ResolveOrganization::class])->group(function (): void {
+    Route::get('/app/purchases/tenders', [TenderController::class, 'page'])->name('app.purchases.tenders');
+});
+
+Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api/procurement/tenders')->group(function (): void {
+    Route::get('/', [TenderController::class, 'index']);
+    Route::post('/', [TenderController::class, 'store']);
+    Route::patch('/{tender}', [TenderController::class, 'update'])->whereNumber('tender');
+    Route::post('/{tender}/publish', [TenderController::class, 'publish'])->whereNumber('tender');
+    Route::post('/{tender}/close', [TenderController::class, 'close'])->whereNumber('tender');
+    Route::post('/{tender}/cancel', [TenderController::class, 'cancel'])->whereNumber('tender');
+    Route::post('/{tender}/invite', [TenderController::class, 'invite'])->whereNumber('tender');
+    Route::post('/{tender}/offers/{invitation}', [TenderController::class, 'recordOffer'])->whereNumber(['tender', 'invitation']);
+    Route::patch('/{tender}/offers/{invitation}/score', [TenderController::class, 'score'])->whereNumber(['tender', 'invitation']);
+    Route::post('/{tender}/award', [TenderController::class, 'award'])->whereNumber('tender');
+    Route::post('/{tender}/purchase-order', [TenderController::class, 'convert'])->whereNumber('tender');
+});
+
+Route::get('/supplier-tender/{token}', [TenderController::class, 'portal'])->where('token', '[a-f0-9]{64}')->middleware('throttle:30,1')->name('supplier-tender.show');
+Route::post('/supplier-tender/{token}', [TenderController::class, 'submit'])->where('token', '[a-f0-9]{64}')->middleware('throttle:10,1')->name('supplier-tender.submit');

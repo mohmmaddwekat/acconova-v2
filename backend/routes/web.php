@@ -80,6 +80,7 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 require __DIR__.'/tasks.php';
+require __DIR__.'/procurement-tenders.php';
 
 Route::post(
     '/api/billing/webhook',

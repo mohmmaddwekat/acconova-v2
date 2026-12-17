@@ -38,6 +38,8 @@ type RequisitionRow = {
     note: string | null;
     requested_by_name: string | null;
     reviewed_by_name: string | null;
+    tender_id: number | null;
+    tender_purchase_order_id: number | null;
     converted_document_id: number | null;
     converted_document_number: string | null;
     created_at: string;
@@ -859,7 +861,7 @@ export default function PurchaseRequisitions() {
                                                             )}
 
                                                         {row.status ===
-                                                            'approved' && (
+                                                            'approved' && !row.tender_id && canReview && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() =>
@@ -881,6 +883,21 @@ export default function PurchaseRequisitions() {
                                                                 </button>
                                                             )}
 
+                                                        {row.status === 'approved' && !row.tender_id && canReview && (
+                                                            <Link href={'/app/purchases/tenders?requisition='+row.id} className="inline-flex h-8 items-center rounded-[9px] border border-[var(--ac-line)] px-2.5 text-[10px] font-semibold">
+                                                                {text('إنشاء طلب عروض', 'Create tender')}
+                                                            </Link>
+                                                        )}
+                                                        {row.tender_id && (
+                                                            <Link href={'/app/purchases/tenders?tender='+row.tender_id} className="inline-flex h-8 items-center rounded-[9px] border border-[var(--ac-line)] px-2.5 text-[10px] font-semibold">
+                                                                {text('عرض المناقصة', 'View tender')}
+                                                            </Link>
+                                                        )}
+                                                        {row.tender_purchase_order_id && (
+                                                            <Link href="/app/purchases/orders" className="inline-flex h-8 items-center rounded-[9px] border border-[var(--ac-line)] px-2.5 text-[10px] font-semibold">
+                                                                {text('أمر الشراء', 'Purchase order')}
+                                                            </Link>
+                                                        )}
                                                         {row.converted_document_id && (
                                                             <Link
                                                                 href={
