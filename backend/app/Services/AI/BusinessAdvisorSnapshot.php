@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Services\AI;
+
+use App\Models\FinancialDocument;
+use App\Models\User;
+use App\Services\Finance\FinanceAuthorization;
+use App\Services\Reports\CashBoxReportService;
+use App\Services\Reports\ProductionReportService;
+use App\Services\Workspace\WorkspaceFeaturePermissions;
+use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+final class BusinessAdvisorSnapshot
+{
+    public const FOCUSES = ['all', 'sales', 'cash', 'inventory', 'production', 'procurement', 'staff'];
+
+    public function __construct(
+        private readonly AiBusinessToolRegistry $tools,
+        private readonly CashBoxReportService $cash,
+        private readonly ProductionReportService $production,
+        private readonly TenantContext $tenant,
+    ) {}
+
+    public function build(User $user, CarbonImmutable $from, CarbonImmutable $to, string $focus): array
+    {
+        $days = (int) $from->diffInDays($to) + 1;
+        $previousFrom = $from->subDays($days);
+        $previousTo = $from->subDay();
+        $blocks = [];
+        $selected = fn (string ...$keys): bool => $focus === 'all' || in_array($focus, $keys, true);
+        $reports = WorkspaceFeaturePermissions::allows($user, 'reports.view');
+
+        foreach ([
+            ['sales', 'sale_invoice', 'finance.sales.view', '/app/invoices', '/app/reports/ar-aging', 'sales'],
+            ['purchases', 'purchase_invoice', 'finance.purchases.view', '/app/invoices/purchases', '/app/reports/ap-aging', 'procurement'],
+        ] as [$key, $kind, $permission, $source, $agingSource, $section]) {
+            if (! $selected($section, 'cash') || ! FinanceAuthorization::allows($user, $permission)) {
+                continue;
+            }
+
+            $current = $this->invoices($kind, $from, $to);
+            $previous = $this->invoices($kind, $previousFrom, $previousTo);
+            $metrics = [];
+            foreach ($current->keys()->merge($previous->keys())->unique()->sort() as $currency) {
+                $metrics[] = $this->metric('invoice_count', $current->get($currency)?->invoice_count ?? 0, $previous->get($currency)?->invoice_count ?? 0, $currency.' invoices');
+                $metrics[] = $this->metric('invoiced_total', $current->get($currency)?->invoiced_total ?? 0, $previous->get($currency)?->invoiced_total ?? 0, $currency);
+            }
+            $blocks[] = $this->block($key, $source, 'period', $metrics, 'Issued invoice totals, not net revenue, profit or cash receipts.');
+            $overdue = FinancialDocument::query()
+                ->where('organization_id', $this->tenant->id())
+                ->where('kind', $kind)
+                ->whereIn('status', ['issued', 'partially_paid', 'overpaid'])
+                ->whereDate('due_date', '<', today())
+                ->where('balance_due', '>', 0)
+                ->groupBy('currency')
+                ->selectRaw('currency, count(*) as invoice_count, sum(balance_due) as outstanding')
+                ->orderBy('currency')->get();
+            $metrics = [];
+            foreach ($overdue as $row) {
+                $metrics[] = $this->metric('overdue_count', $row->invoice_count, null, $row->currency.' invoices');
+                $metrics[] = $this->metric('overdue_balance', $row->outstanding, null, $row->currency);
+            }
+            $blocks[] = $this->block($key.'_overdue', $reports ? $agingSource : $source, 'current', $metrics, 'Current overdue issued invoices with a positive unpaid balance, not the full party balance.');
+        }
+
+        if ($selected('cash') && $reports && FinanceAuthorization::allows($user, 'finance.cash.view')) {
+            $current = $this->cash->forRange($from, $to);
+            $previous = $this->cash->forRange($previousFrom, $previousTo);
+            $metrics = [];
+            foreach (['opening', 'incoming', 'outgoing', 'net', 'closing', 'pending_in', 'pending_out'] as $key) {
+                $metrics[] = $this->metric('cash_'.$key, $current[$key], $previous[$key], $current['currency']);
+            }
+            $blocks[] = $this->block('cash', '/app/reports/cash-box', 'period', $metrics, 'Recorded cash-box balance in organization currency; not bank balance. Pending cheque positions use current cheque status rather than historical clearing dates.');
+        }
+
+        if ($selected('inventory') && $this->tools->available($user, 'inventory_status')) {
+            $data = $this->tools->execute($user, 'inventory_status', ['limit' => 1])['metrics'];
+            $blocks[] = $this->block('inventory', '/app/inventory/intelligence', 'current', array_map(
+                fn (string $key): array => $this->metric($key, $data[$key], null, 'products'),
+                ['tracked_products', 'low_stock_products', 'out_of_stock_products'],
+            ), 'Current available stock (on hand minus reserved), not historical stock. No monetary valuation or mixed-unit quantities.');
+        }
+
+        if ($selected('staff') && $this->tools->available($user, 'staff_summary')) {
+            $data = $this->tools->execute($user, 'staff_summary', [])['totals'];
+            $blocks[] = $this->block('staff', '/app/staff/directory', 'current', array_map(
+                fn (string $key): array => $this->metric($key, $data[$key], null, 'employees'),
+                ['employees', 'active', 'inactive', 'without_department'],
+            ), 'Current headcounts only; no individual employee records, payroll or productivity conclusions.');
+        }
+
+        if ($selected('production') && $reports && WorkspaceFeaturePermissions::allows($user, 'production.runs.view')) {
+            $current = $this->production->forRange($from, $to)['totals'];
+            $previous = $this->production->forRange($previousFrom, $previousTo)['totals'];
+            $blocks[] = $this->block('production', '/app/reports/production', 'period', [
+                $this->metric('production_runs', $current['runs'], $previous['runs'], 'runs'),
+                $this->metric('production_products', $current['products'], $previous['products'], 'products'),
+            ], 'Posted and unreversed outputs only. Run counts do not measure efficiency, output volume, waste or profit.');
+        }
+
+        if ($selected('procurement') && WorkspaceFeaturePermissions::allows($user, 'finance.tenders.view')) {
+            $base = DB::table('procurement_tenders')->where('organization_id', $this->tenant->id());
+            $current = (clone $base)->whereDate('created_at', '>=', $from)->whereDate('created_at', '<=', $to);
+            $previous = (clone $base)->whereDate('created_at', '>=', $previousFrom)->whereDate('created_at', '<=', $previousTo);
+            $blocks[] = $this->block('procurement', '/app/purchases/tenders', 'period', [
+                $this->metric('tenders_created', $current->count(), $previous->count(), 'tenders'),
+            ], 'Tender creation counts; no sealed offers, supplier details or award terms.');
+            $blocks[] = $this->block('tenders_current', '/app/purchases/tenders', 'current', [
+                $this->metric('open_tenders', (clone $base)->where('status', 'open')->count(), null, 'tenders'),
+                $this->metric('expired_open_tenders', (clone $base)->where('status', 'open')->whereDate('deadline', '<', today())->count(), null, 'tenders'),
+            ], 'Current open tenders and open tenders past deadline.');
+        }
+
+        return [
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'previous_from' => $previousFrom->toDateString(),
+            'previous_to' => $previousTo->toDateString(),
+            'as_of' => now()->toIso8601String(),
+            'focus' => $focus,
+            'blocks' => $blocks,
+            ...BusinessAdvisorSignals::fromBlocks($blocks),
+            'limitations' => [
+                'Only selected sources the current user may access are included. Missing blocks are not zero.',
+                'Empty invoice groups mean no matching records, not proof of a complete ledger.',
+                'No cross-currency summing, net profit, bank reconciliation, full general ledger, forecasts or historical inventory/workforce positions in this review.',
+            ],
+        ];
+    }
+
+    private function invoices(string $kind, CarbonImmutable $from, CarbonImmutable $to)
+    {
+        return FinancialDocument::query()
+            ->where('organization_id', $this->tenant->id())
+            ->where('kind', $kind)
+            ->whereIn('status', ['issued', 'partially_paid', 'paid', 'overpaid'])
+            ->where('issue_date', '>=', $from->toDateString())
+            ->where('issue_date', '<', $to->addDay()->toDateString())
+            ->groupBy('currency')
+            ->selectRaw('currency, count(*) as invoice_count, sum(total) as invoiced_total')
+            ->get()->keyBy('currency');
+    }
+
+    private function metric(string $key, int|float|string $current, int|float|string|null $previous, string $unit): array
+    {
+        return ['key' => $key, 'current' => (float) $current, 'previous' => $previous === null ? null : (float) $previous, 'unit' => $unit];
+    }
+
+    private function block(string $key, string $source, string $timing, array $metrics, string $note): array
+    {
+        return compact('key', 'source', 'timing', 'metrics', 'note');
+    }
+}
