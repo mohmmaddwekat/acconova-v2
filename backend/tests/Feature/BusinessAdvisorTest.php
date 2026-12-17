@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -103,6 +104,66 @@ class BusinessAdvisorTest extends TestCase
         } else {
             $response->assertForbidden();
         }
+    }
+
+    public function test_saved_review_is_opt_in_encrypted_private_and_source_permissions_are_rechecked(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Saved review workspace');
+        $this->actingInWorkspace($owner, $organization);
+        $this->invoice('12.34');
+        $period = ['from' => today()->toDateString(), 'to' => today()->toDateString(), 'focus' => 'sales', 'language' => 'en'];
+        $this->configureProvider();
+        Http::fake([
+            'https://ai.example.test/*' => Http::response([
+                'model' => 'advisor-test-model',
+                'choices' => [['message' => ['content' => 'Sensitive synthetic review.']]],
+                'usage' => ['prompt_tokens' => 40, 'completion_tokens' => 12, 'total_tokens' => 52],
+            ]),
+        ]);
+        $api = '/api/ai/business-advisor';
+        $this->postJson($api, $period)->assertOk()->assertJsonPath('data.review_id', null);
+        $this->assertDatabaseCount('business_advisor_reviews', 0);
+        $id = (int) $this->postJson($api, $period + ['save_review' => true])->assertOk()->json('data.review_id');
+        $this->assertGreaterThan(0, $id);
+        $row = DB::table('business_advisor_reviews')->where('id', $id)->first();
+        $this->assertStringNotContainsString('Sensitive synthetic review', $row->encrypted_payload);
+        $this->assertStringNotContainsString('12.34', $row->encrypted_payload);
+        $this->getJson($api.'/history')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $id);
+        $this->getJson($api.'/history/'.$id)->assertOk()->assertJsonPath('data.analysis', 'Sensitive synthetic review.')
+            ->assertJsonPath('data.evidence.blocks.0.metrics.1.current', 12.34);
+        $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $owner->id, 'action' => 'opened']);
+
+        $colleague = User::factory()->create();
+        $organization->users()->attach($colleague->id, ['role' => 'admin']);
+        $this->actingInWorkspace($colleague, $organization);
+        $this->getJson($api.'/history')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($api.'/history/'.$id)->assertNotFound();
+        $this->deleteJson($api.'/history/'.$id)->assertNotFound();
+
+        $other = Organization::create(['name' => 'Other review organization']);
+        $other->users()->attach($owner->id, ['role' => 'owner']);
+        $this->actingInWorkspace($owner, $other);
+        $this->getJson($api.'/history/'.$id)->assertNotFound();
+
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Restricted AI history', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode(['ai.assistant.use', 'ai.business_data.use', 'ai.business_advisor.history'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $owner->id)
+            ->update(['role' => 'employee', 'workspace_role_id' => $role]);
+        WorkspacePermissions::flushCustomCache();
+        $this->actingInWorkspace($owner, $organization);
+        $this->getJson($api.'/history')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($api.'/history/'.$id)->assertForbidden();
+        Http::assertSentCount(2);
+
+        // Even after losing source permissions, the creator may remove the saved
+        // record without reading it again; the audit retains only the event.
+        $this->deleteJson($api.'/history/'.$id)->assertOk();
+        $this->assertDatabaseMissing('business_advisor_reviews', ['id' => $id]);
+        $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $owner->id, 'action' => 'deleted']);
+        $this->assertDatabaseCount('financial_documents', 1);
     }
 
     private function order(Organization $organization, string $number, int $price, string $currency): void
