@@ -6,6 +6,7 @@ use App\Models\FinancialDocument;
 use App\Models\User;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Reports\CashBoxReportService;
+use App\Services\Reports\OrderFlowReportService;
 use App\Services\Reports\ProductionReportService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
@@ -19,6 +20,7 @@ final class BusinessAdvisorSnapshot
     public function __construct(
         private readonly AiBusinessToolRegistry $tools,
         private readonly CashBoxReportService $cash,
+        private readonly OrderFlowReportService $orderFlow,
         private readonly ProductionReportService $production,
         private readonly TenantContext $tenant,
     ) {}
@@ -73,6 +75,27 @@ final class BusinessAdvisorSnapshot
                 $metrics[] = $this->metric('cash_'.$key, $current[$key], $previous[$key], $current['currency']);
             }
             $blocks[] = $this->block('cash', '/app/reports/cash-box', 'period', $metrics, 'Recorded cash-box balance in organization currency; not bank balance. Pending cheque positions use current cheque status rather than historical clearing dates.');
+        }
+
+        foreach ([
+            ['sales_order_flow', 'sales_order', 'sales', 'operations.sales_orders.view', '/app/reports/order-flow/sales'],
+            ['purchase_order_flow', 'purchase_order', 'procurement', 'operations.purchase_orders.view', '/app/reports/order-flow/purchases'],
+        ] as [$key, $kind, $section, $permission, $source]) {
+            if (! $selected($section) || ! $reports || ! WorkspaceFeaturePermissions::allows($user, $permission)) {
+                continue;
+            }
+
+            $data = $this->orderFlow->forRange($kind, $from, $to, includeRows: false);
+            $metrics = [];
+            foreach (['active_orders', 'awaiting', 'overdue', 'without_expected_date', 'uninvoiced', 'missing_lines'] as $total) {
+                $metrics[] = $this->metric('order_'.$total, $data['totals'][$total], null, 'orders');
+            }
+            foreach ($data['currencies'] as $row) {
+                foreach (['ordered_value', 'awaiting_value', 'overdue_value', 'uninvoiced_value'] as $value) {
+                    $metrics[] = $this->metric('order_'.$value, $row[$value], null, $row['currency']);
+                }
+            }
+            $blocks[] = $this->block($key, $source, 'current', $metrics, 'Current fulfillment and billing status of orders issued in the selected date range, not historical status. Excludes draft and cancelled orders; values use agreed order-line prices, not cash, revenue, expenses or profit.');
         }
 
         if ($selected('inventory') && $this->tools->available($user, 'inventory_status')) {
