@@ -1085,6 +1085,13 @@ final class WorkspaceFeaturePermissions
                         'legacy' => ['finance.sales.view', 'finance.purchases.view', 'finance.cash.view'],
                     ],
                     [
+                        'key' => 'reports.ledger_activity.view',
+                        'label_ar' => 'عرض حقوق الملكية وحركة حسابات الأستاذ',
+                        'label_en' => 'View equity and ledger account activity',
+                        'depends' => ['reports.view', 'finance.cash.view', 'finance.sales.view', 'finance.purchases.view'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
                         'key' => 'reports.builder.view',
                         'label_ar' => 'عرض التقارير المخصصة',
                         'label_en' => 'View custom reports',
