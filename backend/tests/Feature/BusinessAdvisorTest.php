@@ -24,11 +24,11 @@ class BusinessAdvisorTest extends TestCase
     {
         [$foreign, $otherOrganization] = $this->workspace('owner', 'Other workspace');
         $this->actingInWorkspace($foreign, $otherOrganization);
-        $this->invoice('986543.21');
+        $this->invoice('98.76');
 
         [$owner, $organization] = $this->workspace('owner', 'My workspace');
         $this->actingInWorkspace($owner, $organization);
-        $this->invoice('1234.56');
+        $this->invoice('12.34');
         $period = ['from' => today()->subDays(2)->toDateString(), 'to' => today()->toDateString(), 'focus' => 'sales'];
 
         Http::preventStrayRequests();
@@ -36,7 +36,7 @@ class BusinessAdvisorTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.blocks.0.key', 'sales')
             ->assertJsonPath('data.blocks.0.metrics.0.current', 1)
-            ->assertJsonPath('data.blocks.0.metrics.1.current', 1234.56)
+            ->assertJsonPath('data.blocks.0.metrics.1.current', 12.34)
             ->assertJsonPath('data.blocks.0.metrics.1.previous', 0)
             ->assertJsonPath('data.previous_to', today()->subDays(3)->toDateString())
             ->assertJsonCount(2, 'data.blocks');
@@ -55,14 +55,14 @@ class BusinessAdvisorTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.analysis', 'Review of recorded sales.')
             ->assertJsonPath('data.total_tokens', 52)
-            ->assertJsonPath('data.evidence.blocks.0.metrics.1.current', 1234.56);
+            ->assertJsonPath('data.evidence.blocks.0.metrics.1.current', 12.34);
 
         Http::assertSentCount(1);
         Http::assertSent(function ($request): bool {
             $body = json_encode($request['messages'], JSON_THROW_ON_ERROR);
 
-            return str_contains($body, '1234.56')
-                && ! str_contains($body, '986543.21')
+            return str_contains($body, '12.34')
+                && ! str_contains($body, '98.76')
                 && ! str_contains($body, 'Confidential customer name')
                 && str_contains($body, 'read-only business advisor');
         });
