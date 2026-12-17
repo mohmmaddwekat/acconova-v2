@@ -285,11 +285,20 @@ Route::middleware([
                 'ai.assistant.use',
             );
 
-            return Inertia::render('AiAssistant');
+            return Inertia::render('AiAssistant', [
+                'canBusinessAdvisor' => WorkspaceFeaturePermissions::allows($request->user(), 'ai.business_data.use'),
+            ]);
         },
     )
         ->middleware(ResolveOrganization::class)
         ->name('app.ai');
+
+    Route::get('/app/ai/business-advisor', function (Request $request) {
+        WorkspaceFeaturePermissions::authorize($request->user(), 'ai.assistant.use');
+        WorkspaceFeaturePermissions::authorize($request->user(), 'ai.business_data.use');
+
+        return Inertia::render('BusinessAdvisor');
+    })->middleware(ResolveOrganization::class)->name('app.ai.business-advisor');
 
     Route::get('/app/profile', fn () => Inertia::render('Profile'))->name('app.profile');
     Route::get('/app/people/{user}', fn (int $user) => Inertia::render('PublicProfile', ['userId' => $user]))

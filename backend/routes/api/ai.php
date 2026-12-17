@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AI\AiAssistantController;
+use App\Http\Controllers\AI\BusinessAdvisorController;
 use App\Http\Controllers\AI\AiUsageController;
 use App\Http\Controllers\AI\SmartImportDraftController;
 use App\Http\Controllers\AI\SmartImportProgressController;
@@ -15,6 +16,8 @@ Route::middleware([
 ])
     ->prefix('api/ai')
     ->group(function (): void {
+        Route::get('business-advisor', [BusinessAdvisorController::class, 'evidence']);
+        Route::post('business-advisor', [BusinessAdvisorController::class, 'analyze'])->middleware('throttle:10,1');
         Route::get('status', [AiAssistantController::class, 'status']);
         Route::get('usage', AiUsageController::class);
         Route::get('conversations', [AiAssistantController::class, 'index']);
