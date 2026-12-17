@@ -9,7 +9,7 @@ import {
 } from '@/lib/ai-image';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import {
     BarChart3,
     Bot,
@@ -109,7 +109,7 @@ type ImportDraft = {
 const outlineButton =
     'inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--ac-line)] bg-transparent px-3 py-2 text-xs font-semibold text-[var(--ac-text)] transition hover:border-[var(--ac-accent)] hover:bg-[var(--ac-button-hover-bg)] disabled:cursor-not-allowed disabled:opacity-45';
 
-export default function AiAssistant() {
+export default function AiAssistant({ canBusinessAdvisor = false }: { canBusinessAdvisor?: boolean }) {
     const locale = useLocale();
     const ar = locale === 'ar';
     const [status, setStatus] = useState<AiStatus | null>(null);
@@ -585,6 +585,10 @@ export default function AiAssistant() {
                         </div>
 
                         <div className="flex flex-wrap gap-2">
+                            {canBusinessAdvisor && <Link href="/app/ai/business-advisor" className={outlineButton}>
+                                <BarChart3 size={15} />
+                                {ar ? 'مستشار الأعمال' : 'Business Advisor'}
+                            </Link>}
                             <button
                                 type="button"
                                 onClick={() => newConversation('chat')}
