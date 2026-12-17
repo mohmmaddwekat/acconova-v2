@@ -11,6 +11,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -99,7 +100,7 @@ final class ContractController extends Controller
             }
 
             $id = DB::table('procurement_contracts')->insertGetId([
-                'organization_id' => $this->org(), 'number' => 'TEMP-'.\Illuminate\Support\Str::uuid(),
+                'organization_id' => $this->org(), 'number' => 'TEMP-'.Str::uuid(),
                 'tender_id' => $tenderId, 'supplier_id' => $supplier, 'currency' => $currency, 'value' => $value,
                 'title' => $input['title'], 'reference' => $input['reference'] ?? null,
                 'starts_on' => $input['starts_on'], 'ends_on' => $input['ends_on'], 'notice_days' => $input['notice_days'],

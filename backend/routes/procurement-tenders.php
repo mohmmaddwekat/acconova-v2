@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Controllers\Procurement\TenderController;
 use App\Http\Controllers\Procurement\ContractController;
+use App\Http\Controllers\Procurement\TenderController;
 use App\Http\Controllers\Reports\ProcurementReportController;
 use App\Http\Middleware\AuthorizePagePermission;
 use App\Http\Middleware\RequireActiveSubscription;
