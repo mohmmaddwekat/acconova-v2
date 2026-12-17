@@ -57,6 +57,7 @@ export default function ReportsIndex() {
     const canSales = allowed('finance.sales.view');
     const canPurchases = allowed('finance.purchases.view');
     const canCash = allowed('finance.cash.view');
+    const canTenders = allowed('finance.tenders.view');
 
     const [period, setPeriod] = useState<PeriodKey>('this_month');
     const [range, setRange] = useState<PeriodRange>(() => periodRange('this_month'));
@@ -117,6 +118,7 @@ export default function ReportsIndex() {
             title: text('المبيعات', 'Sales'),
             icon: ShoppingBag,
             links: [
+                { title: text('تنفيذ وفوترة أوامر البيع', 'Sales order fulfillment & invoicing'), question: text('أي أوامر بيع متأخرة أو منفذة ولم تُفوتر؟', 'Which sales orders are overdue or fulfilled but not invoiced?'), href: '/app/reports/order-flow/sales', visible: canViewReports && allowed('operations.sales_orders.view') },
                 { title: text('تقرير المبيعات', 'Sales report'), question: text('كم بعت؟ ولمن؟ وكم أعطيت من خصم؟', 'How much did I sell, to whom, and how much discount did I give?'), href: '/app/reports/sales', visible: canViewReports },
                 { title: text('الخصومات', 'Discounts'), question: text('كم أعطيت من خصم؟ ولمن؟', 'How much discount did I give, and to whom?'), href: '/app/reports/discounts', visible: canViewReports },
                 { title: text('فواتير البيع', 'Sales invoices'), question: text('كل فواتير البيع وحالة دفعها', 'Every sales invoice and whether it is paid'), href: '/app/invoices', visible: canSales },
@@ -135,6 +137,14 @@ export default function ReportsIndex() {
                 { title: text('الميزانية', 'Balance sheet'), question: text('ماذا تملك وماذا عليك، مع الأرصدة الافتتاحية للحسابات', 'What you own and owe, with the opening balances of the accounts'), href: '/app/reports/balance-sheet', visible: canViewReports },
                 { title: text('ميزان المراجعة', 'Trial balance'), question: text('الرصيد الافتتاحي والحركة والختامي لكل حساب، ومنه إلى القيود والمستندات', 'Opening, movement and closing for every account, down to the entries and documents'), href: '/app/reports/trial-balance', visible: canViewReports },
                 { title: text('فحص تطابق الذمم مع الأستاذ', 'Receivables against the ledger'), question: text('هل أرصدة العملاء والموردين تساوي حساباتهم في الأستاذ؟', 'Do customer and supplier balances match their ledger accounts?'), href: '/app/reports/ledger-reconciliation', visible: canViewReports },
+            ],
+        },
+        {
+            title: text('المشتريات والمناقصات', 'Procurement & tenders'),
+            icon: ShoppingBag,
+            links: [
+                { title: text('استلام وفوترة أوامر الشراء', 'Purchase order receiving & invoicing'), question: text('ما الالتزامات المفتوحة والطلبات المتأخرة والمستلمة دون فواتير؟', 'What is still awaiting receipt, overdue, or received but not invoiced?'), href: '/app/reports/order-flow/purchases', visible: canViewReports && allowed('operations.purchase_orders.view') },
+                { title: text('أداء المناقصات والموردين', 'Tender & supplier participation'), question: text('كم طلباً ترسّى؟ وما نسبة استجابة الموردين والفرق عن الميزانية؟', 'How many tenders were awarded, supplier response rates and budget variances?'), href: '/app/reports/procurement', visible: canViewReports && canTenders },
             ],
         },
         {
