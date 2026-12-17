@@ -1,4 +1,5 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import type { AppPageProps } from '@/types/app';
 import { useEffect, useState, type FormEvent } from 'react';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
@@ -22,6 +23,9 @@ const blank = (): Draft => ({requisition_id:null,type:'rfp',title:'',requirement
 
 export default function Tenders() {
     const ar = useLocale() === 'ar';
+    const organization = usePage<AppPageProps>().props.workspace.activeOrganization;
+    const canContracts = organization?.permissions?.includes('finance.contracts.view') ?? ['owner','admin'].includes(organization?.role ?? '');
+
     const text = (a:string,e:string)=>ar?a:e;
     const [data,setData]=useState<Data|null>(null);
     const [current,setCurrent]=useState<number|null>(()=>Number(new URLSearchParams(window.location.search).get('tender'))||null);
@@ -72,7 +76,7 @@ export default function Tenders() {
         <main className="mx-auto max-w-[1680px] space-y-5 p-3 text-[var(--ac-text)] sm:p-6" dir={ar?'rtl':'ltr'}>
             <header className="flex flex-wrap items-center justify-between gap-3">
                 <div><Link href="/app/finance" className="text-sm text-[var(--ac-accent)]">{text('المالية والمشتريات','Finance & purchases')}</Link><h1 className="mt-1 text-2xl font-semibold sm:text-3xl">{text('المناقصات وطلبات العروض','Tenders & RFx')}</h1></div>
-                <div className="flex flex-wrap gap-2"><Link href="/app/purchases/requisitions" className={btn}>{text('طلبات الشراء','Requisitions')}</Link><Link href="/app/purchases/orders" className={btn}>{text('أوامر الشراء','Purchase orders')}</Link>{data?.can_manage&&<button className={primary} type="button" disabled={busy} onClick={()=>{setDraft(blank());setEditing(null);setCurrent(null);setError('');}}>+ {text('طلب جديد','New tender')}</button>}</div>
+                <div className="flex flex-wrap gap-2">{canContracts&&<Link href="/app/purchases/contracts" className={btn}>{text('العقود والالتزامات','Contracts & obligations')}</Link>}<Link href="/app/purchases/requisitions" className={btn}>{text('طلبات الشراء','Requisitions')}</Link><Link href="/app/purchases/orders" className={btn}>{text('أوامر الشراء','Purchase orders')}</Link>{data?.can_manage&&<button className={primary} type="button" disabled={busy} onClick={()=>{setDraft(blank());setEditing(null);setCurrent(null);setError('');}}>+ {text('طلب جديد','New tender')}</button>}</div>
             </header>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[['',text('إجمالي الطلبات','Total tenders')],['open',text('مفتوحة','Open')],['closed',text('بانتظار التقييم','In evaluation')],['awarded',text('تمت الترسية','Awarded')]].map(([key,label])=><button key={key} className={card+' text-start'} onClick={()=>setStatus(key)}><div className="text-sm text-[var(--ac-text-muted)]">{label}</div><div className="mt-2 text-2xl font-semibold">{data?.data.filter(t=>!key||t.status===key).length??'—'}</div></button>)}</div>
             {error&&<div role="alert" className={card+' border-red-400 text-sm text-red-500'}>{error}</div>}
