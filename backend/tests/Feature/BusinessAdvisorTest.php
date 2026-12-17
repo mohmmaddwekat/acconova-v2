@@ -111,6 +111,11 @@ class BusinessAdvisorTest extends TestCase
         [$owner, $organization] = $this->workspace('owner', 'Saved review workspace');
         $this->actingInWorkspace($owner, $organization);
         $this->invoice('12.34');
+
+        // Use a mutable non-owner membership to exercise permission revocation.
+        $author = User::factory()->create();
+        $organization->users()->attach($author->id, ['role' => 'admin']);
+        $this->actingInWorkspace($author, $organization);
         $period = ['from' => today()->toDateString(), 'to' => today()->toDateString(), 'focus' => 'sales', 'language' => 'en'];
         $this->configureProvider();
         Http::fake([
@@ -131,7 +136,7 @@ class BusinessAdvisorTest extends TestCase
         $this->getJson($api.'/history')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $id);
         $this->getJson($api.'/history/'.$id)->assertOk()->assertJsonPath('data.analysis', 'Sensitive synthetic review.')
             ->assertJsonPath('data.evidence.blocks.0.metrics.1.current', 12.34);
-        $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $owner->id, 'action' => 'opened']);
+        $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $author->id, 'action' => 'opened']);
 
         $colleague = User::factory()->create();
         $organization->users()->attach($colleague->id, ['role' => 'admin']);
@@ -141,8 +146,8 @@ class BusinessAdvisorTest extends TestCase
         $this->deleteJson($api.'/history/'.$id)->assertNotFound();
 
         $other = Organization::create(['name' => 'Other review organization']);
-        $other->users()->attach($owner->id, ['role' => 'owner']);
-        $this->actingInWorkspace($owner, $other);
+        $other->users()->attach($author->id, ['role' => 'owner']);
+        $this->actingInWorkspace($author, $other);
         $this->getJson($api.'/history/'.$id)->assertNotFound();
 
         $role = DB::table('workspace_roles')->insertGetId([
@@ -150,10 +155,10 @@ class BusinessAdvisorTest extends TestCase
             'permissions' => json_encode(['ai.assistant.use', 'ai.business_data.use', 'ai.business_advisor.history'], JSON_THROW_ON_ERROR),
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $owner->id)
+        DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $author->id)
             ->update(['role' => 'employee', 'workspace_role_id' => $role]);
         WorkspacePermissions::flushCustomCache();
-        $this->actingInWorkspace($owner, $organization);
+        $this->actingInWorkspace($author, $organization);
         $this->getJson($api.'/history')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($api.'/history/'.$id)->assertForbidden();
         Http::assertSentCount(2);
@@ -162,7 +167,7 @@ class BusinessAdvisorTest extends TestCase
         // record without reading it again; the audit retains only the event.
         $this->deleteJson($api.'/history/'.$id)->assertOk();
         $this->assertDatabaseMissing('business_advisor_reviews', ['id' => $id]);
-        $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $owner->id, 'action' => 'deleted']);
+        $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $author->id, 'action' => 'deleted']);
         $this->assertDatabaseCount('financial_documents', 1);
     }
 
