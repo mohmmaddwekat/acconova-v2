@@ -57,6 +57,7 @@ export default function ReportsIndex() {
     const canSales = allowed('finance.sales.view');
     const canPurchases = allowed('finance.purchases.view');
     const canCash = allowed('finance.cash.view');
+    const canTenders = allowed('finance.tenders.view');
 
     const [period, setPeriod] = useState<PeriodKey>('this_month');
     const [range, setRange] = useState<PeriodRange>(() => periodRange('this_month'));
@@ -135,6 +136,13 @@ export default function ReportsIndex() {
                 { title: text('الميزانية', 'Balance sheet'), question: text('ماذا تملك وماذا عليك، مع الأرصدة الافتتاحية للحسابات', 'What you own and owe, with the opening balances of the accounts'), href: '/app/reports/balance-sheet', visible: canViewReports },
                 { title: text('ميزان المراجعة', 'Trial balance'), question: text('الرصيد الافتتاحي والحركة والختامي لكل حساب، ومنه إلى القيود والمستندات', 'Opening, movement and closing for every account, down to the entries and documents'), href: '/app/reports/trial-balance', visible: canViewReports },
                 { title: text('فحص تطابق الذمم مع الأستاذ', 'Receivables against the ledger'), question: text('هل أرصدة العملاء والموردين تساوي حساباتهم في الأستاذ؟', 'Do customer and supplier balances match their ledger accounts?'), href: '/app/reports/ledger-reconciliation', visible: canViewReports },
+            ],
+        },
+        {
+            title: text('المشتريات والمناقصات', 'Procurement & tenders'),
+            icon: ShoppingBag,
+            links: [
+                { title: text('أداء المناقصات والموردين', 'Tender & supplier participation'), question: text('كم طلباً ترسّى؟ وما نسبة استجابة الموردين والفرق عن الميزانية؟', 'How many tenders were awarded, supplier response rates and budget variances?'), href: '/app/reports/procurement', visible: canViewReports && canTenders },
             ],
         },
         {
