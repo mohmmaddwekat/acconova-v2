@@ -6,6 +6,7 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -25,10 +26,13 @@ class BusinessAdvisorTest extends TestCase
         [$foreign, $otherOrganization] = $this->workspace('owner', 'Other workspace');
         $this->actingInWorkspace($foreign, $otherOrganization);
         $this->invoice('98.76');
+        $this->order($otherOrganization, 'FOREIGN-ORDER', 9999, 'ILS');
 
         [$owner, $organization] = $this->workspace('owner', 'My workspace');
         $this->actingInWorkspace($owner, $organization);
         $this->invoice('12.34');
+        $this->order($organization, 'PRIVATE-ORDER-ILS', 20, 'ILS');
+        $this->order($organization, 'PRIVATE-ORDER-USD', 10, 'USD');
         $period = ['from' => today()->subDays(2)->toDateString(), 'to' => today()->toDateString(), 'focus' => 'sales'];
 
         Http::preventStrayRequests();
@@ -39,7 +43,15 @@ class BusinessAdvisorTest extends TestCase
             ->assertJsonPath('data.blocks.0.metrics.1.current', 12.34)
             ->assertJsonPath('data.blocks.0.metrics.1.previous', 0)
             ->assertJsonPath('data.previous_to', today()->subDays(3)->toDateString())
-            ->assertJsonCount(2, 'data.blocks');
+            ->assertJsonCount(3, 'data.blocks')
+            ->assertJsonPath('data.blocks.2.key', 'sales_order_flow')
+            ->assertJsonPath('data.blocks.2.timing', 'current')
+            ->assertJsonPath('data.blocks.2.metrics.0.current', 2)
+            ->assertJsonPath('data.blocks.2.metrics.2.current', 2)
+            ->assertJsonPath('data.blocks.2.metrics.6.unit', 'ILS')
+            ->assertJsonPath('data.blocks.2.metrics.6.current', 200)
+            ->assertJsonPath('data.blocks.2.metrics.10.unit', 'USD')
+            ->assertJsonPath('data.blocks.2.metrics.10.current', 100);
 
         Http::assertNothingSent();
         $this->configureProvider();
@@ -64,6 +76,9 @@ class BusinessAdvisorTest extends TestCase
             return str_contains($body, '12.34')
                 && ! str_contains($body, '98.76')
                 && ! str_contains($body, 'Confidential customer name')
+                && ! str_contains($body, 'PRIVATE-ORDER')
+                && ! str_contains($body, 'FOREIGN-ORDER')
+                && ! str_contains($body, '99990')
                 && str_contains($body, 'read-only business advisor');
         });
         $this->assertDatabaseCount('financial_documents', 2);
@@ -88,6 +103,25 @@ class BusinessAdvisorTest extends TestCase
         } else {
             $response->assertForbidden();
         }
+    }
+
+    private function order(Organization $organization, string $number, int $price, string $currency): void
+    {
+        $party = (int) $this->postJson('/api/parties', [
+            'type' => 'company', 'company_name' => 'Confidential order customer', 'roles' => ['customer'],
+        ])->assertCreated()->json('data.id');
+        $id = DB::table('trade_documents')->insertGetId([
+            'organization_id' => $organization->id, 'party_id' => $party,
+            'kind' => 'sales_order', 'number' => $number, 'status' => 'partial_invoiced',
+            'issue_date' => today()->toDateString(), 'expected_on' => today()->subDay()->toDateString(),
+            'currency' => $currency, 'total' => 10 * $price, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('trade_document_lines')->insert([
+            'organization_id' => $organization->id, 'trade_document_id' => $id,
+            'description' => 'Synthetic item', 'quantity' => 10, 'unit_price' => $price,
+            'fulfilled_quantity' => 5, 'invoiced_quantity' => 2, 'affects_inventory' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
     }
 
     private function invoice(string $price): void
