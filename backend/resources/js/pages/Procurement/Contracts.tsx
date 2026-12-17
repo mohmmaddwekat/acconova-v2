@@ -1,0 +1,131 @@
+import { Head, Link } from '@inertiajs/react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { AppShell } from '@/layouts/AppShell';
+import { useLocale } from '@/lib/i18n';
+import { apiRequest } from '@/lib/http';
+import { FileText } from 'lucide-react';
+
+type Obligation = { id: number; title: string; due_on: string; status: string; resolution: string | null };
+type RecordRow = { id: number; number: string; title: string; supplier_id: number; supplier_name: string; tender_id: number | null; tender_number: string | null; currency: string; value: string; reference: string | null; starts_on: string; ends_on: string; notice_days: number; status: string; notes: string | null; status_reason: string | null; expiring: boolean; late_obligations: number; obligations: Obligation[] };
+type Tender = { id: number; number: string; title: string; currency: string; total: string; supplier_id: number };
+type Data = { data: RecordRow[]; eligible_tenders: Tender[]; suppliers: { id: number; name: string; company_name: string | null }[]; currency: string; can_manage: boolean; can_activate: boolean; truncated: boolean };
+type Draft = { tender_id: string; supplier_id: string; title: string; reference: string; value: string; starts_on: string; ends_on: string; notice_days: number; notes: string };
+
+const api = '/api/procurement/contracts';
+const card = 'rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 sm:p-5';
+const input = 'mt-1 w-full rounded-lg border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 py-2 text-sm text-[var(--ac-text)]';
+const button = 'inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 py-2 text-sm font-medium disabled:opacity-45';
+const primary = button + ' border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]';
+const blank = (): Draft => ({tender_id: '', supplier_id: '', title: '', reference: '', value: '', starts_on: '', ends_on: '', notice_days: 30, notes: ''});
+
+export default function Contracts() {
+    const ar = useLocale() === 'ar';
+    const t = (a: string, e: string) => ar ? a : e;
+    const [data, setData] = useState<Data | null>(null);
+    const [selected, setSelected] = useState<number | null>(null);
+    const [draft, setDraft] = useState<Draft | null>(null);
+    const [editing, setEditing] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
+    const [filter, setFilter] = useState('all');
+    const [search, setSearch] = useState('');
+    const [obligationTitle, setObligationTitle] = useState('');
+    const [obligationDue, setObligationDue] = useState('');
+    const [reason, setReason] = useState('');
+    const [transition, setTransition] = useState('');
+    const [resolve, setResolve] = useState<{ id: number; status: 'completed' | 'waived' } | null>(null);
+    const [resolution, setResolution] = useState('');
+    const active = data?.data.find(r => r.id === selected);
+    const labels: Record<string, string> = {draft:t('مسودة','Draft'), active:t('نشط','Active'), completed:t('مكتمل','Completed'), cancelled:t('ملغى','Cancelled'), pending:t('معلق','Pending'), waived:t('معفى','Waived')};
+    const money = (v: string, currency: string) => new Intl.NumberFormat(ar ? 'ar' : 'en', {maximumFractionDigits: 4}).format(Number(v)) + ' ' + currency;
+    const reload = async () => {const result=await apiRequest<Data>(api);setData(result);return result;};
+    useEffect(() => {void reload().then(result => {
+        const tender = Number(new URLSearchParams(window.location.search).get('tender'));
+        const found = result.eligible_tenders.find(r => r.id === tender);
+        if (found && result.can_manage) setDraft({...blank(), tender_id: String(found.id), supplier_id: String(found.supplier_id), title: found.title, value: found.total});
+    }).catch(e => setError(e.message));}, []);
+    const action = async (path: string, method: string, body: unknown) => {
+        setBusy(true);setError('');setNotice('');
+        try {
+            const result = await apiRequest<{data:{id:number}}>(api+path,{method,body:JSON.stringify(body)});
+            await reload();setNotice(t('تم الحفظ','Saved'));return result.data.id;
+        } catch (e) {setError(e instanceof Error ? e.message : t('تعذرت العملية','Action failed'));return null;}
+        finally {setBusy(false);}
+    };
+    const open = (id: number) => {setSelected(id);setDraft(null);setEditing(false);setReason('');setTransition('');setResolve(null);setResolution('');setObligationTitle('');setObligationDue('');};
+    const edit = (r: RecordRow) => {
+        setEditing(true);setDraft({tender_id:r.tender_id ? String(r.tender_id) : '',supplier_id:String(r.supplier_id),title:r.title,reference:r.reference??'',value:r.value,starts_on:r.starts_on,ends_on:r.ends_on,notice_days:r.notice_days,notes:r.notes??''});
+    };
+    const patch = (value: Partial<Draft>) => setDraft(old => old ? {...old,...value} : old);
+    const save = async (e: FormEvent) => {
+        e.preventDefault();if(!draft)return;
+        const body={...draft,tender_id:draft.tender_id?Number(draft.tender_id):null,supplier_id:draft.supplier_id?Number(draft.supplier_id):null};
+        const id=await action(editing?'/'+selected:'',editing?'PATCH':'POST',body);
+        if(id)open(id);
+    };
+    const visible = data?.data.filter(r => (filter==='all'||filter===r.status||(filter==='expiring'&&r.expiring)) && (r.number+' '+r.title+' '+r.supplier_name).toLowerCase().includes(search.toLowerCase()))??[];
+
+    return <AppShell><Head title={t('عقود المشتريات','Procurement contracts')}/>
+        <main dir={ar?'rtl':'ltr'} className="mx-auto max-w-[1500px] space-y-4 p-4 text-[var(--ac-text)] sm:p-6">
+            <header className="flex flex-wrap justify-between gap-3">
+                <div><Link href="/app/purchases/tenders" className="text-xs font-semibold text-[var(--ac-accent)]">{t('المناقصات','Tenders')}</Link><h1 className="mt-1 text-2xl font-bold">{t('عقود المشتريات والالتزامات','Procurement contracts & obligations')}</h1><p className="mt-1 text-sm text-[var(--ac-text-muted)]">{t('تابع العقد بعد الترسية، وتجديده والتزاماته ومواعيد التنفيذ.','Track agreements after award, renewal dates and obligations.')}</p></div>
+                {data?.can_manage && <button disabled={busy} className={primary} onClick={()=>{setSelected(null);setEditing(false);setDraft(blank());}}>+ {t('عقد جديد','New contract')}</button>}
+            </header>
+            {error&&<p role="alert" className={card+' border-red-500/40 text-sm'}>{error}</p>}
+            {notice&&<p role="status" className={card+' text-sm text-[var(--ac-accent)]'}>{notice}</p>}
+            {data && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[['all',t('العقود المعروضة','Listed contracts'),data.data.length],['active',t('نشطة','Active'),data.data.filter(r=>r.status==='active').length],['expiring',t('قريبة الانتهاء أو منتهية','Expiring or expired'),data.data.filter(r=>r.expiring).length],['draft',t('مسودات','Drafts'),data.data.filter(r=>r.status==='draft').length]].map(([key,label,value])=><button disabled={busy} key={String(key)} onClick={()=>setFilter(String(key))} className={card+' text-start'}><div className="text-xs text-[var(--ac-text-muted)]">{label}</div><div className="mt-1 text-2xl font-semibold">{value}</div></button>)}
+            </div>}
+            {draft&&<section className={card}>
+                <div className="mb-3 flex justify-between"><h2 className="font-semibold">{editing?t('تعديل المسودة','Edit draft'):t('إنشاء عقد داخلي','Create internal contract record')}</h2><button className={button} disabled={busy} onClick={()=>setDraft(null)}>{t('إلغاء','Cancel')}</button></div>
+                <form onSubmit={save} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {!editing&&<label className="text-xs font-semibold">{t('مناقصة مرسّاة (اختياري)','Awarded tender (optional)')}<select value={draft.tender_id} className={input} onChange={e=>{const found=data?.eligible_tenders.find(r=>r.id===Number(e.target.value));setDraft(found?{...draft,tender_id:String(found.id),supplier_id:String(found.supplier_id),title:found.title,value:found.total}:{...draft,tender_id:'',supplier_id:'',value:''});}}><option value="">{t('عقد مستقل','Standalone contract')}</option>{data?.eligible_tenders.map(r=><option key={r.id} value={r.id}>{r.number} — {r.title}</option>)}</select></label>}
+                    {!editing&&!draft.tender_id&&<label className="text-xs font-semibold">{t('المورد','Supplier')}<select required value={draft.supplier_id} onChange={e=>patch({supplier_id:e.target.value})} className={input}><option value="">{t('اختر المورد','Choose supplier')}</option>{data?.suppliers.map(r=><option key={r.id} value={r.id}>{r.company_name||r.name}</option>)}</select></label>}
+                    <label className="text-xs font-semibold">{t('عنوان العقد','Contract title')}<input required maxLength={180} value={draft.title} onChange={e=>patch({title:e.target.value})} className={input}/></label>
+                    <label className="text-xs font-semibold">{t('مرجع الاتفاقية','Agreement reference')}<input maxLength={120} value={draft.reference} onChange={e=>patch({reference:e.target.value})} className={input}/></label>
+                    <label className="text-xs font-semibold">{t('القيمة المتفق عليها','Agreed value')} ({draft.tender_id?(data?.eligible_tenders.find(r=>r.id===Number(draft.tender_id))?.currency??active?.currency):data?.currency})<input required={!draft.tender_id} disabled={!!draft.tender_id} type="number" min="0" step="0.0001" className={input} value={draft.value} onChange={e=>patch({value:e.target.value})}/></label>
+                    <label className="text-xs font-semibold">{t('بداية العقد','Start date')}<input required type="date" className={input} value={draft.starts_on} onChange={e=>patch({starts_on:e.target.value})}/></label>
+                    <label className="text-xs font-semibold">{t('نهاية العقد','End date')}<input required type="date" min={draft.starts_on} className={input} value={draft.ends_on} onChange={e=>patch({ends_on:e.target.value})}/></label>
+                    <label className="text-xs font-semibold">{t('التنبيه قبل النهاية (أيام)','Renewal notice (days)')}<input type="number" required min={0} max={365} className={input} value={draft.notice_days} onChange={e=>patch({notice_days:Number(e.target.value)})}/></label>
+                    <label className="text-xs font-semibold sm:col-span-2 lg:col-span-3">{t('ملاحظات وشروط','Notes and terms')}<textarea maxLength={10000} rows={3} className={input} value={draft.notes} onChange={e=>patch({notes:e.target.value})}/></label>
+                    <p className="text-xs text-[var(--ac-text-muted)] sm:col-span-2 lg:col-span-3">{t('العقد سجل إداري داخلي، وليس توقيعًا إلكترونيًا أو قيدًا ماليًا. قيمة الترسية والمورد يؤخذان من العرض الفائز عند الربط.','An internal administrative record, not an electronic signature or financial posting. Linked supplier and value come from the winning offer.')}</p>
+                    <button disabled={busy} className={primary} type="submit">{t('حفظ المسودة','Save draft')}</button>
+                </form>
+            </section>}
+            <div className="grid gap-4 xl:grid-cols-[1fr_1.2fr]">
+                <section className={card+' min-w-0'}>
+                    <div className="mb-3 flex flex-wrap gap-2"><input className={input+' mt-0 flex-1'} placeholder={t('ابحث بالعقد أو المورد','Find contract or supplier')} value={search} onChange={e=>setSearch(e.target.value)}/><select className={input+' mt-0 max-w-[180px]'} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">{t('كل الحالات','All statuses')}</option>{['draft','active','completed','cancelled','expiring'].map(key=><option key={key} value={key}>{labels[key]??t('قريب الانتهاء','Expiring')}</option>)}</select></div>
+                    <div className="space-y-2">{visible.map(r=><button disabled={busy} key={r.id} className={'w-full rounded-xl border p-3 text-start '+(selected===r.id?'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]':'border-[var(--ac-line)]')} onClick={()=>open(r.id)}>
+                        <div className="flex justify-between gap-2"><strong className="text-sm">{r.title}</strong><span className="text-xs">{labels[r.status]}</span></div>
+                        <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{r.number} · {r.supplier_name} · {money(r.value,r.currency)}</p>
+                        <p className="mt-1 text-xs">{r.starts_on} — {r.ends_on}{r.expiring&&<span className="ms-2 text-amber-600 dark:text-amber-400">{t('انتبه للتجديد','Review renewal')}</span>}{r.late_obligations>0&&<span className="ms-2 text-red-600 dark:text-red-400">{r.late_obligations} {t('التزامات متأخرة','late obligations')}</span>}</p>
+                    </button>)}</div>
+                    {data&&visible.length===0&&<p className="p-4 text-center text-sm text-[var(--ac-text-muted)]">{t('لا توجد عقود مطابقة','No matching contracts')}</p>}
+                    {data?.truncated&&<p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('القائمة تعرض أحدث 500 عقد فقط.','List limited to the latest 500 contracts.')}</p>}
+                </section>
+                {active?<section className={card+' space-y-4'}>
+                    <div className="flex flex-wrap justify-between gap-2"><div><h2 className="text-lg font-bold">{active.title}</h2><p className="text-xs text-[var(--ac-text-muted)]">{active.number} · {active.supplier_name} · {labels[active.status]}</p></div>{data?.can_manage&&active.status==='draft'&&<button disabled={busy} className={button} onClick={()=>edit(active)}>{t('تعديل','Edit')}</button>}</div>
+                    <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-[var(--ac-text-muted)]">{t('القيمة','Value')}</p><strong>{money(active.value,active.currency)}</strong></div><div><p className="text-xs text-[var(--ac-text-muted)]">{t('مدة العقد','Contract term')}</p><strong>{active.starts_on} — {active.ends_on}</strong></div>{active.reference&&<div>{t('المرجع','Reference')}: {active.reference}</div>}{active.tender_id&&<Link className="text-[var(--ac-accent)]" href={'/app/purchases/tenders?tender='+active.tender_id}>{active.tender_number}</Link>}</div>
+                    {active.notes&&<p className="whitespace-pre-wrap text-sm">{active.notes}</p>}
+                    {active.status_reason&&<p className="text-xs text-[var(--ac-text-muted)]">{t('سبب آخر تغيير للحالة','Latest status reason')}: {active.status_reason}</p>}
+                    <h3 className="font-semibold">{t('الالتزامات والمواعيد','Obligations & deadlines')}</h3>
+                    {active.obligations.map(o=><div key={o.id} className="rounded-xl border border-[var(--ac-line)] p-3">
+                        <div className="flex flex-wrap justify-between gap-2"><div><strong className="text-sm">{o.title}</strong><p className="text-xs text-[var(--ac-text-muted)]">{o.due_on} · {labels[o.status]}</p></div>
+                        {data?.can_manage&&o.status==='pending'&&['draft','active'].includes(active.status)&&<div className="flex gap-1"><button disabled={busy} className={button} onClick={()=>{setResolve({id:o.id,status:'completed'});setResolution('');}}>{t('إكمال','Complete')}</button>{data.can_activate&&<button disabled={busy} className={button} onClick={()=>{setResolve({id:o.id,status:'waived'});setResolution('');}}>{t('إعفاء','Waive')}</button>}</div>}</div>
+                        {o.resolution&&<p className="mt-1 text-xs">{o.resolution}</p>}
+                        {resolve?.id===o.id&&<form className="mt-2 flex flex-wrap gap-2" onSubmit={async e=>{e.preventDefault();if(await action('/'+active.id+'/obligations/'+o.id,'PATCH',{status:resolve.status,resolution})){setResolve(null);setResolution('');}}}><input required maxLength={2000} className={input} placeholder={t('سبب أو تفاصيل التنفيذ','Reason or fulfillment details')} value={resolution} onChange={e=>setResolution(e.target.value)}/><button disabled={busy} className={primary}>{t('تأكيد','Confirm')}</button><button type="button" className={button} disabled={busy} onClick={()=>setResolve(null)}>{t('إلغاء','Cancel')}</button></form>}
+                    </div>)}
+                    {data?.can_manage&&['draft','active'].includes(active.status)&&<form className="grid gap-2 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault();if(await action('/'+active.id+'/obligations','POST',{title:obligationTitle,due_on:obligationDue})){setObligationTitle('');setObligationDue('');}}}>
+                        <label className="text-xs">{t('التزام جديد','New obligation')}<input required maxLength={180} className={input} value={obligationTitle} onChange={e=>setObligationTitle(e.target.value)}/></label><label className="text-xs">{t('موعد الاستحقاق','Due date')}<input required type="date" className={input} value={obligationDue} onChange={e=>setObligationDue(e.target.value)}/></label><button disabled={busy} className={button}>+ {t('إضافة التزام','Add obligation')}</button>
+                    </form>}
+                    {data?.can_activate&&['draft','active'].includes(active.status)&&<form className="space-y-2 border-t border-[var(--ac-line)] pt-3" onSubmit={async e=>{e.preventDefault();if(await action('/'+active.id+'/transition','POST',{status:transition,reason})){setTransition('');setReason('');}}}>
+                        <h3 className="font-semibold">{t('تغيير الحالة الداخلية','Change internal status')}</h3>
+                        <select required className={input} value={transition} onChange={e=>setTransition(e.target.value)}><option value="">{t('اختر إجراء','Choose action')}</option>{(active.status==='draft'?['active','cancelled']:['completed','cancelled']).map(s=><option key={s} value={s}>{labels[s]}</option>)}</select>
+                        <input required maxLength={2000} className={input} placeholder={t('سبب التغيير','Reason for change')} value={reason} onChange={e=>setReason(e.target.value)}/><button disabled={busy} className={primary}>{t('تأكيد الحالة','Confirm status')}</button>
+                    </form>}
+                </section>:<section className={card+' flex min-h-48 items-center justify-center text-sm text-[var(--ac-text-muted)]'}><FileText size={20} className="me-2"/>{t('اختر عقدًا لعرض تفاصيله','Select a contract to view details')}</section>}
+            </div>
+        </main>
+    </AppShell>;
+}
