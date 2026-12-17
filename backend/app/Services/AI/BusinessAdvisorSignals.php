@@ -1,0 +1,81 @@
+<?php
+
+namespace App\Services\AI;
+
+/**
+ * Deterministic signals from the already permission-filtered snapshot.
+ * They are observations, not predictions, risk scores or business benchmarks.
+ */
+final class BusinessAdvisorSignals
+{
+    public static function fromBlocks(array $blocks): array
+    {
+        $signals = [];
+        $scenarios = [];
+
+        foreach ($blocks as $block) {
+            foreach ($block['metrics'] as $metric) {
+                $key = $metric['key'];
+                $value = $metric['current'];
+                $previous = $metric['previous'];
+                $source = $block['source'];
+                $unit = $metric['unit'];
+                $type = match (true) {
+                    $block['key'] === 'sales' && $key === 'invoiced_total' && $previous !== null && $value > $previous => 'sales_growth',
+                    $block['key'] === 'sales' && $key === 'invoiced_total' && $previous !== null && $value < $previous => 'sales_decline',
+                    $block['key'] === 'sales_overdue' && $key === 'overdue_balance' && $value > 0 => 'collect_overdue',
+                    $block['key'] === 'purchases_overdue' && $key === 'overdue_balance' && $value > 0 => 'review_payables',
+                    $key === 'cash_net' && $value < 0 => 'cash_outflow',
+                    $key === 'cash_closing' && $value < 0 => 'negative_cash_box',
+                    $key === 'out_of_stock_products' && $value > 0 => 'stockouts',
+                    $key === 'low_stock_products' && $value > 0 => 'low_stock',
+                    $key === 'expired_open_tenders' && $value > 0 => 'expired_tenders',
+                    default => null,
+                };
+
+                if ($type !== null) {
+                    $signals[] = [
+                        'type' => $type,
+                        'block' => $block['key'],
+                        'metric' => $key,
+                        'severity' => match ($type) {
+                            'sales_growth' => 'positive',
+                            'negative_cash_box', 'cash_outflow', 'stockouts' => 'attention',
+                            default => 'review',
+                        },
+                        'current' => $value,
+                        'previous' => $previous,
+                        'unit' => $unit,
+                        'source' => $source,
+                        'timing' => $block['timing'],
+                        'change_percent' => $previous !== null && $previous > 0
+                            ? round(($value - $previous) / $previous * 100, 2) : null,
+                    ];
+                }
+
+                $scenario = match (true) {
+                    $block['key'] === 'sales_overdue' && $key === 'overdue_balance' && $value > 0 => 'collection',
+                    $block['key'] === 'purchases' && $key === 'invoiced_total' && $value > 0 => 'purchase_reduction',
+                    $block['key'] === 'sales' && $key === 'invoiced_total' && $value > 0 => 'invoice_growth',
+                    default => null,
+                };
+                if ($scenario !== null) {
+                    $scenarios[] = [
+                        'type' => $scenario,
+                        'base' => $value,
+                        'unit' => $unit,
+                        'source' => $source,
+                        'timing' => $block['timing'],
+                        'block' => $block['key'],
+                    ];
+                }
+            }
+        }
+
+        // Keep priorities understandable, rather than manufacturing a numeric health score.
+        $priority = ['attention' => 0, 'review' => 1, 'positive' => 2];
+        usort($signals, fn (array $a, array $b): int => $priority[$a['severity']] <=> $priority[$b['severity']]);
+
+        return compact('signals', 'scenarios');
+    }
+}
