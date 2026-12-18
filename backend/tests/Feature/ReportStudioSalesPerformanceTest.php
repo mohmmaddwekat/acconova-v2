@@ -79,7 +79,7 @@ final class ReportStudioSalesPerformanceTest extends TestCase
         $organization->users()->attach($restricted->id, ['role' => 'employee']);
         $role = DB::table('workspace_roles')->insertGetId([
             'organization_id' => $organization->id, 'name' => 'Reports without sales', 'base_role' => 'employee',
-            'is_custom' => true, 'permissions' => json_encode(['reports.view'], JSON_THROW_ON_ERROR),
+            'is_custom' => true, 'permissions' => json_encode(['reports.view', 'reports.studio.view', 'reports.studio.run', 'reports.studio.drill_down'], JSON_THROW_ON_ERROR),
             'created_at' => now(), 'updated_at' => now(),
         ]);
         DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $restricted->id)
