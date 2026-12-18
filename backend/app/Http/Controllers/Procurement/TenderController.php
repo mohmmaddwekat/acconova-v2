@@ -18,6 +18,7 @@ use App\Tenancy\TenantContext;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -119,6 +120,8 @@ class TenderController extends Controller
 
         return response()->json([
             'data' => $tenders,
+            'budget_departments' => WorkspaceFeaturePermissions::allows($request->user(), 'controls.budgets.view') && WorkspaceFeaturePermissions::allows($request->user(), 'finance.cash.view')
+                ? DB::table('departments')->where('organization_id', $organizationId)->orderBy('name')->get(['id', 'name']) : [],
             'can_ai' => WorkspaceFeaturePermissions::allows($request->user(), 'ai.assistant.use') && WorkspaceFeaturePermissions::allows($request->user(), 'ai.business_data.use'),
             'can_manage' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.manage'),
             'can_evaluate' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.evaluate'),
@@ -139,6 +142,48 @@ class TenderController extends Controller
                 ->orderBy('name')->limit(1000)->get(['id', 'name', 'company_name']),
             'products' => Product::query()->usableForNewBusiness()->orderBy('name')->limit(2000)->get(['id', 'name', 'unit']),
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function budgetReview(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeView($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'controls.budgets.view');
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.cash.view');
+        $record = $this->find($tender);
+        abort_unless(in_array($record->status, ['draft', 'open', 'closed'], true), 422, 'Budget review is an advisory check before award.');
+        $data = $request->validate([
+            'department_id' => ['required', 'integer'],
+            'month' => ['required', 'date_format:Y-m'],
+        ]);
+        $org = $this->organizationId();
+        $department = DB::table('departments')->where('organization_id', $org)->where('id', $data['department_id'])->first();
+        abort_unless($department, 404);
+        $month = Carbon::parse($data['month'].'-01')->startOfDay();
+        $budget = DB::table('department_budgets')->where('organization_id', $org)->where('department_id', $department->id)
+            ->where('currency', $record->currency)->whereDate('month', $month->toDateString())->value('amount');
+        $recorded = (float) DB::table('cash_movements')->where('organization_id', $org)->where('department_id', $department->id)
+            ->where('currency', $record->currency)->where('direction', 'outgoing')->where('status', 'posted')->whereNull('reversal_of_id')
+            ->where('movement_date', '>=', $month->toDateString())->where('movement_date', '<', $month->copy()->addMonth()->toDateString())
+            ->where(function ($query): void {
+                $query->where('method', '!=', 'check')->orWhereNull('check_status')->orWhereNotIn('check_status', ['bounced', 'cancelled']);
+            })->sum('amount');
+        $remaining = $budget !== null ? (float) $budget - $recorded : null;
+        $candidate = $record->budget !== null ? (float) $record->budget : null;
+        // Bid totals are considered only after the tender is closed. Never
+        // expose a sealed offer through this secondary review endpoint.
+        $offers = $record->type !== 'rfi' && $record->status === 'closed'
+            ? $this->invitations($record)->whereNotNull('submitted_at')->whereNotNull('total')->get(['id', 'total'])->map(fn ($offer): array => [
+                'invitation_id' => (int) $offer->id, 'total' => (float) $offer->total,
+                'remaining_after_offer' => $remaining !== null ? round($remaining - (float) $offer->total, 4) : null,
+            ])->values() : collect();
+
+        return response()->json(['data' => [
+            'department' => $department->name, 'month' => $month->format('Y-m'), 'currency' => $record->currency,
+            'monthly_budget' => $budget !== null ? (float) $budget : null, 'recorded_outgoing' => $recorded,
+            'remaining_before_other_commitments' => $remaining, 'tender_budget' => $candidate,
+            'remaining_after_tender_budget' => $remaining !== null && $candidate !== null ? round($remaining - $candidate, 4) : null,
+            'offers' => $offers,
+        ]])->header('Cache-Control', 'private, no-store');
     }
 
     public function aiReview(Request $request, string $tender, AiGateway $gateway, AiCreditService $credits): JsonResponse

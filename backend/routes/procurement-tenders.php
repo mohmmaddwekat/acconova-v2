@@ -28,6 +28,7 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::get('/', [TenderController::class, 'index']);
     Route::post('/', [TenderController::class, 'store']);
     Route::patch('/{tender}', [TenderController::class, 'update'])->whereNumber('tender');
+    Route::get('/{tender}/budget-review', [TenderController::class, 'budgetReview'])->whereNumber('tender');
     Route::post('/{tender}/ai-review', [TenderController::class, 'aiReview'])->whereNumber('tender')->middleware('throttle:5,1');
     Route::get('/mail/settings', [TenderMailController::class, 'settings']);
     Route::patch('/mail/settings', [TenderMailController::class, 'configure']);

@@ -69,6 +69,50 @@ class ProcurementTenderTest extends TestCase
         $this->assertDatabaseCount('trade_documents', 1);
     }
 
+    public function test_department_budget_review_is_tenant_scoped_and_does_not_reveal_sealed_bids(): void
+    {
+        [$owner, $organization] = $this->workspace('owner');
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $department = DB::table('departments')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Synthetic department', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $month = today()->format('Y-m');
+        $api = '/api/procurement/tenders';
+        $id = $this->postJson($api, [...$this->draft(), 'budget' => '200'])->assertCreated()->json('data.id');
+        $path = $api.'/'.$id;
+        $currency = DB::table('procurement_tenders')->where('id', $id)->value('currency');
+        DB::table('department_budgets')->insert([
+            'organization_id' => $organization->id, 'department_id' => $department, 'month' => $month.'-01',
+            'currency' => $currency, 'amount' => 1000, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('cash_movements')->insert([
+            'organization_id' => $organization->id, 'department_id' => $department, 'number' => 'BUDGET-X',
+            'direction' => 'outgoing', 'category' => 'supplier_payment', 'status' => 'posted', 'method' => 'cash',
+            'amount' => 300, 'currency' => $currency, 'movement_date' => today()->toDateString(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $supplier = $this->supplier('Budget supplier');
+        $link = $this->postJson($path.'/invite', ['supplier_id' => $supplier])->assertCreated()->json('data.url');
+        $this->postJson($path.'/publish')->assertOk();
+        $this->postJson(parse_url($link, PHP_URL_PATH), $this->proposal('100'))->assertCreated();
+        $query = '?department_id='.$department.'&month='.$month;
+        $budget = $this->getJson($path.'/budget-review'.$query)->assertOk()->assertJsonCount(0, 'data.offers')->json('data');
+        $this->assertEquals(700, $budget['remaining_before_other_commitments']);
+        $this->assertEquals(500, $budget['remaining_after_tender_budget']);
+
+        $this->travel(2)->days();
+        $this->postJson($path.'/close')->assertOk();
+        $closed = $this->getJson($path.'/budget-review'.$query)->assertOk()->assertJsonCount(1, 'data.offers')->json('data');
+        $this->assertEquals(500, $closed['offers'][0]['remaining_after_offer']);
+
+        [$other, $foreign] = $this->workspace('owner');
+        $otherDepartment = DB::table('departments')->insertGetId([
+            'organization_id' => $foreign->id, 'name' => 'Other department', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->getJson($path.'/budget-review?department_id='.$otherDepartment.'&month='.$month)->assertNotFound();
+        $this->actingAs($other)->withSession([OrganizationAccess::SESSION_KEY => $foreign->id]);
+        $this->getJson($path.'/budget-review'.$query)->assertNotFound();
+    }
+
     public function test_ai_tender_review_requires_consent_and_never_sends_sealed_offers_or_supplier_identity(): void
     {
         [$owner, $organization] = $this->workspace('owner');

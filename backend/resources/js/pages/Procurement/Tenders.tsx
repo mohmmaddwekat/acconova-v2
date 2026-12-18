@@ -19,7 +19,7 @@ type DecisionReview = {submitted:number;evaluated:number;top_score:number|null;t
 type StockReview = {product_id:number;description:string;requested:number;available:number|null;current_unit:string|null};
 type Tender = PortalTender & {decision_review:DecisionReview|null;stock_review:StockReview[]|null; pending_approval:Approval|null; id:number; requisition_id:number|null; budget:string|null; status:string; sealed:boolean; can_close:boolean; weights:Weights; offers:Offer[]; winning_invitation_id:number|null; purchase_order_id:number|null; award_reason:string|null };
 type Requisition = {id:number;number:string;description:string;quantity:string;product_id:number|null;note:string|null;expected_unit_cost:string|null};
-type Data = { can_ai:boolean; approval_policy:Policy; can_configure_policy:boolean; can_review:boolean; viewer_id:number; data:Tender[]; requisitions:Requisition[]; currency:string; can_manage:boolean; can_evaluate:boolean; can_award:boolean; can_convert:boolean; suppliers:{id:number;name:string;company_name:string|null}[]; products:{id:number;name:string;unit:string|null}[] };
+type Data = { budget_departments:{id:number;name:string}[]; can_ai:boolean; approval_policy:Policy; can_configure_policy:boolean; can_review:boolean; viewer_id:number; data:Tender[]; requisitions:Requisition[]; currency:string; can_manage:boolean; can_evaluate:boolean; can_award:boolean; can_convert:boolean; suppliers:{id:number;name:string;company_name:string|null}[]; products:{id:number;name:string;unit:string|null}[] };
 type Draft = { requisition_id:number|null; type:string; title:string; requirements:string; budget:string; deadline:string; sealed:boolean; weights:Weights; items:TenderItem[] };
 
 const api = '/api/procurement/tenders';
@@ -204,6 +204,7 @@ export default function Tenders() {
                 <TenderDocuments key={active.id} tender={active.id} draft={active.status==='draft'} canManage={!!data?.can_manage} ar={ar} onChanged={async()=>{await reload();setRevision(r=>r+1);}}/>
                 {data?.can_manage&&['draft','open'].includes(active.status)&&<div className="rounded-xl border border-[var(--ac-line)] p-3 space-y-3"><h3 className="font-semibold">{text('دعوة الموردين','Invite suppliers')}</h3><div className="flex flex-wrap gap-2"><select aria-label={text('المورد','Supplier')} className={field+' sm:!w-64'} value={supplier} onChange={e=>setSupplier(e.target.value)}><option value="">{text('اختر مورد','Select supplier')}</option>{data.suppliers.map(s=><option key={s.id} value={s.id}>{s.company_name||s.name}</option>)}</select><button className={primary} disabled={busy||!supplier} onClick={async()=>{const result=await action('/'+active.id+'/invite','POST',{supplier_id:Number(supplier)});if(result?.url)setInviteLink(result.url);}}>{text('إنشاء رابط / تجديده','Create / renew link')}</button></div>{inviteLink&&<div className="space-y-2"><p className="text-xs">{text('انسخ الرابط وارسله للمورد. الرابط يعمل بعد نشر الطلب ويُعرض هنا مرة واحدة.','Copy and share the private link. It becomes available after publishing and is shown only here.')}</p><input readOnly value={inviteLink} className={field} onFocus={e=>e.target.select()}/><button className={btn} onClick={()=>void navigator.clipboard.writeText(inviteLink).then(()=>setMessage(text('تم النسخ','Copied'))).catch(()=>setMessage(text('حدد الرابط وانسخه يدوياً','Select and copy the link manually')))}>{text('نسخ','Copy')}</button></div>}</div>}
                 <h3 className="font-semibold">{text('مقارنة العروض','Offer comparison')}</h3>
+                {!!data?.budget_departments?.length && ['draft','open','closed'].includes(active.status) && <TenderBudgetReview key={active.id+':'+active.status+':'+active.budget} tender={active} departments={data.budget_departments} ar={ar}/>}
                 {data?.can_ai && ((active.status==='draft' && data.can_manage) || (['closed','awarded','converted'].includes(active.status) && active.type!=='rfi' && data.can_evaluate)) && <TenderAiReview key={active.id+':'+active.status+':'+JSON.stringify([active.title,active.requirements,active.items,active.weights,active.offers.map(o=>[o.id,o.total,o.scores])])} tender={active} ar={ar}/>}
                 {active.decision_review&&<div className="rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] p-3 space-y-2"><h4 className="font-semibold">{text('مراجعة القرار والميزانية','Decision and budget review')}</h4><div className="grid gap-2 sm:grid-cols-3 text-sm"><div>{text('العروض المقيمة','Evaluated offers')}<b className="block tabular-nums">{active.decision_review.evaluated}/{active.decision_review.submitted}</b></div><div>{text('أقل عرض مسجل','Lowest recorded offer')}<b className="block">{money(active.decision_review.lowest_total==null?null:String(active.decision_review.lowest_total),active.currency)}</b></div><div>{text('الأعلى تقييماً وفق الأوزان','Highest weighted score')}<b className="block">{active.decision_review.top_score==null?text('التقييم غير مكتمل','Evaluation incomplete'):active.offers.filter(o=>active.decision_review?.top_invitation_ids.includes(o.id)).map(o=>o.supplier_name).join(' / ')+' · '+active.decision_review.top_score+'%'}</b></div></div><p className="text-xs text-[var(--ac-text-muted)]">{text('فرق الميزانية يقارن إجمالي العرض المسجل بميزانية المناقصة فقط، وليس موازنة القسم أو تكلفة نهائية. النتيجة استرشادية ولا ترسي أي عرض تلقائياً.','Budget variance compares the recorded bid total with the tender budget only, not a departmental budget or final cost. Scores are advisory; no award is automatic.')}</p></div>}
                 {active.sealed&&active.status==='open'&&<p className="text-sm text-[var(--ac-text-muted)]">{text('تفاصيل العروض محجوبة حتى الإغلاق بعد الموعد.','Offer details remain sealed until closing after the deadline.')}</p>}
@@ -251,5 +252,46 @@ function TenderAiReview({ tender, ar }: { tender:Tender; ar:boolean }) {
             <p className="whitespace-pre-wrap break-words text-sm leading-7">{review.analysis}</p>
             <p className="text-xs text-[var(--ac-text-muted)]">{text('اقتراحات غير معتمدة. تحقق من الأرقام والمصادر واتخذ القرار بنفسك.','Unapproved suggestions. Verify figures and sources before deciding.')} · {review.total_tokens} tokens</p>
         </div>}
+    </div>;
+}
+
+
+function TenderBudgetReview({ tender, departments, ar }: { tender:Tender; departments:{id:number;name:string}[]; ar:boolean }) {
+    const text=(a:string,e:string)=>ar?a:e;
+    const [dept,setDept]=useState('');
+    const [month,setMonth]=useState(tender.deadline.slice(0,7));
+    const [result,setResult]=useState<{department:string;month:string;currency:string;monthly_budget:number|null;recorded_outgoing:number;remaining_before_other_commitments:number|null;tender_budget:number|null;remaining_after_tender_budget:number|null;offers:{invitation_id:number;total:number;remaining_after_offer:number|null}[]}|null>(null);
+    const [busy,setBusy]=useState(false);
+    const [error,setError]=useState('');
+    const format=(n:number|null,currency:string)=>n===null?'—':new Intl.NumberFormat(ar?'ar':'en',{maximumFractionDigits:4}).format(n)+' '+currency;
+    async function loadReview() {
+        setBusy(true);setError('');setResult(null);
+        try {
+            const query=new URLSearchParams({department_id:dept,month});
+            const r=await apiRequest<{data:NonNullable<typeof result>}>(api+'/'+tender.id+'/budget-review?'+query.toString());
+            setResult(r.data);
+        } catch(e) {setError(e instanceof Error?e.message:text('تعذر فحص الموازنة','Could not check budget'));}
+        finally {setBusy(false);}
+    }
+    return <div className="rounded-xl border border-[var(--ac-line)] p-3 space-y-3">
+        <h4 className="font-semibold">{text('فحص موازنة القسم قبل الترسية','Department budget check before award')}</h4>
+        <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-end">
+            <label className="text-xs">{text('القسم','Department')}<select className={field} value={dept} onChange={e=>{setDept(e.target.value);setResult(null);}} disabled={busy}><option value="">{text('اختر القسم','Select department')}</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+            <label className="text-xs">{text('شهر الموازنة المقصود','Budget month')}<input type="month" className={field} value={month} onChange={e=>{setMonth(e.target.value);setResult(null);}} disabled={busy}/></label>
+            <button type="button" className={btn} disabled={busy||!dept||!month} onClick={()=>void loadReview()}>{busy?text('جاري الفحص…','Checking…'):text('فحص الموازنة','Check budget')}</button>
+        </div>
+        {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
+        {result&&<div className="space-y-2">
+            <div className="grid gap-2 sm:grid-cols-3 text-sm">{[
+                [text('الموازنة الشهرية','Monthly budget'),result.monthly_budget],
+                [text('سندات الدفع المسجلة','Recorded outgoing vouchers'),result.recorded_outgoing],
+                [text('متبقي قبل الالتزامات الأخرى','Remaining before other commitments'), result.remaining_before_other_commitments],
+                [text('ميزانية المناقصة','Tender budget'),result.tender_budget],
+                [text('متبقي افتراضي بعد ميزانية المناقصة','Hypothetical remaining after tender budget'),result.remaining_after_tender_budget]
+            ].map(([label,value])=><div key={String(label)} className="rounded-lg border border-[var(--ac-line)] p-2"><p className="text-xs text-[var(--ac-text-muted)]">{label}</p><b className={typeof value==='number'&&value<0?'text-red-500':''}>{format(value as number|null,result.currency)}</b></div>)}</div>
+            {result.monthly_budget===null&&<p className="text-sm text-amber-500">{text('لا توجد موازنة مسجلة لهذا القسم والشهر وهذه العملة.','No budget recorded for this department, month and currency.')}</p>}
+            {result.offers.map(offer=><p key={offer.invitation_id} className="text-sm">{tender.offers.find(o=>o.id===offer.invitation_id)?.supplier_name??'#'+offer.invitation_id}: {text('متبقي افتراضي بعد العرض','Hypothetical remaining after offer')} {format(offer.remaining_after_offer,result.currency)}</p>)}
+        </div>}
+        <p className="text-xs text-[var(--ac-text-muted)]">{text('فحص استرشادي فقط، يقارن بالقيمة المسجلة للسندات بما فيها الالتزامات غير المسواة. لا يحجز الموازنة، ولا يشمل أوامر الشراء المفتوحة أو مصروفات غير مسجلة أو يقرر الترسية.','Advisory check of recorded voucher amounts, including unsettled obligations. It does not reserve budget, include open orders or unrecorded expenses, or authorize an award.')}</p>
     </div>;
 }
