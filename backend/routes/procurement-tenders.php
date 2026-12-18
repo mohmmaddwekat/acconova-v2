@@ -43,6 +43,10 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::patch('/{contract}', [ContractController::class, 'update'])->whereNumber('contract');
     Route::patch('/policy', [ContractController::class, 'policy']);
     Route::get('/policy/history', [ContractController::class, 'policyHistory']);
+    Route::get('/{contract}/attachments', [ContractController::class, 'attachments'])->whereNumber('contract');
+    Route::post('/{contract}/attachments', [ContractController::class, 'attach'])->whereNumber('contract')->middleware('throttle:20,1');
+    Route::get('/{contract}/attachments/{attachment}', [ContractController::class, 'downloadAttachment'])->whereNumber(['contract', 'attachment']);
+    Route::patch('/{contract}/attachments/{attachment}/archive', [ContractController::class, 'archiveAttachment'])->whereNumber(['contract', 'attachment']);
     Route::get('/{contract}/history', [ContractController::class, 'history'])->whereNumber('contract');
     Route::post('/{contract}/approvals/{approval}/review', [ContractController::class, 'review'])->whereNumber(['contract', 'approval']);
     Route::post('/{contract}/transition', [ContractController::class, 'transition'])->whereNumber('contract');
