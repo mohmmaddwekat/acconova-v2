@@ -1135,9 +1135,9 @@ class CommercialOperationsController extends Controller
         return DB::table('sales_opportunities as opportunity')
             ->leftJoin(
                 'parties as party',
-                'party.id',
-                '=',
-                'opportunity.party_id',
+                function ($join): void {
+                    $join->on('party.id', '=', 'opportunity.party_id')->on('party.organization_id', '=', 'opportunity.organization_id');
+                },
             )
             ->where('opportunity.organization_id', $organizationId)
             ->orderBy('opportunity.next_action_on')
@@ -1153,12 +1153,25 @@ class CommercialOperationsController extends Controller
                 'opportunity.next_action_on',
                 'opportunity.notes',
                 'opportunity.lost_reason',
+                'opportunity.currency',
+                'opportunity.request_kind',
+                'opportunity.external_reference',
+                'opportunity.received_on',
+                'opportunity.response_due_on',
+                'opportunity.submitted_on',
+                'opportunity.outcome_on',
                 'party.name',
                 'party.company_name',
             ])
             ->map(fn ($row): array => [
                 ...((array) $row),
                 'party' => $row->company_name ?: $row->name,
+                'response_status' => $row->request_kind === null ? null : match (true) {
+                    $row->submitted_on !== null => $row->submitted_on > $row->response_due_on ? 'submitted_late' : 'submitted_on_time',
+                    in_array($row->stage, ['won', 'lost'], true) => 'closed_without_response',
+                    $row->response_due_on < today()->toDateString() => 'response_overdue',
+                    default => 'awaiting_response',
+                },
             ])
             ->sort(function (array $left, array $right) use ($stageOrder): int {
                 return [
@@ -1859,6 +1872,13 @@ class CommercialOperationsController extends Controller
             'expected_close_on' => ['nullable', 'date_format:Y-m-d'],
             'next_action_on' => ['nullable', 'date_format:Y-m-d'],
             'notes' => ['nullable', 'string', 'max:5000'],
+            'request_kind' => ['nullable', Rule::in(['rfi', 'rfq', 'rfp'])],
+            'external_reference' => ['nullable', 'string', 'max:180'],
+            'received_on' => ['required_with:request_kind', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'response_due_on' => ['required_with:request_kind', 'nullable', 'date_format:Y-m-d', 'after_or_equal:received_on'],
+            'submitted_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today', 'after_or_equal:received_on'],
+            'currency' => ['nullable', 'regex:/^[A-Z]{3}$/D'],
+            'lost_reason' => ['nullable', 'string', 'max:2000'],
         ]);
 
         if (! empty($data['party_id'])) {
@@ -1869,7 +1889,16 @@ class CommercialOperationsController extends Controller
             );
         }
 
-        $stage = $data['stage'] ?? 'prospect';
+        $requestKind = $data['request_kind'] ?? null;
+        $submitted = $data['submitted_on'] ?? null;
+        $stage = $data['stage'] ?? ($requestKind !== null && $submitted !== null ? 'quoted' : 'prospect');
+        if ($requestKind !== null && in_array($stage, ['quoted', 'negotiating', 'won'], true) && $submitted === null) {
+            throw ValidationException::withMessages(['submitted_on' => 'Record the actual response date before advancing this request.']);
+        }
+        if ($requestKind !== null && $stage === 'lost' && trim((string) ($data['lost_reason'] ?? '')) === '') {
+            throw ValidationException::withMessages(['lost_reason' => 'Record why the request was lost or declined.']);
+        }
+        $currency = $data['currency'] ?? strtoupper((string) (app(TenantContext::class)->organization()->preferences['currency'] ?? 'ILS'));
 
         $id = DB::table('sales_opportunities')->insertGetId([
             'organization_id' => $organizationId,
@@ -1882,7 +1911,14 @@ class CommercialOperationsController extends Controller
             'expected_close_on' => $data['expected_close_on'] ?? null,
             'next_action_on' => $data['next_action_on'] ?? null,
             'notes' => $data['notes'] ?? null,
-            'lost_reason' => null,
+            'lost_reason' => $stage === 'lost' ? ($data['lost_reason'] ?? null) : null,
+            'currency' => $currency,
+            'request_kind' => $requestKind,
+            'external_reference' => $requestKind !== null ? ($data['external_reference'] ?? null) : null,
+            'received_on' => $requestKind !== null ? $data['received_on'] : null,
+            'response_due_on' => $requestKind !== null ? $data['response_due_on'] : null,
+            'submitted_on' => $requestKind !== null ? $submitted : null,
+            'outcome_on' => in_array($stage, ['won', 'lost'], true) ? today()->toDateString() : null,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -2571,44 +2607,68 @@ class CommercialOperationsController extends Controller
         int $record,
     ): object {
         $data = $request->validate([
-            'stage' => [
-                'required',
-                Rule::in([
-                    'prospect',
-                    'contacted',
-                    'quoted',
-                    'negotiating',
-                    'won',
-                    'lost',
-                ]),
-            ],
+            'stage' => ['required', Rule::in(['prospect', 'contacted', 'quoted', 'negotiating', 'won', 'lost'])],
             'lost_reason' => ['nullable', 'string', 'max:2000'],
+            'submitted_on' => ['sometimes', 'required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'response_due_on' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'external_reference' => ['sometimes', 'nullable', 'string', 'max:180'],
+            'next_action_on' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
         ]);
 
-        $this->assertTenantRecord(
-            'sales_opportunities',
-            $record,
-            $organizationId,
-        );
-
-        DB::table('sales_opportunities')
-            ->where('organization_id', $organizationId)
-            ->where('id', $record)
-            ->update([
-                'stage' => $data['stage'],
-                'probability' => $this->stageProbability(
-                    $data['stage'],
-                ),
-                'lost_reason' => $data['stage'] === 'lost'
-                    ? ($data['lost_reason'] ?? null)
+        return DB::transaction(function () use ($data, $organizationId, $record): object {
+            $query = DB::table('sales_opportunities')->where('organization_id', $organizationId)->where('id', $record);
+            $row = (clone $query)->lockForUpdate()->first();
+            abort_unless($row, 404);
+            $stage = $data['stage'];
+            $changes = [
+                'stage' => $stage,
+                'probability' => $this->stageProbability($stage),
+                'lost_reason' => $stage === 'lost' ? ($data['lost_reason'] ?? $row->lost_reason) : null,
+                'outcome_on' => in_array($stage, ['won', 'lost'], true)
+                    ? ($stage === $row->stage ? $row->outcome_on : today()->toDateString())
                     : null,
                 'updated_at' => now(),
-            ]);
+            ];
 
-        return DB::table('sales_opportunities')
-            ->where('organization_id', $organizationId)
-            ->where('id', $record)
-            ->first();
+            if ($row->request_kind !== null) {
+                $submitted = $data['submitted_on'] ?? $row->submitted_on;
+                $deadline = $data['response_due_on'] ?? $row->response_due_on;
+                if ($deadline < $row->received_on) {
+                    throw ValidationException::withMessages(['response_due_on' => 'The response deadline cannot precede receipt.']);
+                }
+                if ($submitted !== null && $submitted < $row->received_on) {
+                    throw ValidationException::withMessages(['submitted_on' => 'The response date cannot precede receipt.']);
+                }
+                if (in_array($stage, ['quoted', 'negotiating', 'won'], true) && $submitted === null) {
+                    throw ValidationException::withMessages(['submitted_on' => 'Record the actual response date before advancing this request.']);
+                }
+                if ($stage === 'lost' && trim((string) $changes['lost_reason']) === '') {
+                    throw ValidationException::withMessages(['lost_reason' => 'Record why the request was lost or declined.']);
+                }
+                // Preserve the recorded submission date instead of silently
+                // replacing evidence after it has been recorded.
+                if ($row->submitted_on !== null && isset($data['submitted_on']) && $submitted !== $row->submitted_on) {
+                    throw ValidationException::withMessages(['submitted_on' => 'A recorded response date cannot be changed here.']);
+                }
+                if ($row->submitted_on !== null && isset($data['response_due_on']) && $deadline !== $row->response_due_on) {
+                    throw ValidationException::withMessages(['response_due_on' => 'The original deadline is retained after submission.']);
+                }
+                $changes['submitted_on'] = $submitted;
+                $changes['response_due_on'] = $deadline;
+                if (array_key_exists('external_reference', $data)) {
+                    $changes['external_reference'] = $data['external_reference'];
+                }
+            } elseif (isset($data['submitted_on']) || isset($data['response_due_on']) || array_key_exists('external_reference', $data)) {
+                throw ValidationException::withMessages(['request_kind' => 'This record is not an inbound request.']);
+            }
+
+            if (array_key_exists('next_action_on', $data)) {
+                $changes['next_action_on'] = $data['next_action_on'];
+            }
+            (clone $query)->update($changes);
+
+            return $query->first();
+        });
     }
 
     private function updateTradeDocument(

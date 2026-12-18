@@ -71,6 +71,38 @@ final class BusinessAdvisorSnapshot
             $blocks[] = $this->block($key.'_overdue', $reports ? $agingSource : $source, 'current', $metrics, 'Current overdue issued invoices with a positive unpaid balance, not the full party balance.');
         }
 
+        if ($selected('sales') && WorkspaceFeaturePermissions::allows($user, 'operations.pipeline.view')) {
+            $base = DB::table('sales_opportunities')->where('organization_id', $this->tenant->id());
+            $open = (clone $base)->whereNotIn('stage', ['won', 'lost']);
+            $inbound = (clone $base)->whereIn('request_kind', ['rfi', 'rfq', 'rfp']);
+            $count = static fn ($query, string $column, CarbonImmutable $start, CarbonImmutable $end): int => (clone $query)
+                ->where($column, '>=', $start->toDateString())->where($column, '<', $end->addDay()->toDateString())->count();
+            $blocks[] = $this->block('sales_pipeline_activity', '/app/crm/pipeline', 'period', [
+                $this->metric('pipeline_created', $count($base, 'created_at', $from, $to), $count($base, 'created_at', $previousFrom, $previousTo), 'opportunities'),
+                $this->metric('inbound_requests_received', $count($inbound, 'received_on', $from, $to), $count($inbound, 'received_on', $previousFrom, $previousTo), 'requests'),
+                $this->metric('inbound_responses_submitted', $count($inbound, 'submitted_on', $from, $to), $count($inbound, 'submitted_on', $previousFrom, $previousTo), 'requests'),
+                $this->metric('pipeline_won_recorded', $count((clone $base)->where('stage', 'won'), 'outcome_on', $from, $to), $count((clone $base)->where('stage', 'won'), 'outcome_on', $previousFrom, $previousTo), 'opportunities'),
+                $this->metric('pipeline_lost_recorded', $count((clone $base)->where('stage', 'lost'), 'outcome_on', $from, $to), $count((clone $base)->where('stage', 'lost'), 'outcome_on', $previousFrom, $previousTo), 'opportunities'),
+            ], 'Recorded receipt and response dates and currently retained outcome dates. Legacy opportunities may lack outcome dates, and reopening clears a recorded outcome. Not a cohort conversion rate or an immutable history.');
+            $metrics = [
+                $this->metric('pipeline_open', (clone $open)->count(), null, 'opportunities'),
+                $this->metric('pipeline_overdue_followup', (clone $open)->whereNotNull('next_action_on')->where('next_action_on', '<', today()->toDateString())->count(), null, 'opportunities'),
+                $this->metric('inbound_overdue_response', (clone $open)->whereIn('request_kind', ['rfi', 'rfq', 'rfp'])->whereNull('submitted_on')->where('response_due_on', '<', today()->toDateString())->count(), null, 'requests'),
+                $this->metric('inbound_submitted_late', (clone $inbound)->whereNotNull('submitted_on')->whereColumn('submitted_on', '>', 'response_due_on')->count(), null, 'requests'),
+            ];
+            $unknown = 0;
+            foreach ((clone $open)->groupBy('currency')->selectRaw('currency, count(*) as records, sum(expected_value) as value')->get() as $row) {
+                if (! is_string($row->currency) || ! preg_match('/^[A-Z]{3}$/D', $row->currency)) {
+                    $unknown += $row->records;
+
+                    continue;
+                }
+                $metrics[] = $this->metric('pipeline_expected_value', $row->value, null, $row->currency);
+            }
+            $metrics[] = $this->metric('pipeline_unknown_currency', $unknown, null, 'opportunities');
+            $blocks[] = $this->block('sales_pipeline_current', '/app/crm/pipeline', 'current', $metrics, 'Current open opportunities, overdue recorded follow-ups and inbound requests; late responses include closed records. Expected values are unweighted estimates by recorded currency, not sales, cash, profit or guaranteed future business. Unknown-currency records are excluded from values.');
+        }
+
         if ($selected('cash') && $reports && FinanceAuthorization::allows($user, 'finance.cash.view')) {
             $current = $this->cash->forRange($from, $to);
             $previous = $this->cash->forRange($previousFrom, $previousTo);
@@ -202,6 +234,8 @@ final class BusinessAdvisorSnapshot
 
         return match ($key) {
             'sales' => $path === '/app/invoices' && FinanceAuthorization::allows($user, 'finance.sales.view'),
+            'sales_pipeline_activity', 'sales_pipeline_current' => $path === '/app/crm/pipeline'
+                && WorkspaceFeaturePermissions::allows($user, 'operations.pipeline.view'),
             'sales_overdue' => FinanceAuthorization::allows($user, 'finance.sales.view')
                 && ($path === '/app/invoices' || ($reports && $path === '/app/reports/ar-aging')),
             'purchases' => $path === '/app/invoices/purchases' && FinanceAuthorization::allows($user, 'finance.purchases.view'),

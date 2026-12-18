@@ -44,15 +44,15 @@ class BusinessAdvisorTest extends TestCase
             ->assertJsonPath('data.blocks.0.metrics.1.current', 12.34)
             ->assertJsonPath('data.blocks.0.metrics.1.previous', 0)
             ->assertJsonPath('data.previous_to', today()->subDays(3)->toDateString())
-            ->assertJsonCount(3, 'data.blocks')
-            ->assertJsonPath('data.blocks.2.key', 'sales_order_flow')
-            ->assertJsonPath('data.blocks.2.timing', 'current')
-            ->assertJsonPath('data.blocks.2.metrics.0.current', 2)
-            ->assertJsonPath('data.blocks.2.metrics.2.current', 2)
-            ->assertJsonPath('data.blocks.2.metrics.6.unit', 'ILS')
-            ->assertJsonPath('data.blocks.2.metrics.6.current', 200)
-            ->assertJsonPath('data.blocks.2.metrics.10.unit', 'USD')
-            ->assertJsonPath('data.blocks.2.metrics.10.current', 100);
+            ->assertJsonCount(5, 'data.blocks')
+            ->assertJsonPath('data.blocks.4.key', 'sales_order_flow')
+            ->assertJsonPath('data.blocks.4.timing', 'current')
+            ->assertJsonPath('data.blocks.4.metrics.0.current', 2)
+            ->assertJsonPath('data.blocks.4.metrics.2.current', 2)
+            ->assertJsonPath('data.blocks.4.metrics.6.unit', 'ILS')
+            ->assertJsonPath('data.blocks.4.metrics.6.current', 200)
+            ->assertJsonPath('data.blocks.4.metrics.10.unit', 'USD')
+            ->assertJsonPath('data.blocks.4.metrics.10.current', 100);
 
         Http::assertNothingSent();
         $this->configureProvider();
@@ -86,6 +86,64 @@ class BusinessAdvisorTest extends TestCase
         $this->assertDatabaseHas('ai_messages', ['organization_id' => $organization->id, 'role' => 'assistant', 'total_tokens' => 52]);
     }
 
+    public function test_inbound_pipeline_evidence_uses_aggregates_and_rechecks_its_source_permission(): void
+    {
+        [$foreign, $other] = $this->workspace('owner', 'Foreign inbound workspace');
+        $this->actingInWorkspace($foreign, $other);
+        $api = '/api/operations/pipeline';
+        $request = [
+            'title' => 'PRIVATE-FOREIGN-RFP', 'request_kind' => 'rfp',
+            'external_reference' => 'FOREIGN-REF', 'received_on' => today()->subDays(2)->toDateString(),
+            'response_due_on' => today()->subDay()->toDateString(), 'currency' => 'ILS', 'expected_value' => 98765,
+        ];
+        $this->postJson($api, $request)->assertCreated();
+
+        [$owner, $organization] = $this->workspace('owner', 'Synthetic inbound workspace');
+        $this->actingInWorkspace($owner, $organization);
+        $this->postJson($api, array_replace($request, ['title' => 'PRIVATE-RFP', 'external_reference' => 'PRIVATE-REF', 'expected_value' => 100]))->assertCreated();
+        $this->postJson($api, ['title' => 'PRIVATE-USD', 'expected_value' => 25, 'currency' => 'USD'])->assertCreated();
+        DB::table('sales_opportunities')->insert(['organization_id' => $organization->id, 'title' => 'Legacy unknown', 'stage' => 'prospect', 'expected_value' => 5000, 'created_at' => now(), 'updated_at' => now()]);
+
+        $author = User::factory()->create();
+        $organization->users()->attach($author->id, ['role' => 'admin']);
+        $this->actingInWorkspace($author, $organization);
+        $period = ['from' => today()->subDays(3)->toDateString(), 'to' => today()->toDateString(), 'focus' => 'sales', 'language' => 'en'];
+        $advisor = '/api/ai/business-advisor';
+        $blocks = collect($this->getJson($advisor.'?'.http_build_query($period))->assertOk()->json('data.blocks'))->keyBy('key');
+        $metrics = collect($blocks['sales_pipeline_current']['metrics']);
+        $this->assertEquals(1, $metrics->firstWhere('key', 'inbound_overdue_response')['current']);
+        $this->assertEquals(1, $metrics->firstWhere('key', 'pipeline_unknown_currency')['current']);
+        $values = $metrics->where('key', 'pipeline_expected_value')->keyBy('unit');
+        $this->assertEquals(100, $values['ILS']['current']);
+        $this->assertEquals(25, $values['USD']['current']);
+        $this->assertStringNotContainsString('PRIVATE-REF', json_encode($blocks, JSON_THROW_ON_ERROR));
+
+        $this->configureProvider();
+        Http::fake(['https://ai.example.test/*' => Http::response([
+            'model' => 'advisor-test-model', 'choices' => [['message' => ['content' => 'Synthetic pipeline review.']]],
+            'usage' => ['prompt_tokens' => 40, 'completion_tokens' => 12, 'total_tokens' => 52],
+        ])]);
+        $id = (int) $this->postJson($advisor, $period + ['save_review' => true])->assertOk()->json('data.review_id');
+        $this->assertGreaterThan(0, $id);
+        Http::assertSent(function ($request): bool {
+            $body = json_encode($request['messages'], JSON_THROW_ON_ERROR);
+
+            return str_contains($body, 'inbound_overdue_response')
+                && ! str_contains($body, 'PRIVATE-RFP')
+                && ! str_contains($body, 'FOREIGN-REF')
+                && ! str_contains($body, '98765');
+        });
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'AI reviewer without pipeline', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode(['ai.assistant.use', 'ai.business_data.use', 'ai.business_advisor.history', 'finance.sales.view', 'operations.sales_orders.view', 'reports.view'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $author->id)->update(['role' => 'employee', 'workspace_role_id' => $role]);
+        WorkspacePermissions::flushCustomCache();
+        $this->actingInWorkspace($author, $organization);
+        $this->getJson($advisor.'/history/'.$id)->assertForbidden();
+    }
+
     public function test_focus_and_period_are_validated_and_employee_cannot_read_sales(): void
     {
         [$owner, $organization] = $this->workspace('owner', 'Validation workspace');
@@ -100,7 +158,7 @@ class BusinessAdvisorTest extends TestCase
             'from' => today()->toDateString(), 'to' => today()->toDateString(), 'focus' => 'sales',
         ]));
         if ($response->status() === 200) {
-            $response->assertJsonCount(0, 'data.blocks');
+            $this->assertEmpty(collect($response->json('data.blocks'))->whereIn('key', ['sales', 'sales_overdue', 'sales_order_flow']));
         } else {
             $response->assertForbidden();
         }

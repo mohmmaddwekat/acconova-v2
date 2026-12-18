@@ -282,6 +282,13 @@ function labelFor(
         title: ['الفرصة', 'Opportunity'],
         stage: ['المرحلة', 'Stage'],
         expected_value: ['القيمة المتوقعة', 'Expected value'],
+        request_kind: ['طلب وارد', 'Inbound request'],
+        external_reference: ['مرجع العميل', 'Customer reference'],
+        response_due_on: ['موعد الرد', 'Response deadline'],
+        submitted_on: ['تاريخ الرد الفعلي', 'Response submitted on'],
+        response_status: ['حالة الرد', 'Response status'],
+        outcome_on: ['تاريخ النتيجة المسجلة', 'Outcome recorded on'],
+        lost_reason: ['سبب الخسارة أو الرفض', 'Loss or decline reason'],
         probability: ['الاحتمال %', 'Probability %'],
         expected_close_on: ['الإغلاق المتوقع', 'Expected close'],
         next_action_on: ['الإجراء القادم', 'Next action'],
@@ -382,10 +389,19 @@ function visibleKeys(feature: Feature): string[] {
             'party',
             'title',
             'stage',
+            'request_kind',
+            'external_reference',
+            'received_on',
+            'response_due_on',
+            'submitted_on',
+            'response_status',
             'expected_value',
+            'currency',
             'probability',
             'expected_close_on',
             'next_action_on',
+            'outcome_on',
+            'lost_reason',
         ],
         quotations: [
             'number',
@@ -565,7 +581,7 @@ export default function OperationsWorkspace({
 
     const canManageFeature =
         feature === 'pipeline'
-            ? partyManage
+            ? (customPermissions ? customPermissions.includes('operations.pipeline.manage') || partyManage : partyManage)
             : feature === 'warranties'
                 ? productManage
                 : [
@@ -593,6 +609,7 @@ export default function OperationsWorkspace({
         statusFilter,
         setStatusFilter,
     ] = useState('');
+    const [requestFilter, setRequestFilter] = useState('');
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -847,6 +864,10 @@ export default function OperationsWorkspace({
                 search.trim().toLowerCase();
 
             return rows.filter(row => {
+                if (feature === 'pipeline' && requestFilter && (row.request_kind ?? 'general') !== requestFilter) {
+                    return false;
+                }
+
                 const status = String(
                     row.status
                     ?? row.stage
@@ -873,12 +894,15 @@ export default function OperationsWorkspace({
             rows,
             search,
             statusFilter,
+            requestFilter,
+            feature,
         ],
     );
 
     useEffect(() => {
         setSearch('');
         setStatusFilter('');
+        setRequestFilter('');
     }, [
         feature,
         activeOrganization?.id,
@@ -891,8 +915,11 @@ export default function OperationsWorkspace({
         setForm((current) => {
             const next = {
                 ...current,
-                [key]: value,
+                [key]: key === 'currency' && feature === 'pipeline' ? value.toUpperCase() : value,
             };
+            if (feature === 'pipeline' && key === 'request_kind' && value === '') {
+                for (const requestKey of ['received_on', 'response_due_on', 'external_reference', 'submitted_on']) delete next[requestKey];
+            }
 
             const selectedDocument =
                 financeDocuments.find(
@@ -1316,6 +1343,11 @@ export default function OperationsWorkspace({
                                 />
                             </div>
 
+                            {feature === 'pipeline' && <Select aria-label={ar ? 'نوع الطلب' : 'Request type'} value={requestFilter} onChange={event => setRequestFilter(event.target.value)} className="h-10 rounded-[12px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 text-xs">
+                                <option value="">{ar ? 'كل الفرص والطلبات' : 'All opportunities and requests'}</option>
+                                <option value="general">{ar ? 'فرص عادية' : 'General opportunities'}</option>
+                                <option value="rfp">RFP</option><option value="rfq">RFQ</option><option value="rfi">RFI</option>
+                            </Select>}
                             {statusOptions.length > 1 && (
                                 <Select
                                     value={statusFilter}
@@ -1375,6 +1407,8 @@ export default function OperationsWorkspace({
                             ar={ar}
                         />
                     )}
+
+                {feature === 'pipeline' && <p className="mt-3 text-xs text-[var(--ac-text-muted)]">{ar ? 'سجّل طلبات العملاء RFI/RFQ/RFP وتواريخ الرد الفعلية هنا. لا يرسل النظام عرضاً للعميل تلقائياً. القيم المتوقعة ليست إيراداً أو ضماناً للفوز.' : 'Track customer RFI/RFQ/RFP requests and actual response dates here. No response is sent automatically. Expected values are not revenue or guaranteed wins.'}</p>}
 
                 {canCreate && (
                     <form
@@ -1765,10 +1799,34 @@ function createFields(
                 required: true,
             },
             {
+                key: 'request_kind',
+                ar: 'نوع الطلب الوارد',
+                en: 'Inbound request type',
+                type: 'select',
+                options: [
+                    { value: '', label: ar ? 'فرصة مبيعات عادية' : 'General opportunity' },
+                    { value: 'rfp', label: 'RFP' },
+                    { value: 'rfq', label: 'RFQ' },
+                    { value: 'rfi', label: 'RFI' },
+                ],
+            },
+            ...(form.request_kind ? [
+                { key: 'external_reference', ar: 'مرجع العميل', en: 'Customer reference' },
+                { key: 'received_on', ar: 'تاريخ استلام الطلب', en: 'Request received on', type: 'date' as const, required: true },
+                { key: 'response_due_on', ar: 'الموعد النهائي للرد', en: 'Response deadline', type: 'date' as const, required: true },
+                { key: 'submitted_on', ar: 'تاريخ الرد الفعلي (إن تم)', en: 'Actual response date (if sent)', type: 'date' as const },
+            ] : []),
+            {
                 key: 'expected_value',
                 ar: 'القيمة المتوقعة',
                 en: 'Expected value',
                 type: 'number',
+            },
+            {
+                key: 'currency',
+                ar: 'العملة (رمز من 3 أحرف، أو عملة المؤسسة)',
+                en: 'Currency (3-letter code, or workspace currency)',
+                placeholder: 'ILS / USD',
             },
             {
                 key: 'expected_close_on',
@@ -2094,11 +2152,15 @@ function PipelineBoard({
                     const stageRows = rows.filter(
                         row => row.stage === stage.key,
                     );
-                    const expected = stageRows.reduce(
-                        (sum, row) =>
-                            sum + Number(row.expected_value ?? 0),
-                        0,
-                    );
+                    const byCurrency = new Map<string, number>();
+                    let unknownCurrency = 0;
+                    for (const row of stageRows) {
+                        if (typeof row.currency !== 'string' || !/^[A-Z]{3}$/.test(row.currency)) {
+                            unknownCurrency++;
+                            continue;
+                        }
+                        byCurrency.set(row.currency, (byCurrency.get(row.currency) ?? 0) + Number(row.expected_value ?? 0));
+                    }
 
                     return (
                         <div
@@ -2114,11 +2176,11 @@ function PipelineBoard({
                                 </span>
                             </div>
 
-                            <p className="mt-2 text-sm font-bold text-[var(--ac-accent)]">
-                                {expected.toLocaleString(undefined, {
-                                    maximumFractionDigits: 2,
-                                })}
-                            </p>
+                            <div className="mt-2 space-y-1 text-sm font-bold text-[var(--ac-accent)]">
+                                {[...byCurrency.entries()].map(([currency, amount]) => <p key={currency}>{amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currency}</p>)}
+                                {unknownCurrency > 0 && <p className="text-[9px] text-[var(--ac-text-muted)]">{unknownCurrency} {ar ? 'بعملة تاريخية غير معروفة' : 'with unknown historical currency'}</p>}
+                                {stageRows.length === 0 && <p>—</p>}
+                            </div>
 
                             <div className="mt-3 space-y-2">
                                 {stageRows.slice(0, 5).map(row => (
@@ -2132,6 +2194,7 @@ function PipelineBoard({
                                         <p className="mt-1 truncate text-[9px] text-[var(--ac-text-muted)]">
                                             {row.party || (ar ? 'بدون جهة' : 'No party')}
                                         </p>
+                                        {row.request_kind && <p className={`mt-1 text-[9px] ${row.response_status === 'response_overdue' ? 'text-red-400' : 'text-[var(--ac-text-muted)]'}`}>{String(row.request_kind).toUpperCase()} · {formatValue(row.response_status, ar)} · {row.response_due_on}</p>}
                                         {row.next_action_on && (
                                             <p className="mt-1 text-[8px] text-[var(--ac-text-muted)]">
                                                 {ar ? 'الإجراء القادم: ' : 'Next action: '}
@@ -3293,6 +3356,7 @@ function RowActions({
             {feature === 'pipeline'
                 && stageIndex >= 0
                 && stageIndex < stages.length - 1
+                && !(row.request_kind && !row.submitted_on && stages[stageIndex + 1] === 'quoted')
                 && (
                     <button
                         type="button"
@@ -3312,6 +3376,17 @@ function RowActions({
                     </button>
                 )}
 
+            {feature === 'pipeline' && row.request_kind && !row.submitted_on && !['won', 'lost'].includes(row.stage) && <>
+                <button type="button" disabled={busy} className="h-9 rounded-[11px] border border-emerald-500/50 px-3 text-[10px] font-semibold text-emerald-400" onClick={() => {
+                    const date = window.prompt(ar ? 'أدخل تاريخ إرسال الرد الفعلي (YYYY-MM-DD)' : 'Enter the actual response date (YYYY-MM-DD)');
+                    if (date?.trim()) onPatch({ stage: 'quoted', submitted_on: date.trim() });
+                }}>{ar ? 'تسجيل الرد المُرسل' : 'Record submitted response'}</button>
+                <button type="button" disabled={busy} className="h-9 rounded-[11px] border border-[var(--ac-line)] px-3 text-[10px] font-semibold text-[var(--ac-text-soft)]" onClick={() => {
+                    const date = window.prompt(ar ? 'الموعد النهائي الجديد (YYYY-MM-DD)' : 'New response deadline (YYYY-MM-DD)', row.response_due_on);
+                    if (date?.trim()) onPatch({ stage: row.stage, response_due_on: date.trim() });
+                }}>{ar ? 'تعديل موعد الرد' : 'Edit response deadline'}</button>
+            </>}
+
             {feature === 'pipeline'
                 && ! ['won', 'lost'].includes(row.stage)
                 && (
@@ -3321,8 +3396,8 @@ function RowActions({
                         onClick={() => {
                             const reason = window.prompt(
                                 ar
-                                    ? 'سبب خسارة الفرصة؟ (اختياري)'
-                                    : 'Why was this opportunity lost? (optional)',
+                                    ? (row.request_kind ? 'سبب خسارة أو رفض الطلب (إلزامي)' : 'سبب خسارة الفرصة؟ (اختياري)')
+                                    : (row.request_kind ? 'Reason for losing or declining the request (required)' : 'Why was this opportunity lost? (optional)'),
                             );
 
                             if (reason === null) {
@@ -4161,6 +4236,14 @@ function formatValue(
         negotiating: ['تفاوض', 'Negotiating'],
         won: ['مربوحة', 'Won'],
         lost: ['خاسرة', 'Lost'],
+        rfi: ['RFI', 'RFI'],
+        rfq: ['RFQ', 'RFQ'],
+        rfp: ['RFP', 'RFP'],
+        awaiting_response: ['بانتظار الرد', 'Awaiting response'],
+        response_overdue: ['تأخر الرد', 'Response overdue'],
+        submitted_on_time: ['تم الرد في الموعد', 'Submitted on time'],
+        submitted_late: ['تم الرد متأخراً', 'Submitted late'],
+        closed_without_response: ['مغلق دون رد', 'Closed without response'],
         in_stock: ['في المخزون', 'In stock'],
         reserved: ['محجوز', 'Reserved'],
         sold: ['مباع', 'Sold'],

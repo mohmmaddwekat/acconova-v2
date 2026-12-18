@@ -411,6 +411,45 @@ class CommercialOperationsFeatureTest extends TestCase
             );
     }
 
+    public function test_inbound_requests_track_real_response_dates_and_do_not_cross_workspaces(): void
+    {
+        [$owner, $org] = $this->workspace('Inbound requests');
+        $this->actingInWorkspace($owner, $org);
+        $party = $this->party('customer', 'Synthetic Requester');
+        $api = '/api/operations/pipeline';
+        $data = [
+            'title' => 'Synthetic RFP', 'party_id' => $party, 'request_kind' => 'rfp',
+            'external_reference' => 'RFP-601', 'expected_value' => 250, 'currency' => 'USD',
+            'received_on' => today()->subDays(4)->toDateString(), 'response_due_on' => today()->subDay()->toDateString(),
+        ];
+        $this->postJson($api, array_replace($data, ['response_due_on' => today()->subDays(5)->toDateString()]))
+            ->assertUnprocessable()->assertJsonValidationErrors('response_due_on');
+        $this->postJson($api, array_replace($data, ['received_on' => null]))
+            ->assertUnprocessable()->assertJsonValidationErrors('received_on');
+        $id = (int) $this->postJson($api, $data)->assertCreated()->assertJsonPath('data.currency', 'USD')
+            ->assertJsonPath('data.request_kind', 'rfp')->json('data.id');
+        $this->getJson($api)->assertOk()->assertJsonPath('data.0.response_status', 'response_overdue');
+        $this->patchJson($api.'/'.$id, ['stage' => 'won'])->assertUnprocessable()->assertJsonValidationErrors('submitted_on');
+        $this->patchJson($api.'/'.$id, ['stage' => 'quoted', 'submitted_on' => today()->subDays(5)->toDateString()])
+            ->assertUnprocessable()->assertJsonValidationErrors('submitted_on');
+        $this->patchJson($api.'/'.$id, ['stage' => 'quoted', 'submitted_on' => today()->toDateString()])->assertOk();
+        $this->getJson($api)->assertOk()->assertJsonPath('data.0.response_status', 'submitted_late');
+        $this->patchJson($api.'/'.$id, ['stage' => 'quoted', 'submitted_on' => today()->subDay()->toDateString()])
+            ->assertUnprocessable()->assertJsonValidationErrors('submitted_on');
+        $this->patchJson($api.'/'.$id, ['stage' => 'lost'])->assertUnprocessable()->assertJsonValidationErrors('lost_reason');
+        $this->patchJson($api.'/'.$id, ['stage' => 'lost', 'lost_reason' => 'Synthetic customer decision'])
+            ->assertOk()->assertJsonPath('data.outcome_on', today()->toDateString());
+        $this->assertDatabaseHas('sales_opportunities', ['id' => $id, 'organization_id' => $org->id, 'stage' => 'lost']);
+        $this->assertDatabaseCount('financial_documents', 0);
+
+        // A second organization cannot see or change the request or reuse its party.
+        [$otherOwner, $other] = $this->workspace('Foreign inbound requests');
+        $this->actingInWorkspace($otherOwner, $other);
+        $this->getJson($api)->assertOk()->assertJsonCount(0, 'data');
+        $this->patchJson($api.'/'.$id, ['stage' => 'lost', 'lost_reason' => 'Foreign'])->assertNotFound();
+        $this->postJson($api, $data)->assertNotFound();
+    }
+
     public function test_quotation_and_proforma_convert_into_non_issued_sales_invoice_drafts(): void
     {
         [$owner, $organization] = $this->workspace(

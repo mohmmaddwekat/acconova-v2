@@ -19,6 +19,19 @@ type SavedReview = { id: number; period_from: string; period_to: string; focus: 
 
 const names: Record<string, [string, string]> = {
     all: ['كل الشركة', 'Whole business'], sales: ['المبيعات', 'Sales'],
+    sales_pipeline_activity: ['نشاط فرص المبيعات والطلبات الواردة', 'Sales pipeline and inbound request activity'],
+    sales_pipeline_current: ['وضع فرص المبيعات والطلبات الواردة الآن', 'Current sales pipeline and inbound requests'],
+    pipeline_created: ['فرص مسجلة', 'Opportunities recorded'],
+    inbound_requests_received: ['طلبات عملاء مستلمة', 'Inbound customer requests received'],
+    inbound_responses_submitted: ['ردود مسجلة كمُرسلة', 'Responses recorded as submitted'],
+    pipeline_won_recorded: ['نتائج فوز مسجلة', 'Recorded wins'],
+    pipeline_lost_recorded: ['نتائج خسارة مسجلة', 'Recorded losses'],
+    pipeline_open: ['فرص مفتوحة', 'Open opportunities'],
+    pipeline_overdue_followup: ['متابعات متأخرة', 'Overdue follow-ups'],
+    inbound_overdue_response: ['طلبات واردة تأخر الرد عليها', 'Inbound requests overdue for response'],
+    inbound_submitted_late: ['ردود مسجلة بعد الموعد', 'Responses recorded late'],
+    pipeline_expected_value: ['قيمة فرص مفتوحة متوقعة', 'Expected open opportunity value'],
+    pipeline_unknown_currency: ['فرص بلا عملة موثقة', 'Opportunities without recorded currency'],
     sales_overdue: ['ذمم العملاء المتأخرة', 'Overdue receivables'],
     purchases: ['فواتير المشتريات', 'Purchase invoices'], purchases_overdue: ['ذمم الموردين المتأخرة', 'Overdue payables'],
     actual_cash_flow: ['حركة النقد والبنك المثبتة', 'Evidenced cash and bank flows'],
@@ -87,6 +100,9 @@ const signalLabels: Record<string, [string, string, string, string]> = {
     expired_contracts: ['عقود نشطة منتهية', 'Expired active contracts', 'راجع الإنهاء أو التجديد وموافقاته قبل أي التزام جديد.', 'Review closure or renewal and required approvals before any new commitment.'],
     overdue_contract_obligations: ['التزامات عقود متأخرة', 'Overdue contract obligations', 'راجع الالتزامات المعلقة المتأخرة وحدد المسؤول والإجراء المطلوب.', 'Review overdue pending obligations and identify the responsible owner and next action.'],
     contract_renewal: ['عقود ضمن مهلة التجديد أو منتهية', 'Contracts due for renewal or expired', 'راجع مواعيد الإشعار وشروط التجديد ولا تفترض التمديد التلقائي.', 'Review notice dates and renewal terms; do not assume automatic extension.'],
+    overdue_customer_requests: ['طلبات عملاء تأخر الرد عليها', 'Customer requests overdue for response', 'راجع طلبات RFI/RFQ/RFP ومواعيدها مع فريق المبيعات؛ لا ترسل عروضاً تلقائياً.', 'Review inbound request deadlines with the sales team; do not send proposals automatically.'],
+    overdue_sales_followup: ['متابعة مبيعات متأخرة', 'Overdue sales follow-up', 'راجع الإجراءات القادمة والفرص المفتوحة.', 'Review next actions for open opportunities.'],
+    pipeline_currency_missing: ['عملة فرص قديمة غير موثقة', 'Historical opportunity currency missing', 'استبعد القيم غير الموثقة من المجاميع ولا تفترض عملة اليوم.', 'Exclude unknown-currency values from totals; do not assume today’s currency.'],
     expired_tenders: ['مناقصات تجاوزت موعدها', 'Open tenders past deadline', 'راجع إغلاق المناقصات أو تمديدها حسب سياسة المشتريات.', 'Review closing or extending tenders under purchasing policy.'],
 };
 const scenarioLabels: Record<Scenario['type'], [string, string, string, string]> = {
@@ -96,6 +112,8 @@ const scenarioLabels: Record<Scenario['type'], [string, string, string, string]>
 };
 
 const notes: Record<string, string> = {
+    sales_pipeline_activity: 'تواريخ الاستلام والرد والنتائج المسجلة الباقية؛ الفرص القديمة قد لا تحمل تاريخ نتيجة، وإعادة الفتح تمحو تاريخ النتيجة. ليست نسبة تحويل أو سجلاً تاريخياً ثابتاً.',
+    sales_pipeline_current: 'فرص مفتوحة ومتابعات وطلبات متأخرة حالياً؛ الردود المتأخرة تشمل المغلقة. القيمة المتوقعة تقدير غير موزون لكل عملة موثقة وليست مبيعات أو نقداً أو ربحاً أو ضماناً للفوز.',
     sales: 'إجمالي الفواتير الصادرة، وليس صافي الإيراد أو الربح أو المقبوضات.',
     purchases: 'إجمالي الفواتير الصادرة، وليس مصروف الفترة أو المدفوعات.',
     sales_overdue: 'الرصيد غير المسدد للفواتير المتأخرة حاليًا، وليس كامل رصيد العميل.',
