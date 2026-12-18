@@ -25,6 +25,9 @@ final class BusinessAdvisorSignals
                     $block['key'] === 'sales' && $key === 'invoiced_total' && $previous !== null && $value < $previous => 'sales_decline',
                     $block['key'] === 'sales_overdue' && $key === 'overdue_balance' && $value > 0 => 'collect_overdue',
                     $block['key'] === 'purchases_overdue' && $key === 'overdue_balance' && $value > 0 => 'review_payables',
+                    $key === 'actual_cash_net' && $value < 0 => 'actual_cash_outflow',
+                    $key === 'actual_cash_excluded_count' && $value > 0 => 'actual_cash_excluded',
+                    $key === 'actual_cash_bank_issue_count' && $value > 0 => 'actual_cash_bank_issues',
                     $key === 'cash_net' && $value < 0 => 'cash_outflow',
                     $key === 'cash_closing' && $value < 0 => 'negative_cash_box',
                     $key === 'out_of_stock_products' && $value > 0 => 'stockouts',
@@ -44,7 +47,7 @@ final class BusinessAdvisorSignals
                         'metric' => $key,
                         'severity' => match ($type) {
                             'sales_growth' => 'positive',
-                            'negative_cash_box', 'cash_outflow', 'stockouts', 'overdue_orders' => 'attention',
+                            'negative_cash_box', 'cash_outflow', 'actual_cash_outflow', 'stockouts', 'overdue_orders' => 'attention',
                             default => 'review',
                         },
                         'current' => $value,

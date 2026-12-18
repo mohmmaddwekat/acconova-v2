@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 final class ActualCashFlowService
@@ -32,6 +33,7 @@ final class ActualCashFlowService
     {
         $from = $filters['from'];
         $to = $filters['to'];
+        $upper = CarbonImmutable::parse($to)->addDay()->toDateString();
         $inPeriod = fn ($date) => $this->date($date) >= $from && $this->date($date) <= $to;
         $linked = [];
         foreach (DB::table('cash_movements')->where('organization_id', $organization)->where('status', 'posted')
@@ -55,14 +57,14 @@ final class ActualCashFlowService
             ->whereIn('m.direction', ['incoming', 'outgoing'])
             ->when($filters['currency'] ?? null, fn ($q, $currency) => $q->where('m.currency', $currency))
             ->when($filters['branch'] ?? null, fn ($q, $branch) => $q->where('m.branch_label', $branch))
-            ->where(function ($q) use ($from, $to, $organization): void {
-                $q->whereBetween('m.movement_date', [$from, $to])
+            ->where(function ($q) use ($from, $upper, $organization): void {
+                $q->where('m.movement_date', '>=', $from)->where('m.movement_date', '<', $upper)
                     ->orWhereExists(fn ($s) => $s->selectRaw('1')->from('cash_settlement_confirmations as c')
                         ->where('c.organization_id', $organization)->whereColumn('c.cash_movement_id', 'm.id')
-                        ->whereNull('c.voided_at')->whereBetween('c.settled_on', [$from, $to]))
+                        ->whereNull('c.voided_at')->where('c.settled_on', '>=', $from)->where('c.settled_on', '<', $upper))
                     ->orWhereExists(fn ($s) => $s->selectRaw('1')->from('bank_statement_lines as b')
                         ->where('b.organization_id', $organization)->whereColumn('b.matched_cash_movement_id', 'm.id')
-                        ->where('b.status', 'matched')->whereBetween('b.transaction_date', [$from, $to]));
+                        ->where('b.status', 'matched')->where('b.transaction_date', '>=', $from)->where('b.transaction_date', '<', $upper));
             })->select('m.id', 'm.number', 'm.direction', 'm.currency', 'm.amount', 'm.category', 'm.method', 'm.check_status', 'm.movement_date', 'm.branch_label');
 
         foreach ($query->lazyById(300, 'm.id', 'id')->chunk(300) as $chunk) {
@@ -134,13 +136,13 @@ final class ActualCashFlowService
         }
     }
 
-    public function summarize(int $organization, array $filters): array
+    public function summarize(int $organization, array $filters, bool $includeRows = true): array
     {
         $groups = $excluded = $rows = [];
         $rowCount = 0;
         foreach ($this->rows($organization, $filters) as $row) {
             $rowCount++;
-            if (count($rows) < 500) {
+            if ($includeRows && count($rows) < 500) {
                 $rows[] = $row;
             }
             $currency = $row['currency'];
@@ -176,7 +178,7 @@ final class ActualCashFlowService
         unset($group);
         // Unmatched/ignored or invalid-source bank entries are not added to recorded cash. No branch attribution exists on imported lines.
         $bankIssues = DB::table('bank_statement_lines as b')->where('b.organization_id', $organization)
-            ->whereBetween('b.transaction_date', [$filters['from'], $filters['to']])
+            ->where('b.transaction_date', '>=', $filters['from'])->where('b.transaction_date', '<', CarbonImmutable::parse($filters['to'])->addDay()->toDateString())
             ->when($filters['currency'] ?? null, fn ($q, $currency) => $q->where('b.currency', $currency))
             ->where(function ($q) use ($organization): void {
                 $q->whereIn('b.status', ['unmatched', 'ignored'])->orWhere(function ($q) use ($organization): void {
@@ -190,9 +192,9 @@ final class ActualCashFlowService
             ->groupBy('b.currency', 'b.status')->orderBy('b.currency')->orderBy('b.status')->get();
 
         return ['as_of' => now()->toDateTimeString(), 'totals' => array_values($totals), 'groups' => array_values($groups), 'excluded' => array_values($excluded),
-            'bank_issues' => $bankIssues, 'rows' => $rows, 'row_count' => $rowCount, 'truncated' => $rowCount > count($rows),
-            'currencies' => DB::table('cash_movements')->where('organization_id', $organization)->distinct()->pluck('currency')
-                ->merge(DB::table('bank_statement_lines')->where('organization_id', $organization)->distinct()->pluck('currency'))->unique()->sort()->values(),
-            'branches' => DB::table('cash_movements')->where('organization_id', $organization)->whereNotNull('branch_label')->distinct()->orderBy('branch_label')->limit(500)->pluck('branch_label')];
+            'bank_issues' => $bankIssues, 'rows' => $rows, 'row_count' => $rowCount, 'truncated' => $includeRows && $rowCount > count($rows),
+            'currencies' => $includeRows ? DB::table('cash_movements')->where('organization_id', $organization)->distinct()->pluck('currency')
+                ->merge(DB::table('bank_statement_lines')->where('organization_id', $organization)->distinct()->pluck('currency'))->unique()->sort()->values() : [],
+            'branches' => $includeRows ? DB::table('cash_movements')->where('organization_id', $organization)->whereNotNull('branch_label')->distinct()->orderBy('branch_label')->limit(500)->pluck('branch_label') : []];
     }
 }

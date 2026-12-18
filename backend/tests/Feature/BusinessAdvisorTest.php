@@ -171,6 +171,87 @@ class BusinessAdvisorTest extends TestCase
         $this->assertDatabaseCount('financial_documents', 1);
     }
 
+    public function test_actual_cash_evidence_has_separate_currencies_and_requires_source_permissions_on_saved_reviews(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Cash evidence workspace');
+        $foreign = Organization::create(['name' => 'Foreign cash workspace']);
+        $this->cashVoucher($foreign, 'FOREIGN-CASH', 9876);
+        $this->cashVoucher($organization, 'PRIVATE-CASH', 100);
+        $this->cashVoucher($organization, 'PRIVATE-PREVIOUS', 12, ['movement_date' => '2026-01-28']);
+        $this->cashVoucher($organization, 'PRIVATE-USD', 40, ['currency' => 'USD', 'category' => 'loan']);
+        $this->cashVoucher($organization, 'PRIVATE-RENT', 200, ['direction' => 'outgoing', 'category' => 'rent']);
+        $this->cashVoucher($organization, 'PRIVATE-PENDING', 70, ['method' => 'check', 'check_status' => 'pending']);
+        $settled = $this->cashVoucher($organization, 'PRIVATE-CLEARED', 60, ['method' => 'check', 'check_status' => 'cleared', 'movement_date' => '2026-01-31']);
+        DB::table('cash_settlement_confirmations')->insert([
+            'organization_id' => $organization->id, 'cash_movement_id' => $settled,
+            'destination' => 'bank', 'settled_on' => '2026-02-28', 'created_by' => $owner->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('bank_statement_lines')->insert([
+            'organization_id' => $organization->id, 'transaction_date' => '2026-02-28', 'description' => 'PRIVATE-BANK-DESCRIPTION',
+            'amount' => 60, 'currency' => 'ILS', 'matched_cash_movement_id' => $settled, 'status' => 'matched',
+            'imported_by' => $owner->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $author = User::factory()->create();
+        $organization->users()->attach($author->id, ['role' => 'admin']);
+        $this->actingInWorkspace($author, $organization);
+        $api = '/api/ai/business-advisor';
+        $period = ['from' => '2026-02-01', 'to' => '2026-02-28', 'focus' => 'cash', 'language' => 'en'];
+        Http::preventStrayRequests();
+        $evidence = $this->getJson($api.'?'.http_build_query($period))->assertOk()->json('data');
+        $block = collect($evidence['blocks'])->firstWhere('key', 'actual_cash_flow');
+        $this->assertSame('/app/reports/actual-cash-flow', $block['source']);
+        $metrics = collect($block['metrics'])->keyBy(fn ($m) => $m['key'].'|'.$m['unit']);
+        $this->assertEquals(160, $metrics['actual_cash_incoming|ILS']['current']);
+        $this->assertEquals(200, $metrics['actual_cash_outgoing|ILS']['current']);
+        $this->assertEquals(-40, $metrics['actual_cash_net|ILS']['current']);
+        $this->assertEquals(12, $metrics['actual_cash_net|ILS']['previous']);
+        $this->assertEquals(40, $metrics['actual_cash_financing_net|USD']['current']);
+        $this->assertEquals(70, $metrics['actual_cash_excluded_incoming|ILS']['current']);
+        $this->assertEquals(1, $metrics['actual_cash_excluded_count|ILS vouchers']['current']);
+        $this->assertTrue(collect($evidence['signals'])->contains('type', 'actual_cash_outflow'));
+        $this->assertTrue(collect($evidence['signals'])->contains('type', 'actual_cash_excluded'));
+        Http::assertNothingSent();
+        $this->configureProvider();
+        Http::fake(['https://ai.example.test/*' => Http::response([
+            'model' => 'advisor-test-model',
+            'choices' => [['message' => ['content' => 'Review cash evidence.']]],
+            'usage' => ['prompt_tokens' => 40, 'completion_tokens' => 12, 'total_tokens' => 52],
+        ])]);
+        $id = (int) $this->postJson($api, $period + ['save_review' => true])->assertOk()->json('data.review_id');
+        $this->assertGreaterThan(0, $id);
+        $this->getJson($api.'/history/'.$id)->assertOk();
+        Http::assertSent(function ($request): bool {
+            $body = json_encode($request['messages'], JSON_THROW_ON_ERROR);
+
+            return str_contains($body, 'actual_cash_flow') && ! str_contains($body, 'PRIVATE-')
+                && ! str_contains($body, 'FOREIGN-CASH') && ! str_contains($body, '9876');
+        });
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Cash but no reconciliation', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode(['ai.assistant.use', 'ai.business_data.use', 'ai.business_advisor.history', 'reports.view', 'reports.actual_cash_flow.view', 'finance.cash.view', 'finance.sales.view', 'finance.purchases.view'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $author->id)
+            ->update(['role' => 'employee', 'workspace_role_id' => $role]);
+        WorkspacePermissions::flushCustomCache();
+        $this->actingInWorkspace($author, $organization);
+        $data = $this->getJson($api.'?'.http_build_query($period))->assertOk()->json('data');
+        $this->assertFalse(collect($data['blocks'])->contains('key', 'actual_cash_flow'));
+        $this->getJson($api.'/history/'.$id)->assertForbidden();
+        Http::assertSentCount(1);
+    }
+
+    private function cashVoucher(Organization $organization, string $number, int $amount, array $overrides = []): int
+    {
+        return DB::table('cash_movements')->insertGetId([
+            'organization_id' => $organization->id, 'number' => $number, 'amount' => $amount,
+            'currency' => 'ILS', 'direction' => 'incoming', 'category' => 'customer_receipt', 'method' => 'cash',
+            'status' => 'posted', 'movement_date' => '2026-02-28', 'branch_label' => 'PRIVATE-BRANCH',
+            'created_at' => now(), 'updated_at' => now(), ...$overrides,
+        ]);
+    }
+
     private function order(Organization $organization, string $number, int $price, string $currency): void
     {
         $party = (int) $this->postJson('/api/parties', [
