@@ -755,6 +755,88 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseMissing('ledger_lines', ['account_code' => '4100']);
     }
 
+    public function test_legacy_profit_does_not_assume_missing_or_future_material_costs(): void
+    {
+        $organization = $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+        ProductionCostPeriod::create([
+            'product_id' => $product->id, 'period' => '2026-06-01', 'quantity_produced' => '100',
+            'material_unit_cost' => '4', 'overhead_unit_cost' => '2', 'unit_cost' => '6', 'wages_pool' => '0', 'expenses_pool' => '0',
+        ]);
+        $this->sale($product, 'S-1', 'issued', '2026-05-10', 100, 10, 6);
+        $range = '?from=2026-05-01&to=2026-05-31';
+        $this->getJson('/api/reports/income-statement'.$range)->assertOk()
+            ->assertJsonPath('data.totals.cost_of_goods', 60)
+            ->assertJsonPath('data.totals.gross_profit', 40);
+        // A second line with unknown cost in the same product/month must not be masked by the first line's positive cost.
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $this->sale($product, 'S-2', 'issued', '2026-05-31', 100, 10, 0);
+        $this->getJson('/api/reports/income-statement'.$range)->assertOk()
+            ->assertJsonPath('data.totals.revenue', 200)
+            ->assertJsonPath('data.totals.cost_of_goods', null)
+            ->assertJsonPath('data.totals.gross_profit', null)
+            ->assertJsonPath('data.totals.net_profit', null)
+            ->assertJsonPath('data.notes.lines_without_cost', 1);
+        $this->getJson('/api/reports/profitability'.$range)->assertOk()
+            ->assertJsonPath('data.rows.0.profit', null)
+            ->assertJsonPath('data.rows.0.margin', null)
+            ->assertJsonPath('data.totals.quantity', null)
+            ->assertJsonPath('data.totals.profit', null);
+        $this->getJson('/api/reports/overview'.$range)->assertOk()
+            ->assertJsonPath('data.period.revenue.value', 200)
+            ->assertJsonPath('data.period.net_profit.value', null);
+        $this->getJson('/api/reports/comparison'.$range)->assertOk()
+            ->assertJsonFragment(['key' => 'net_profit', 'value' => null, 'previous' => 0]);
+    }
+
+    public function test_legacy_reports_refuse_mixed_currency_and_exclude_draft_and_other_tenant(): void
+    {
+        $organization = $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+        $this->sale($product, 'S-1', 'issued', '2026-05-10', 100, 10, 6);
+        $this->sale($product, 'S-2', 'draft', '2026-05-11', 999, 10, 6);
+        DB::table('financial_documents')->where('organization_id', $organization->id)->where('number', 'S-2')->update(['currency' => 'USD']);
+        $other = Organization::create(['name' => 'Separate synthetic organization']);
+        DB::table('cash_movements')->insert(['organization_id' => $other->id, 'number' => 'Other', 'direction' => 'incoming', 'status' => 'posted', 'category' => 'customer_receipt', 'amount' => 100, 'currency' => 'USD', 'movement_date' => '2026-05-11', 'method' => 'cash', 'created_at' => now(), 'updated_at' => now()]);
+        $range = '?from=2026-05-01&to=2026-05-31';
+        $this->getJson('/api/reports/income-statement'.$range)->assertOk()->assertJsonPath('data.totals.revenue', 100);
+        DB::table('cash_movements')->insert(['organization_id' => $organization->id, 'number' => 'Own foreign', 'direction' => 'outgoing', 'status' => 'posted', 'category' => 'rent', 'amount' => 100, 'currency' => 'USD', 'movement_date' => '2026-04-01', 'method' => 'cash', 'created_at' => now(), 'updated_at' => now()]);
+        foreach (['income-statement', 'profitability', 'overview', 'comparison', 'aging'] as $report) {
+            $this->getJson('/api/reports/'.$report.$range)->assertUnprocessable()
+                ->assertJsonPath('error_codes.currency.0', 'legacy_report_currency_unavailable');
+        }
+        $this->assertDatabaseHas('cash_movements', ['organization_id' => $organization->id, 'number' => 'Own foreign', 'currency' => 'USD', 'amount' => 100]);
+    }
+
+    public function test_legacy_expenses_exclude_uncleared_cheques_and_reversals(): void
+    {
+        $organization = $this->signIn();
+        $common = ['organization_id' => $organization->id, 'direction' => 'outgoing', 'status' => 'posted', 'category' => 'rent', 'amount' => 100, 'currency' => 'ILS', 'movement_date' => '2026-05-20', 'created_at' => now(), 'updated_at' => now()];
+        $original = DB::table('cash_movements')->insertGetId([...$common, 'number' => 'Reversed', 'status' => 'reversed', 'method' => 'cash']);
+        DB::table('cash_movements')->insert([...$common, 'number' => 'Reversal', 'method' => 'cash', 'reversal_of_id' => $original]);
+        foreach (['pending', 'bounced', 'cleared'] as $status) {
+            DB::table('cash_movements')->insert([...$common, 'number' => $status, 'method' => 'check', 'check_status' => $status]);
+        }
+        $this->getJson('/api/reports/income-statement?from=2026-05-01&to=2026-05-31')->assertOk()->assertJsonPath('data.totals.expenses_total', 100);
+    }
+
+    public function test_combined_management_reports_require_every_source_permission(): void
+    {
+        $organization = $this->signIn();
+        $limited = User::factory()->create();
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Synthetic finance without staff', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode(['reports.view', 'finance.sales.view', 'finance.purchases.view', 'finance.cash.view', 'inventory.view'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $organization->users()->attach($limited->id, ['role' => 'employee', 'workspace_role_id' => $role]);
+        $this->actingAs($limited)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        foreach (['income-statement', 'profitability', 'overview', 'comparison'] as $report) {
+            $this->getJson('/api/reports/'.$report.'?from=2026-05-01&to=2026-05-31')->assertForbidden();
+        }
+        $this->getJson('/api/reports/aging?side=customer')->assertOk();
+    }
+
     private function sale(Product $product, string $number, string $status, string $date, float $revenue, float $quantity, float $snapshot, ?int $partyId = null): void
     {
         $document = FinancialDocument::create([

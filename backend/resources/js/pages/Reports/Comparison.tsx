@@ -12,11 +12,12 @@ import { useState } from 'react';
 type Mover = { id: number; name: string; value: number; previous: number; change: number };
 
 type Comparison = {
+    currency: string;
     from: string;
     to: string;
     previous_from: string;
     previous_to: string;
-    metrics: Array<{ key: string; value: number; previous: number }>;
+    metrics: Array<{ key: string; value: number | null; previous: number | null }>;
     products: { up: Mover[]; down: Mover[] };
     customers: { up: Mover[]; down: Mover[] };
 };
@@ -24,10 +25,12 @@ type Comparison = {
 export default function ComparisonReport() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
-    const currency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
+    const fallbackCurrency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
+    const fmt = (v: number | null) => v === null ? '—' : formatAmount(v);
     const [against, setAgainst] = useState<'previous' | 'last_year'>('previous');
     const report = useReport<Comparison>('/api/reports/comparison?against=' + against, text('تعذّر تحميل المقارنة.', 'The comparison could not be loaded.'), 'this_month');
     const data = report.data;
+    const currency = data?.currency ?? fallbackCurrency;
 
     // good: which direction is better; null means neither is "good" (money out, purchases).
     const labels: Record<string, { label: string; good: 'up' | 'down' | null; money: boolean }> = {
@@ -38,13 +41,13 @@ export default function ComparisonReport() {
         expenses: { label: text('المصاريف والأجور', 'Expenses and wages'), good: 'down', money: true },
         net_profit: { label: text('صافي الربح', 'Net profit'), good: 'up', money: true },
         purchases: { label: text('المشتريات', 'Purchases'), good: null, money: true },
-        money_in: { label: text('المقبوض (نقد وشيكات)', 'Money received'), good: 'up', money: true },
-        money_out: { label: text('المدفوع', 'Money paid out'), good: null, money: true },
+        money_in: { label: text('المقبوض المسجل (يشمل شيكات معلقة)', 'Recorded receipts (includes pending cheques)'), good: 'up', money: true },
+        money_out: { label: text('المدفوع المسجل', 'Recorded payments'), good: null, money: true },
     };
 
     const revenue = data?.metrics.find((metric) => metric.key === 'revenue');
     const net = data?.metrics.find((metric) => metric.key === 'net_profit');
-    const revenueChange = revenue ? changePercent(revenue.value, revenue.previous) : null;
+    const revenueChange = revenue && revenue.value !== null && revenue.previous !== null ? changePercent(revenue.value, revenue.previous) : null;
     const againstText = against === 'last_year' ? text('نفس الفترة من السنة الماضية', 'the same period last year') : text('الفترة السابقة', 'the previous period');
 
     function exportCsv(): void {
@@ -53,8 +56,8 @@ export default function ComparisonReport() {
         }
 
         downloadCsv('comparison-' + data.from + '-' + data.to + '.csv', [
-            [text('البند', 'Item'), data.from + ' → ' + data.to, data.previous_from + ' → ' + data.previous_to, text('الفرق', 'Difference')],
-            ...data.metrics.map((metric) => [labels[metric.key]?.label ?? metric.key, metric.value, metric.previous, metric.value - metric.previous]),
+            [text('البند', 'Item') + ' (' + currency + ')', data.from + ' → ' + data.to, data.previous_from + ' → ' + data.previous_to, text('الفرق', 'Difference')],
+            ...data.metrics.map((metric) => [labels[metric.key]?.label ?? metric.key, metric.value, metric.previous, metric.value === null || metric.previous === null ? null : metric.value - metric.previous]),
         ]);
     }
 
@@ -101,12 +104,12 @@ export default function ComparisonReport() {
             {data && (
                 <>
                     <Sentence>
-                        {revenue && net
+                        {revenue && revenue.value !== null && revenue.previous !== null && net && net.value !== null && net.previous !== null
                             ? text(
                                 'مبيعاتك ' + (revenueChange === null ? 'هذه الفترة ' + formatAmount(revenue.value) + ' ' + currency + ' ولا مبيعات في ' + againstText : (revenueChange >= 0 ? 'ارتفعت ' : 'انخفضت ') + formatAmount(Math.abs(revenueChange)) + '% عن ' + againstText + ' (من ' + formatAmount(revenue.previous) + ' إلى ' + formatAmount(revenue.value) + ' ' + currency + ')') + '، وصافي الربح ' + formatAmount(net.value) + ' بعد أن كان ' + formatAmount(net.previous) + '.',
                                 'Your sales ' + (revenueChange === null ? 'are ' + formatAmount(revenue.value) + ' ' + currency + ' and there were none in ' + againstText : (revenueChange >= 0 ? 'rose ' : 'fell ') + formatAmount(Math.abs(revenueChange)) + '% against ' + againstText + ' (from ' + formatAmount(revenue.previous) + ' to ' + formatAmount(revenue.value) + ' ' + currency + ')') + ', and net profit is ' + formatAmount(net.value) + ' after ' + formatAmount(net.previous) + '.',
                             )
-                            : ''}
+                            : text('الربح غير متاح لإحدى الفترتين بسبب نقص تكلفة البيع؛ الأرقام المتاحة أدناه.', 'Profit is unavailable for at least one period because sale costs are missing; available figures appear below.')}
                     </Sentence>
 
                     <TableCard>
@@ -123,19 +126,21 @@ export default function ComparisonReport() {
                             <tbody>
                                 {data.metrics.map((metric) => {
                                     const meta = labels[metric.key];
-                                    const change = changePercent(metric.value, metric.previous);
+                                    const known = metric.value !== null && metric.previous !== null;
+                                    const difference = metric.value === null || metric.previous === null ? null : metric.value - metric.previous;
+                                    const change = metric.value === null || metric.previous === null ? null : changePercent(metric.value, metric.previous);
                                     const better = meta.good === null || change === null ? null : (meta.good === 'up' ? change >= 0 : change <= 0);
 
                                     return (
                                         <tr key={metric.key} className="border-t border-[var(--ac-line)]">
                                             <td className="px-4 py-2.5 text-start font-semibold">{meta.label}</td>
-                                            <td dir="ltr" className="px-3 py-2.5 text-end font-bold tabular-nums">{formatAmount(metric.value)}</td>
-                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums text-[var(--ac-text-muted)]">{formatAmount(metric.previous)}</td>
-                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(metric.value - metric.previous)}</td>
+                                            <td dir="ltr" className="px-3 py-2.5 text-end font-bold tabular-nums">{fmt(metric.value)}</td>
+                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums text-[var(--ac-text-muted)]">{fmt(metric.previous)}</td>
+                                            <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{fmt(difference)}</td>
                                             <td className="px-4 py-2.5">
                                                 <span className={'inline-flex items-center gap-1 font-semibold ' + (better === null ? 'text-[var(--ac-text-muted)]' : better ? 'text-emerald-700' : 'text-red-700')}>
                                                     {change === null ? <Minus size={12} /> : change >= 0 ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
-                                                    <span dir="ltr">{change === null ? text('جديد', 'New') : formatAmount(Math.abs(change)) + '%'}</span>
+                                                    <span dir="ltr">{!known ? '—' : change === null ? text('جديد', 'New') : formatAmount(Math.abs(change)) + '%'}</span>
                                                 </span>
                                             </td>
                                         </tr>
@@ -153,7 +158,7 @@ export default function ComparisonReport() {
                     </div>
 
                     <Note>
-                        {text('الأرقام (ما عدا المشتريات والمقبوض والمدفوع) من قائمة الدخل: المبيعات بعد الخصم وقبل الضريبة، وكلفة المواد، والمصاريف المدفوعة، والأجور المستحقة. الأخضر تحسّن والأحمر تراجع؛ المشتريات والمدفوع بلا لون لأن الزيادة فيهما ليست خيراً ولا شراً بذاتها.', 'The figures (apart from purchases, money received and paid) come from the income statement: sales after discount and before tax, the cost of materials, expenses paid and wages earned. Green is better and red is worse; purchases and money paid have no colour, as more of them is neither good nor bad on its own.')}
+                        {text('الأرقام (ما عدا المشتريات والمقبوض والمدفوع) من قائمة الدخل: المبيعات بعد الخصم وقبل الضريبة، وكلفة المواد، والمصاريف المسجلة، والأجور المستحقة. المقبوض والمدفوع المسجلان لا يمثلان النقد الفعلي. الأخضر تحسّن والأحمر تراجع؛ المشتريات والمدفوع بلا لون لأن الزيادة فيهما ليست خيراً ولا شراً بذاتها.', 'The figures (apart from purchases, money received and paid) come from the income statement: sales after discount and before tax, the cost of materials, recorded expenses and wages earned. Recorded receipts/payments are not actual cash flow. Green is better and red is worse; purchases and money paid have no colour, as more of them is neither good nor bad on its own.')}
                     </Note>
                 </>
             )}

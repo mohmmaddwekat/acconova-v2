@@ -218,10 +218,23 @@ class TenderController extends Controller
                     'description' => $item['description'], 'quantity' => $item['quantity'],
                 ], json_decode($tender->items, true)),
             ],
+            'documents' => $tender->deadline >= today()->toDateString()
+                ? TenderDocumentController::shared((int) $tender->organization_id, (int) $tender->id)->orderBy('id')->get(['id', 'name', 'size'])->map(fn ($document) => [
+                    'id' => $document->id, 'name' => $document->name, 'size' => $document->size,
+                    'url' => route('supplier-tender.document', ['token' => $token, 'document' => $document->id], false),
+                ]) : [],
             'submitted' => $invitation->submitted_at !== null,
             'accepting' => $tender->deadline >= today()->toDateString() && $invitation->submitted_at === null,
             'submitUrl' => route('supplier-tender.submit', ['token' => $token], false),
         ])->toResponse(request())->withHeaders(['Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer']);
+    }
+
+    public function supplierDocument(string $token, int $document): HttpResponse
+    {
+        [$tender] = $this->portalRecords($token);
+        abort_unless($tender->status === 'open' && $tender->deadline >= today()->toDateString(), 404);
+
+        return TenderDocumentController::file(TenderDocumentController::shared((int) $tender->organization_id, (int) $tender->id)->where('id', $document)->first());
     }
 
     public function submit(Request $request, string $token): JsonResponse
