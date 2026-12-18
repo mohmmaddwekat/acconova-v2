@@ -89,6 +89,80 @@ class ReportInsightsTest extends TestCase
         $this->assertEquals(2000, $data['totals']['purchases']);
     }
 
+    public function test_purchase_reports_separate_currencies_and_only_compare_recorded_matching_units(): void
+    {
+        $supplier = $this->party('Synthetic supplier');
+        $this->document('purchase_invoice', 'P-OLD', '2026-04-10', 1000, 100, $supplier);
+        $this->document('purchase_invoice', 'P-END', '2026-05-31', 1200, 100, $supplier, balanceDue: 500, discount: 100);
+        $this->document('purchase_invoice', 'P-USD-OLD', '2026-04-10', 400, 10, $supplier, currency: 'USD', unit: 'box');
+        $this->document('purchase_invoice', 'P-USD-NEW', '2026-05-31', 500, 10, $supplier, currency: 'USD', unit: 'kg');
+        $this->document('purchase_invoice', 'P-DRAFT', '2026-05-10', 9000, 10, $supplier, status: 'draft');
+        $this->document('sale_invoice', 'S-1', '2026-05-10', 9000, 10, $supplier);
+        $knownProduct = $this->product;
+        $this->product = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Unknown unit', 'unit' => 'kg', 'unit_price' => 10, 'cost_price' => 10, 'tax_rate' => 0]);
+        $this->document('purchase_invoice', 'P-UNKNOWN', '2026-05-10', 100, 5, $supplier, unit: null);
+        $this->product = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Mixed units', 'unit' => 'kg', 'unit_price' => 10, 'cost_price' => 10, 'tax_rate' => 0]);
+        $this->document('purchase_invoice', 'P-MIX-A', '2026-05-10', 100, 5, $supplier);
+        $this->document('purchase_invoice', 'P-MIX-B', '2026-05-11', 100, 5, $supplier, unit: 'box');
+        $this->product = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Estimated', 'unit' => 'kg', 'unit_price' => 10, 'cost_price' => 10, 'tax_rate' => 0]);
+        $this->document('purchase_invoice', 'P-EST', '2026-05-10', 100, 5, $supplier, priceStatus: 'estimated');
+
+        $foreign = Organization::create(['name' => 'Foreign factory']);
+        DB::table('financial_documents')->insert([
+            'organization_id' => $foreign->id, 'number' => 'FOREIGN-EUR', 'kind' => 'purchase_invoice',
+            'status' => 'issued', 'issue_date' => '2026-05-31', 'currency' => 'EUR', 'total' => 9876,
+            'paid_total' => 0, 'balance_due' => 9876, 'credit_total' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $range = '?from=2026-05-01&to=2026-05-31';
+        $data = $this->getJson('/api/reports/purchase-prices'.$range)->assertOk()->json('data');
+        $this->assertSame('ILS', $data['currency']);
+        $this->assertSame(['ILS', 'USD'], $data['available_currencies']);
+        $rows = collect($data['rows'])->keyBy('name');
+        $this->assertEquals($knownProduct->id, $rows['Resin']['id']);
+        $this->assertEquals(12, $rows['Resin']['price']);
+        $this->assertEquals(12, $rows['Resin']['last_price']);
+        $this->assertEquals(200, $rows['Resin']['impact']);
+        $this->assertSame('kg', $rows['Resin']['unit']);
+        foreach (['Unknown unit', 'Mixed units', 'Estimated'] as $name) {
+            $this->assertNull($rows[$name]['price']);
+            $this->assertNull($rows[$name]['quantity']);
+            $this->assertNull($rows[$name]['impact']);
+        }
+        $this->assertSame(1, $data['totals']['compared_products']);
+        $this->assertSame(4, $data['totals']['linked_products']);
+        $this->assertEquals(200, $data['totals']['rise']);
+        $usd = $this->getJson('/api/reports/purchase-prices'.$range.'&currency=USD')->assertOk()->json('data');
+        $this->assertEquals(50, $usd['rows'][0]['price']);
+        $this->assertNull($usd['rows'][0]['previous_price']);
+        $this->assertNull($usd['totals']['rise']);
+
+        $suppliers = $this->getJson('/api/reports/suppliers'.$range)->assertOk()->json('data');
+        $this->assertEquals(1600, $suppliers['totals']['purchases']);
+        $this->assertEquals(1000 + 500 + 400, $suppliers['totals']['we_owe']);
+        $this->assertEquals(20, $suppliers['rows'][0]['price_change_percent']);
+        $this->assertSame(1, $suppliers['rows'][0]['compared_products']);
+        $usdSuppliers = $this->getJson('/api/reports/suppliers'.$range.'&currency=USD')->assertOk()->json('data');
+        $this->assertEquals(500, $usdSuppliers['totals']['purchases']);
+        $this->assertEquals(900, $usdSuppliers['totals']['we_owe']);
+        $this->assertNull($usdSuppliers['rows'][0]['price_change_percent']);
+        $this->getJson('/api/reports/suppliers'.$range.'&currency=bad')->assertUnprocessable();
+    }
+
+    public function test_purchase_reports_require_purchase_source_permission(): void
+    {
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $this->organization->id, 'name' => 'Reports only', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode(['reports.view'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $reader = User::factory()->create();
+        $this->organization->users()->attach($reader->id, ['role' => 'employee', 'workspace_role_id' => $role]);
+        $this->actingAs($reader)->withSession([OrganizationAccess::SESSION_KEY => $this->organization->id]);
+        $this->getJson('/api/reports/purchase-prices')->assertForbidden();
+        $this->getJson('/api/reports/suppliers')->assertForbidden();
+    }
+
     public function test_payment_behavior_counts_the_days_a_customer_took_to_pay(): void
     {
         $customer = $this->party('Slow payer');
@@ -162,17 +236,17 @@ class ReportInsightsTest extends TestCase
         return DB::table('parties')->insertGetId(['organization_id' => $this->organization->id, 'type' => 'company', 'company_name' => $name, 'created_at' => now(), 'updated_at' => now()]);
     }
 
-    private function document(string $kind, string $number, string $date, float $net, float $quantity, int $partyId, ?float $balanceDue = null, ?string $dueDate = null, float $discount = 0): FinancialDocument
+    private function document(string $kind, string $number, string $date, float $net, float $quantity, int $partyId, ?float $balanceDue = null, ?string $dueDate = null, float $discount = 0, string $currency = 'ILS', ?string $unit = 'kg', string $priceStatus = 'final', string $status = 'issued'): FinancialDocument
     {
         $document = FinancialDocument::create([
-            'party_id' => $partyId, 'kind' => $kind, 'number' => $number, 'status' => 'issued', 'issue_date' => $date, 'due_date' => $dueDate,
-            'currency' => 'ILS', 'total' => (string) $net, 'paid_total' => '0', 'balance_due' => (string) ($balanceDue ?? $net), 'credit_total' => '0',
+            'party_id' => $partyId, 'kind' => $kind, 'number' => $number, 'status' => $status, 'issue_date' => $date, 'due_date' => $dueDate,
+            'currency' => $currency, 'total' => (string) $net, 'paid_total' => '0', 'balance_due' => (string) ($balanceDue ?? $net), 'credit_total' => '0',
         ]);
 
         $gross = $net + $discount;
 
         FinancialDocumentLine::create([
-            'financial_document_id' => $document->id, 'product_id' => $this->product->id, 'description' => 'Resin',
+            'financial_document_id' => $document->id, 'product_id' => $this->product->id, 'description' => $this->product->name, 'unit_snapshot' => $unit, 'price_status' => $priceStatus,
             'quantity' => (string) $quantity, 'unit_price' => (string) ($gross / $quantity),
             'line_subtotal' => (string) $gross, 'line_discount' => (string) $discount,
         ]);
