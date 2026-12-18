@@ -200,11 +200,29 @@ class BusinessAdvisorTest extends TestCase
             ->assertJsonPath('data.evidence.blocks.0.metrics.1.current', 12.34);
         $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $author->id, 'action' => 'opened']);
 
+        $plan = [
+            'title' => 'Sensitive synthetic follow-up', 'owner_role' => 'Finance lead',
+            'due_on' => today()->addDays(7)->toDateString(), 'kpi' => 'Verify outstanding balances',
+        ];
+        $actionsApi = $api.'/history/'.$id.'/actions';
+        $actionId = $this->postJson($actionsApi, $plan)->assertCreated()
+            ->assertJsonPath('data.0.status', 'planned')->json('data.0.id');
+        $this->patchJson($actionsApi.'/'.$actionId, ['status' => 'done'])->assertUnprocessable()->assertJsonValidationErrors('progress_note');
+        $this->patchJson($actionsApi.'/'.$actionId, ['status' => 'done', 'progress_note' => 'Synthetic measured result'])
+            ->assertOk()->assertJsonPath('data.0.status', 'done');
+        $this->getJson($api.'/history/'.$id)->assertOk()->assertJsonPath('data.actions.0.title', $plan['title'])
+            ->assertJsonPath('data.actions.0.progress_note', 'Synthetic measured result');
+        $encrypted = DB::table('business_advisor_reviews')->where('id', $id)->value('encrypted_payload');
+        $this->assertStringNotContainsString($plan['title'], $encrypted);
+        $this->assertDatabaseHas('business_advisor_review_events', ['review_id' => $id, 'actor_id' => $author->id, 'action' => 'action_updated']);
+
         $colleague = User::factory()->create();
         $organization->users()->attach($colleague->id, ['role' => 'admin']);
         $this->actingInWorkspace($colleague, $organization);
         $this->getJson($api.'/history')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($api.'/history/'.$id)->assertNotFound();
+        $this->postJson($actionsApi, $plan)->assertNotFound();
+        $this->patchJson($actionsApi.'/'.$actionId, ['status' => 'planned'])->assertNotFound();
         $this->deleteJson($api.'/history/'.$id)->assertNotFound();
 
         $other = Organization::create(['name' => 'Other review organization']);
@@ -223,6 +241,8 @@ class BusinessAdvisorTest extends TestCase
         $this->actingInWorkspace($author, $organization);
         $this->getJson($api.'/history')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($api.'/history/'.$id)->assertForbidden();
+        $this->postJson($actionsApi, $plan)->assertForbidden();
+        $this->patchJson($actionsApi.'/'.$actionId, ['status' => 'planned'])->assertForbidden();
         Http::assertSentCount(2);
 
         // Even after losing source permissions, the creator may remove the saved

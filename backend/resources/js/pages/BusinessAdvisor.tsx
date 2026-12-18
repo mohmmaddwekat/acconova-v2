@@ -14,7 +14,8 @@ type Evidence = {
     from: string; to: string; previous_from: string; previous_to: string;
     as_of: string; focus: string; blocks: Block[]; limitations: string[]; signals: Signal[]; scenarios: Scenario[];
 };
-type Result = { evidence: Evidence; analysis: string; total_tokens: number; review_id?: number | null; review_save_failed?: boolean };
+type ReviewAction = { id: string; title: string; owner_role: string; due_on: string; kpi: string; status: 'planned' | 'in_progress' | 'done' | 'dismissed'; progress_note: string | null; created_at: string; updated_at: string };
+type Result = { actions?: ReviewAction[]; evidence: Evidence; analysis: string; total_tokens: number; review_id?: number | null; review_save_failed?: boolean };
 type SavedReview = { id: number; period_from: string; period_to: string; focus: string; language: string; created_at: string };
 
 const names: Record<string, [string, string]> = {
@@ -368,6 +369,7 @@ export default function BusinessAdvisor() {
                     <div className="whitespace-pre-wrap break-words text-sm leading-7">{analysis.analysis}</div>
                     <p className="text-xs text-[var(--ac-text-muted)]">{t('النتائج توصيات تحتاج مراجعة بشرية. تحقق من المصادر أدناه قبل اتخاذ قرار.', 'Recommendations need human review. Check the evidence below before making decisions.')}</p>
                 </section>}
+                {analysis?.review_id && canHistory && <ActionTracker key={analysis.review_id} ar={ar} reviewId={analysis.review_id} actions={analysis.actions ?? []} onChange={(actions) => setAnalysis(current => current && current.review_id === analysis.review_id ? {...current, actions} : current)}/>}
                 {evidence && <section className="space-y-3">
                     <div>
                         <h2 className="text-lg font-bold">{t('الأدلة ومصادر التحليل', 'Evidence and sources')}</h2>
@@ -399,4 +401,56 @@ export default function BusinessAdvisor() {
             </div>
         </main>
     </AppShell>;
+}
+
+
+function ActionTracker({ ar, reviewId, actions, onChange }: { ar: boolean; reviewId: number; actions: ReviewAction[]; onChange: (actions: ReviewAction[]) => void }) {
+    const t = (arabic: string, english: string) => ar ? arabic : english;
+    const [title, setTitle] = useState('');
+    const [owner, setOwner] = useState('');
+    const [due, setDue] = useState('');
+    const [kpi, setKpi] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    async function update(path: string, method: 'POST' | 'PATCH', body: object) {
+        setBusy(true);
+        setError('');
+        try {
+            const response = await apiRequest<{data:ReviewAction[]}>(endpoint+'/history/'+reviewId+'/actions'+path, { method, body: JSON.stringify(body) });
+            onChange(response.data);
+            if(method === 'POST') {setTitle('');setOwner('');setDue('');setKpi('');}
+        } catch (err) { setError(err instanceof Error ? err.message : t('تعذر حفظ الإجراء','Could not save action')); }
+        finally {setBusy(false);}
+    }
+    return <section className={surface+' space-y-4'}>
+        <div><h2 className="text-lg font-bold">{t('خطة عمل ومتابعة','Action plan and follow-up')}</h2><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('حوّل توصية راجعتها إلى إجراء تتابعه يدوياً في هذه المراجعة الشخصية المشفرة. لا يتم تكليف موظف أو تعديل سجلات أو استهلاك رصيد AI.','Turn a reviewed recommendation into a manually tracked action in this encrypted personal review. No staff assignment, data mutation or AI credits.')}</p></div>
+        <form className="space-y-3 rounded-xl border border-[var(--ac-line)] p-4" onSubmit={e=>{e.preventDefault();void update('', 'POST', {title, owner_role:owner, due_on:due, kpi});}}>
+            <div className="grid gap-3 md:grid-cols-2">
+                <label className="text-sm">{t('الإجراء المعتمد يدوياً','Manually approved action')}<input className={field} required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+                <label className="text-sm">{t('الدور المسؤول المقترح','Suggested responsible role')}<input className={field} required maxLength={120} value={owner} onChange={e=>setOwner(e.target.value)}/></label>
+                <label className="text-sm">{t('موعد المتابعة','Follow-up due date')}<input className={field} required type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>
+                <label className="text-sm">{t('المؤشر والنتيجة المستهدفة','KPI and target result')}<input className={field} required maxLength={400} value={kpi} onChange={e=>setKpi(e.target.value)}/></label>
+            </div>
+            <button className={button+' bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'} disabled={busy || !title.trim() || !owner.trim() || !due || !kpi.trim()}>{t('حفظ الإجراء بعد مراجعته','Save reviewed action')}</button>
+        </form>
+        {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+        {actions.length===0 && <p className="text-sm text-[var(--ac-text-muted)]">{t('لا توجد إجراءات متابعة لهذه المراجعة بعد.','No follow-up actions for this review yet.')}</p>}
+        <div className="space-y-3">{actions.map(action=><ActionRow key={action.id} ar={ar} action={action} busy={busy} onSave={(status, progress_note)=>void update('/'+action.id,'PATCH',{status,progress_note})}/>)}</div>
+    </section>;
+}
+
+function ActionRow({ ar, action, busy, onSave }: { ar: boolean; action: ReviewAction; busy: boolean; onSave:(status: ReviewAction['status'], note:string)=>void }) {
+    const t = (arabic: string, english: string) => ar ? arabic : english;
+    const [status,setStatus]=useState(action.status);
+    const [note,setNote]=useState(action.progress_note??'');
+    const overdue = ['planned','in_progress'].includes(action.status) && action.due_on < dateValue(new Date());
+    return <form className="space-y-3 rounded-xl border border-[var(--ac-line)] p-4" onSubmit={e=>{e.preventDefault();onSave(status,note);}}>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{action.title}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{action.owner_role} · {action.due_on}</p></div>{overdue&&<span className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-600">{t('متأخر','Overdue')}</span>}</div>
+        <p className="text-sm"><strong>{t('المؤشر: ','KPI: ')}</strong>{action.kpi}</p>
+        <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
+            <label className="text-xs">{t('الحالة','Status')}<select className={field} value={status} onChange={e=>setStatus(e.target.value as ReviewAction['status'])}><option value="planned">{t('مخطط','Planned')}</option><option value="in_progress">{t('قيد التنفيذ','In progress')}</option><option value="done">{t('مكتمل','Done')}</option><option value="dismissed">{t('مستبعد','Dismissed')}</option></select></label>
+            <label className="text-xs">{t('النتيجة الفعلية أو سبب الاستبعاد','Actual result or reason for dismissal')}<textarea className={field} rows={2} maxLength={1000} value={note} onChange={e=>setNote(e.target.value)} required={status==='done'||status==='dismissed'}/></label>
+        </div>
+        <button className={button} disabled={busy || (status===action.status && note===(action.progress_note??'')) || ((status==='done'||status==='dismissed')&&!note.trim())}>{t('حفظ المتابعة','Save follow-up')}</button>
+    </form>;
 }

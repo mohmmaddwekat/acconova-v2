@@ -21,6 +21,8 @@ Route::middleware([
         Route::get('business-advisor/history', [BusinessAdvisorController::class, 'history']);
         Route::get('business-advisor/history/{review}', [BusinessAdvisorController::class, 'saved'])->whereNumber('review');
         Route::delete('business-advisor/history/{review}', [BusinessAdvisorController::class, 'forget'])->whereNumber('review');
+        Route::post('business-advisor/history/{review}/actions', [BusinessAdvisorController::class, 'createAction'])->whereNumber('review');
+        Route::patch('business-advisor/history/{review}/actions/{action}', [BusinessAdvisorController::class, 'updateAction'])->whereNumber('review')->whereUuid('action');
         Route::get('status', [AiAssistantController::class, 'status']);
         Route::get('usage', AiUsageController::class);
         Route::get('conversations', [AiAssistantController::class, 'index']);
