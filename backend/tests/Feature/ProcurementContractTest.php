@@ -6,7 +6,9 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 final class ProcurementContractTest extends TestCase
@@ -143,6 +145,64 @@ final class ProcurementContractTest extends TestCase
         $this->getJson($path.'/history')->assertForbidden();
         $this->patchJson($api.'/policy', ['activation_required' => false, 'reason' => 'Unauthorized'])->assertForbidden();
         $this->postJson($path.'/approvals/'.$fifth.'/review', $decision)->assertForbidden();
+    }
+
+    public function test_private_contract_attachments_are_versioned_tenant_scoped_and_invalidate_approval(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        [$owner, $organization, $supplier] = $this->workspace('Attachments');
+        $api = '/api/procurement/contracts';
+        $this->patchJson($api.'/policy', ['activation_required' => true, 'reason' => 'Review required'])->assertOk();
+        $payload = [
+            'supplier_id' => $supplier, 'title' => 'Synthetic agreement', 'value' => '25',
+            'starts_on' => today()->toDateString(), 'ends_on' => today()->addDays(60)->toDateString(), 'notice_days' => 10,
+        ];
+        $id = (int) $this->postJson($api, $payload)->assertCreated()->json('data.id');
+        $second = (int) $this->postJson($api, $payload)->assertCreated()->json('data.id');
+        $path = $api.'/'.$id;
+        $transition = ['status' => 'active', 'reason' => 'Ready for review'];
+        $this->postJson($path.'/transition', $transition)->assertAccepted();
+        $approval = DB::table('procurement_contract_approvals')->where('contract_id', $id)->value('id');
+
+        $this->post($path.'/attachments', ['file' => UploadedFile::fake()->createWithContent('spoof.pdf', '<html>not a PDF</html>')], ['Accept' => 'application/json'])->assertUnprocessable();
+        $pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
+        $attachment = (int) $this->post($path.'/attachments', ['file' => UploadedFile::fake()->createWithContent('terms.pdf', $pdf)], ['Accept' => 'application/json'])->assertCreated()->json('data.id');
+        $this->assertDatabaseHas('procurement_contract_approvals', ['id' => $approval, 'status' => 'superseded']);
+        $record = DB::table('procurement_contract_attachments')->where('id', $attachment)->first();
+        Storage::disk('local')->assertExists($record->storage_path);
+        Storage::disk('public')->assertMissing($record->storage_path);
+        $this->getJson($path.'/attachments')->assertOk()->assertJsonPath('data.0.name', 'terms.pdf')
+            ->assertJsonMissingPath('data.0.storage_path')->assertJsonPath('data.0.sha256', hash('sha256', $pdf));
+        $this->get($path.'/attachments/'.$attachment)->assertOk()->assertDownload('contract-attachment-'.$attachment.'.pdf')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->get($api.'/'.$second.'/attachments/'.$attachment)->assertNotFound();
+
+        $this->postJson($path.'/transition', $transition)->assertAccepted();
+        $newApproval = DB::table('procurement_contract_approvals')->where('contract_id', $id)->where('status', 'pending')->value('id');
+        $this->patchJson($path.'/attachments/'.$attachment.'/archive', ['reason' => 'Replaced draft version'])->assertOk();
+        $this->assertDatabaseHas('procurement_contract_approvals', ['id' => $newApproval, 'status' => 'superseded']);
+        $this->getJson($path.'/attachments')->assertOk()->assertJsonPath('data.0.archive_reason', 'Replaced draft version');
+        $this->get($path.'/attachments/'.$attachment)->assertOk()->assertDownload();
+        $this->getJson($path.'/history')->assertOk()->assertJsonFragment(['event' => 'attachment_added'])->assertJsonFragment(['event' => 'attachment_archived']);
+
+        [$foreignOwner, $foreign] = $this->workspace('Other org');
+        $this->getJson($path.'/attachments')->assertNotFound();
+        $this->get($path.'/attachments/'.$attachment)->assertNotFound();
+        $this->patchJson($path.'/attachments/'.$attachment.'/archive', ['reason' => 'Forbidden'])->assertNotFound();
+
+        $employee = User::factory()->create();
+        $organization->users()->attach($employee->id, ['role' => 'employee']);
+        $this->actingAs($employee)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->getJson($path.'/attachments')->assertForbidden();
+        $this->get($path.'/attachments/'.$attachment)->assertForbidden();
+
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->patchJson($api.'/policy', ['activation_required' => false, 'reason' => 'Owner decision'])->assertOk();
+        $this->postJson($path.'/transition', $transition)->assertOk();
+        $this->post($path.'/attachments', ['file' => UploadedFile::fake()->createWithContent('terms.pdf', $pdf)], ['Accept' => 'application/json'])->assertUnprocessable();
+        Storage::disk('local')->put($record->storage_path, 'changed content');
+        $this->get($path.'/attachments/'.$attachment)->assertConflict();
     }
 
     private function workspace(string $name): array
