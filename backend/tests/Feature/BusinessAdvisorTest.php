@@ -228,8 +228,8 @@ class BusinessAdvisorTest extends TestCase
                 && ! str_contains($body, 'FOREIGN-CASH') && ! str_contains($body, '9876');
         });
         $role = DB::table('workspace_roles')->insertGetId([
-            'organization_id' => $organization->id, 'name' => 'Cash but no reconciliation', 'base_role' => 'employee', 'is_custom' => true,
-            'permissions' => json_encode(['ai.assistant.use', 'ai.business_data.use', 'ai.business_advisor.history', 'reports.view', 'reports.actual_cash_flow.view', 'finance.cash.view', 'finance.sales.view', 'finance.purchases.view'], JSON_THROW_ON_ERROR),
+            'organization_id' => $organization->id, 'name' => 'Cash but no actual-cash-flow report', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode(['ai.assistant.use', 'ai.business_data.use', 'ai.business_advisor.history', 'reports.view', 'finance.cash.view', 'finance.sales.view', 'finance.purchases.view'], JSON_THROW_ON_ERROR),
             'created_at' => now(), 'updated_at' => now(),
         ]);
         DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $author->id)
