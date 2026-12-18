@@ -39,7 +39,10 @@ final class ContractController extends Controller
             ->orderByDesc('procurement_contracts.id')->limit(501)->get();
         $items = $this->obligations()->whereIn('contract_id', $contracts->take(500)->pluck('id'))
             ->orderBy('due_on')->orderBy('id')->get()->groupBy('contract_id');
-        $rows = $contracts->take(500)->map(function (object $row) use ($items): object {
+        $pending = $this->approvals()->whereIn('contract_id', $contracts->take(500)->pluck('id'))
+            ->where('status', 'pending')->get()->keyBy('contract_id');
+        $rows = $contracts->take(500)->map(function (object $row) use ($items, $pending): object {
+            $row->pending_approval = $pending->get($row->id);
             $row->supplier_name = $row->company_name ?: $row->supplier_name;
             unset($row->company_name);
             $row->obligations = $items->get($row->id, collect())->values();
@@ -69,6 +72,10 @@ final class ContractController extends Controller
             'eligible_tenders' => $eligible, 'suppliers' => $suppliers, 'currency' => $this->currency(),
             'can_manage' => $canManage,
             'can_activate' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.contracts.activate'),
+            'can_review' => $this->canReview($request),
+            'can_configure_policy' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.contracts.policy'),
+            'activation_required' => $this->activationRequired(),
+            'viewer_id' => $request->user()->id,
         ]);
     }
 
@@ -77,6 +84,7 @@ final class ContractController extends Controller
         $this->authorizeContract($request, 'manage');
         $input = $this->validateDraft($request, true);
         $id = DB::transaction(function () use ($request, $input): int {
+            $this->lockPolicy();
             $tenderId = $input['tender_id'] ?? null;
             $currency = $this->currency();
             if ($tenderId) {
@@ -109,6 +117,8 @@ final class ContractController extends Controller
             ]);
             $this->contracts()->where('id', $id)->update(['number' => 'CTR-'.now()->format('Y').'-'.str_pad((string) $id, 6, '0', STR_PAD_LEFT)]);
 
+            $this->event($request, (int) $id, 'created', $this->draftSnapshot($this->find($id)));
+
             return (int) $id;
         });
 
@@ -119,7 +129,8 @@ final class ContractController extends Controller
     {
         $this->authorizeContract($request, 'manage');
         $input = $this->validateDraft($request, false);
-        DB::transaction(function () use ($contract, $input): void {
+        DB::transaction(function () use ($request, $contract, $input): void {
+            $this->lockPolicy();
             $row = $this->find($contract);
             abort_unless($row->status === 'draft', 422);
             $changes = [
@@ -131,6 +142,8 @@ final class ContractController extends Controller
                 $changes['value'] = $input['value'];
             }
             $this->contracts()->where('id', $contract)->update($changes);
+            $this->invalidateApproval($request, $contract);
+            $this->event($request, $contract, 'draft_updated', $this->draftSnapshot($this->find($contract)));
         });
 
         return response()->json(['data' => ['id' => $contract]]);
@@ -140,7 +153,8 @@ final class ContractController extends Controller
     {
         $this->authorizeContract($request, 'activate');
         $input = $request->validate(['status' => ['required', 'in:active,completed,cancelled'], 'reason' => ['required', 'string', 'max:2000']]);
-        DB::transaction(function () use ($request, $contract, $input): void {
+        $pending = DB::transaction(function () use ($request, $contract, $input): bool {
+            $this->lockPolicy();
             $row = $this->find($contract);
             $allowed = match ($row->status) {
                 'draft' => ['active', 'cancelled'],
@@ -151,27 +165,123 @@ final class ContractController extends Controller
             if ($input['status'] === 'completed') {
                 abort_if($this->obligations()->where('contract_id', $contract)->where('status', 'pending')->exists(), 422, 'Resolve pending obligations before completion.');
             }
-            $this->contracts()->where('id', $contract)->update([
-                'status' => $input['status'], 'status_reason' => $input['reason'], 'status_changed_by' => $request->user()->id,
-                'status_changed_at' => now(), 'updated_at' => now(),
+            if ($input['status'] === 'active' && $this->activationRequired()) {
+                abort_if($this->approvals()->where('contract_id', $contract)->where('status', 'pending')->exists(), 422, 'An activation request is already pending.');
+                $id = $this->approvals()->insertGetId([
+                    'organization_id' => $this->org(), 'contract_id' => $contract,
+                    'requested_by' => $request->user()->id, 'request_reason' => $input['reason'],
+                    'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+                ]);
+                $this->event($request, $contract, 'activation_requested', ['approval_id' => $id, 'reason' => $input['reason']]);
+
+                return true;
+            }
+            $this->invalidateApproval($request, $contract);
+            $this->changeStatus($request, $row, $input['status'], $input['reason']);
+
+            return false;
+        });
+
+        return response()->json(['data' => ['id' => $contract], 'approval_pending' => $pending], $pending ? 202 : 200);
+    }
+
+    public function review(Request $request, int $contract, int $approval): JsonResponse
+    {
+        $this->authorizeContract($request, 'activate');
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.contracts.review');
+        $input = $request->validate(['decision' => ['required', 'in:approved,rejected'], 'reason' => ['required', 'string', 'max:2000']]);
+        DB::transaction(function () use ($request, $contract, $approval, $input): void {
+            $this->lockPolicy();
+            $row = $this->find($contract);
+            $record = $this->approvals()->where('contract_id', $contract)->where('id', $approval)->lockForUpdate()->first();
+            abort_unless($record, 404);
+            abort_if($record->requested_by === null || (int) $record->requested_by === (int) $request->user()->id, 403);
+            abort_unless($record->status === 'pending' && $row->status === 'draft' && $this->activationRequired(), 422);
+            $this->approvals()->where('id', $approval)->update([
+                'status' => $input['decision'], 'reviewed_by' => $request->user()->id,
+                'review_reason' => $input['reason'], 'updated_at' => now(),
             ]);
+            $this->event($request, $contract, 'activation_'.$input['decision'], ['approval_id' => $approval, 'reason' => $input['reason']]);
+            if ($input['decision'] === 'approved') {
+                $this->changeStatus($request, $row, 'active', $input['reason']);
+            }
         });
 
         return response()->json(['data' => ['id' => $contract]]);
+    }
+
+    public function policy(Request $request): JsonResponse
+    {
+        $this->authorizeContract($request, 'view');
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.contracts.policy');
+        $input = $request->validate(['activation_required' => ['required', 'boolean'], 'reason' => ['required', 'string', 'max:2000']]);
+        DB::transaction(function () use ($request, $input): void {
+            $this->lockPolicy();
+            $previous = $this->activationRequired();
+            $required = (bool) $input['activation_required'];
+            if ($previous === $required) {
+                return;
+            }
+
+            DB::table('procurement_contract_policies')->updateOrInsert(
+                ['organization_id' => $this->org()],
+                ['activation_required' => $required, 'created_at' => now(), 'updated_at' => now()],
+            );
+            // Changing policy never silently approves a pending request.
+            $this->approvals()->where('status', 'pending')->update(['status' => 'superseded', 'updated_at' => now()]);
+            $this->event($request, null, 'policy_changed', ['previous' => $previous, 'required' => $required, 'reason' => $input['reason']]);
+        });
+
+        return response()->json(['data' => ['id' => $this->org()]]);
+    }
+
+    public function history(Request $request, int $contract): JsonResponse
+    {
+        $this->authorizeContract($request, 'view');
+        abort_unless($this->contracts()->where('id', $contract)->exists(), 404);
+        $events = DB::table('procurement_contract_events')->where('organization_id', $this->org())
+            ->where('contract_id', $contract)->orderByDesc('id')->paginate(30);
+        $events->through(function (object $event): object {
+            $event->details = json_decode($event->details, true);
+
+            return $event;
+        });
+
+        return response()->json($events);
+    }
+
+    public function policyHistory(Request $request): JsonResponse
+    {
+        $this->authorizeContract($request, 'view');
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.contracts.policy');
+        $events = DB::table('procurement_contract_events')->where('organization_id', $this->org())
+            ->whereNull('contract_id')->orderByDesc('id')->paginate(30);
+        $events->through(function (object $event): object {
+            $event->details = json_decode($event->details, true);
+
+            return $event;
+        });
+
+        return response()->json($events);
     }
 
     public function addObligation(Request $request, int $contract): JsonResponse
     {
         $this->authorizeContract($request, 'manage');
         $input = $request->validate(['title' => ['required', 'string', 'max:180'], 'due_on' => ['required', 'date_format:Y-m-d']]);
-        $id = DB::transaction(function () use ($contract, $input): int {
+        $id = DB::transaction(function () use ($request, $contract, $input): int {
+            $this->lockPolicy();
             $row = $this->find($contract);
             abort_unless(in_array($row->status, ['draft', 'active'], true), 422);
 
-            return DB::table('procurement_contract_obligations')->insertGetId([
+            $id = DB::table('procurement_contract_obligations')->insertGetId([
                 'organization_id' => $this->org(), 'contract_id' => $contract,
                 'title' => $input['title'], 'due_on' => $input['due_on'], 'created_at' => now(), 'updated_at' => now(),
             ]);
+            $this->invalidateApproval($request, $contract);
+            $this->event($request, $contract, 'obligation_added', ['obligation_id' => $id, 'title' => $input['title'], 'due_on' => $input['due_on']]);
+
+            return (int) $id;
         });
 
         return response()->json(['data' => ['id' => $id]], 201);
@@ -185,6 +295,7 @@ final class ContractController extends Controller
             $this->authorizeContract($request, 'activate');
         }
         DB::transaction(function () use ($request, $contract, $obligation, $input): void {
+            $this->lockPolicy();
             $row = $this->find($contract);
             abort_unless(in_array($row->status, ['draft', 'active'], true), 422);
             $record = $this->obligations()->where('contract_id', $contract)->where('id', $obligation)->lockForUpdate()->first();
@@ -194,9 +305,63 @@ final class ContractController extends Controller
                 'status' => $input['status'], 'resolution' => $input['resolution'], 'resolved_by' => $request->user()->id,
                 'resolved_at' => now(), 'updated_at' => now(),
             ]);
+            $this->invalidateApproval($request, $contract);
+            $this->event($request, $contract, 'obligation_'.$input['status'], ['obligation_id' => $obligation, 'reason' => $input['resolution']]);
         });
 
         return response()->json(['data' => ['id' => $obligation]]);
+    }
+
+    private function lockPolicy(): void
+    {
+        DB::table('organizations')->where('id', $this->org())->lockForUpdate()->first();
+    }
+
+    private function activationRequired(): bool
+    {
+        return (bool) DB::table('procurement_contract_policies')->where('organization_id', $this->org())->value('activation_required');
+    }
+
+    private function approvals(): Builder
+    {
+        return DB::table('procurement_contract_approvals')->where('organization_id', $this->org());
+    }
+
+    private function canReview(Request $request): bool
+    {
+        return WorkspaceFeaturePermissions::allows($request->user(), 'finance.contracts.activate')
+            && WorkspaceFeaturePermissions::allows($request->user(), 'finance.contracts.review');
+    }
+
+    private function invalidateApproval(Request $request, int $contract): void
+    {
+        $count = $this->approvals()->where('contract_id', $contract)->where('status', 'pending')
+            ->update(['status' => 'superseded', 'updated_at' => now()]);
+        if ($count > 0) {
+            $this->event($request, $contract, 'activation_superseded', []);
+        }
+    }
+
+    private function changeStatus(Request $request, object $row, string $status, string $reason): void
+    {
+        $this->contracts()->where('id', $row->id)->update([
+            'status' => $status, 'status_reason' => $reason, 'status_changed_by' => $request->user()->id,
+            'status_changed_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->event($request, (int) $row->id, 'status_changed', ['previous' => $row->status, 'status' => $status, 'reason' => $reason]);
+    }
+
+    private function draftSnapshot(object $row): array
+    {
+        return array_intersect_key((array) $row, array_flip(['title', 'reference', 'supplier_id', 'tender_id', 'currency', 'value', 'starts_on', 'ends_on', 'notice_days', 'notes']));
+    }
+
+    private function event(Request $request, ?int $contract, string $event, array $details): void
+    {
+        DB::table('procurement_contract_events')->insert([
+            'organization_id' => $this->org(), 'contract_id' => $contract, 'actor_id' => $request->user()->id,
+            'event' => $event, 'details' => json_encode($details, JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
     }
 
     private function validateDraft(Request $request, bool $creating): array

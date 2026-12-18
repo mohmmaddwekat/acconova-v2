@@ -11,9 +11,15 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ReportStudioController extends Controller
 {
+    private const STUDIO_TOOLS = [
+        'interactive-drilldown', 'pivot-builder', 'formula-builder', 'chart-builder', 'dashboard-mode',
+        'snapshot-freeze', 'annotations', 'comments', 'approval', 'version-history', 'filter-presets', 'natural-language',
+    ];
+
     public function index(Request $request): JsonResponse
     {
         abort_unless($this->canViewReports($request), 403);
@@ -107,7 +113,7 @@ class ReportStudioController extends Controller
         abort_unless($this->canViewReports($request), 403);
 
         $data = $request->validate([
-            'feature' => ['required', 'string', Rule::in(array_column($this->catalog(), 'key'))],
+            'feature' => ['required', 'string', Rule::in($this->runnableFeatures())],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
             'dimension' => ['nullable', Rule::in(['customer', 'product', 'supplier', 'employee', 'branch', 'warehouse', 'month'])],
@@ -171,7 +177,7 @@ class ReportStudioController extends Controller
                 $data['metric'] ?? 'revenue',
             ),
             'scenario-reports' => $this->scenario($from, $to, $data['scenario'] ?? []),
-            default => $this->summary($from, $to, $feature),
+            default => throw ValidationException::withMessages(['feature' => 'This capability is a tool, not a standalone report.']),
         };
 
         return response()->json(['data' => [
@@ -187,7 +193,7 @@ class ReportStudioController extends Controller
         abort_unless($this->canViewReports($request), 403);
 
         $data = $request->validate([
-            'feature' => ['required', 'string', Rule::in(array_column($this->catalog(), 'key'))],
+            'feature' => ['required', 'string', Rule::in($this->runnableFeatures())],
             'date_from' => ['required', 'date'],
             'date_to' => ['required', 'date', 'after_or_equal:date_from'],
             'dimension' => ['nullable', 'string', 'max:160'],
@@ -759,26 +765,6 @@ class ReportStudioController extends Controller
         ]);
 
         return response()->json(['id' => $id], 201);
-    }
-
-    private function summary(Carbon $from, Carbon $to, string $feature): array
-    {
-        $org = app(TenantContext::class)->id();
-        $sales = (float) DB::table('financial_documents')
-            ->where('organization_id', $org)->where('kind', 'sale_invoice')
-            ->whereBetween('issue_date', [$from, $to])->whereNotIn('status', ['draft', 'voided', 'superseded'])->sum('total');
-        $purchases = (float) DB::table('financial_documents')
-            ->where('organization_id', $org)->where('kind', 'purchase_invoice')
-            ->whereBetween('issue_date', [$from, $to])->whereNotIn('status', ['draft', 'voided', 'superseded'])->sum('total');
-
-        return [
-            'columns' => ['metric', 'value'],
-            'rows' => [
-                ['metric' => 'Sales', 'value' => $sales],
-                ['metric' => 'Purchases', 'value' => $purchases],
-                ['metric' => 'Net', 'value' => $sales - $purchases],
-            ],
-        ];
     }
 
     private function periodComparison(
@@ -2661,6 +2647,11 @@ class ReportStudioController extends Controller
         );
     }
 
+    private function runnableFeatures(): array
+    {
+        return array_column(array_filter($this->catalog(), fn (array $item): bool => $item['runnable']), 'key');
+    }
+
     private function catalog(): array
     {
         $items = [
@@ -2713,6 +2704,7 @@ class ReportStudioController extends Controller
                 'title' => $item[1],
                 'title_ar' => $item[2],
                 'category' => $item[3],
+                'runnable' => ! in_array($item[0], self::STUDIO_TOOLS, true),
             ],
             $items,
             array_keys($items),
