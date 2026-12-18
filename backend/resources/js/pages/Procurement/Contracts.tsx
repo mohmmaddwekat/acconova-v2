@@ -6,9 +6,12 @@ import { apiRequest } from '@/lib/http';
 import { FileText } from 'lucide-react';
 
 type Obligation = { id: number; title: string; due_on: string; status: string; resolution: string | null };
-type RecordRow = { id: number; number: string; title: string; supplier_id: number; supplier_name: string; tender_id: number | null; tender_number: string | null; currency: string; value: string; reference: string | null; starts_on: string; ends_on: string; notice_days: number; status: string; notes: string | null; status_reason: string | null; expiring: boolean; late_obligations: number; obligations: Obligation[] };
+type Approval = { id: number; requested_by: number | null; request_reason: string; created_at: string };
+type EventRow = { id: number; actor_id: number | null; event: string; details: Record<string, string | number | boolean | null>; created_at: string };
+type History = { data: EventRow[]; current_page: number; last_page: number };
+type RecordRow = { pending_approval: Approval | null; id: number; number: string; title: string; supplier_id: number; supplier_name: string; tender_id: number | null; tender_number: string | null; currency: string; value: string; reference: string | null; starts_on: string; ends_on: string; notice_days: number; status: string; notes: string | null; status_reason: string | null; expiring: boolean; late_obligations: number; obligations: Obligation[] };
 type Tender = { id: number; number: string; title: string; currency: string; total: string; supplier_id: number };
-type Data = { data: RecordRow[]; eligible_tenders: Tender[]; suppliers: { id: number; name: string; company_name: string | null }[]; currency: string; can_manage: boolean; can_activate: boolean; truncated: boolean };
+type Data = { data: RecordRow[]; eligible_tenders: Tender[]; suppliers: { id: number; name: string; company_name: string | null }[]; currency: string; can_manage: boolean; can_activate: boolean; can_review: boolean; can_configure_policy: boolean; activation_required: boolean; viewer_id: number; truncated: boolean };
 type Draft = { tender_id: string; supplier_id: string; title: string; reference: string; value: string; starts_on: string; ends_on: string; notice_days: number; notes: string };
 
 const api = '/api/procurement/contracts';
@@ -17,6 +20,40 @@ const input = 'mt-1 w-full rounded-lg border border-[var(--ac-line)] bg-[var(--a
 const button = 'inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 py-2 text-sm font-medium disabled:opacity-45';
 const primary = button + ' border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]';
 const blank = (): Draft => ({tender_id: '', supplier_id: '', title: '', reference: '', value: '', starts_on: '', ends_on: '', notice_days: 30, notes: ''});
+
+function HistoryPanel({path, revision, ar}: {path: string; revision: number; ar: boolean}) {
+    const t = (a: string, e: string) => ar ? a : e;
+    const [page, setPage] = useState(1);
+    const [history, setHistory] = useState<History | null>(null);
+    const [error, setError] = useState('');
+    useEffect(() => {
+        let cancelled = false;
+        setHistory(null); setError('');
+        void apiRequest<History>(path+'?page='+page).then(result => {if(!cancelled)setHistory(result);}).catch(e => {if(!cancelled)setError(e.message);});
+        return () => {cancelled = true;};
+    }, [path, page, revision]);
+    const events: Record<string,string> = {
+        created:t('إنشاء سجل العقد','Contract created'), draft_updated:t('إصدار مسودة جديد','Draft revised'),
+        activation_requested:t('طلب تفعيل','Activation requested'), activation_approved:t('اعتماد التفعيل','Activation approved'),
+        activation_rejected:t('رفض التفعيل','Activation rejected'), activation_superseded:t('إبطال طلب التفعيل بسبب تغيير','Activation request superseded'),
+        status_changed:t('تغيير الحالة','Status changed'), obligation_added:t('إضافة التزام','Obligation added'),
+        obligation_completed:t('إكمال التزام','Obligation completed'), obligation_waived:t('إعفاء التزام','Obligation waived'),
+        policy_changed:t('تغيير سياسة الاعتماد','Approval policy changed'),
+    };
+    const fields: Record<string,string> = {title:t('العنوان','Title'),reference:t('المرجع','Reference'),supplier_id:t('رقم المورد','Supplier ID'),tender_id:t('رقم المناقصة','Tender ID'),currency:t('العملة','Currency'),value:t('القيمة','Value'),starts_on:t('البداية','Start'),ends_on:t('النهاية','End'),notice_days:t('مهلة التجديد','Notice days'),notes:t('الشروط','Terms'),approval_id:t('رقم الطلب','Approval ID'),reason:t('السبب','Reason'),previous:t('السابق','Previous'),status:t('الحالة','Status'),required:t('الاعتماد مطلوب','Approval required'),obligation_id:t('رقم الالتزام','Obligation ID'),due_on:t('الاستحقاق','Due date')};
+    const statuses: Record<string,string> = {draft:t('مسودة','Draft'),active:t('نشط','Active'),completed:t('مكتمل','Completed'),cancelled:t('ملغى','Cancelled')};
+    const format = (v: string | number | boolean | null) => typeof v==='boolean' ? (v?t('نعم','Yes'):t('لا','No')) : v===null ? '—' : statuses[String(v)]??String(v);
+    return <div className="space-y-2">
+        {error&&<p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        {!history&&!error&&<p className="text-xs">{t('جار التحميل…','Loading…')}</p>}
+        {history?.data.length===0&&<p className="text-xs text-[var(--ac-text-muted)]">{t('لا توجد أحداث مسجلة؛ يبدأ السجل من تفعيل هذه الميزة.','No recorded events; history begins when this feature is deployed.')}</p>}
+        {history?.data.map(e=><details key={e.id} className="rounded-lg border border-[var(--ac-line)] p-2 text-sm">
+            <summary className="cursor-pointer">{events[e.event]??e.event} · {e.created_at} · {t('المستخدم','User')} #{e.actor_id??'—'}</summary>
+            <dl className="mt-2 grid gap-1 sm:grid-cols-2">{Object.entries(e.details).map(([k,v])=><div key={k} className="min-w-0"><dt className="text-xs text-[var(--ac-text-muted)]">{fields[k]??k}</dt><dd className="whitespace-pre-wrap break-words">{format(v)}</dd></div>)}</dl>
+        </details>)}
+        {history&&history.last_page>1&&<div className="flex items-center gap-2"><button className={button} disabled={page<=1} onClick={()=>setPage(p=>p-1)}>{t('السابق','Previous')}</button><span className="text-xs">{history.current_page}/{history.last_page}</span><button className={button} disabled={page>=history.last_page} onClick={()=>setPage(p=>p+1)}>{t('التالي','Next')}</button></div>}
+    </div>;
+}
 
 export default function Contracts() {
     const ar = useLocale() === 'ar';
@@ -33,6 +70,11 @@ export default function Contracts() {
     const [obligationTitle, setObligationTitle] = useState('');
     const [obligationDue, setObligationDue] = useState('');
     const [reason, setReason] = useState('');
+    const [policyReason, setPolicyReason] = useState('');
+    const [showPolicyHistory, setShowPolicyHistory] = useState(false);
+    const [showHistory, setShowHistory] = useState(false);
+    const [reviewReason, setReviewReason] = useState('');
+    const [revision, setRevision] = useState(0);
     const [transition, setTransition] = useState('');
     const [resolve, setResolve] = useState<{ id: number; status: 'completed' | 'waived' } | null>(null);
     const [resolution, setResolution] = useState('');
@@ -48,12 +90,12 @@ export default function Contracts() {
     const action = async (path: string, method: string, body: unknown) => {
         setBusy(true);setError('');setNotice('');
         try {
-            const result = await apiRequest<{data:{id:number}}>(api+path,{method,body:JSON.stringify(body)});
-            await reload();setNotice(t('تم الحفظ','Saved'));return result.data.id;
+            const result = await apiRequest<{data:{id:number}; approval_pending?: boolean}>(api+path,{method,body:JSON.stringify(body)});
+            await reload();setRevision(v=>v+1);setNotice(result.approval_pending?t('تم إرسال طلب التفعيل للمراجعة؛ العقد لا يزال مسودة.','Activation requested; the contract remains a draft.'):t('تم الحفظ','Saved'));return result.data.id;
         } catch (e) {setError(e instanceof Error ? e.message : t('تعذرت العملية','Action failed'));return null;}
         finally {setBusy(false);}
     };
-    const open = (id: number) => {setSelected(id);setDraft(null);setEditing(false);setReason('');setTransition('');setResolve(null);setResolution('');setObligationTitle('');setObligationDue('');};
+    const open = (id: number) => {setSelected(id);setReviewReason('');setShowHistory(false);setDraft(null);setEditing(false);setReason('');setTransition('');setResolve(null);setResolution('');setObligationTitle('');setObligationDue('');};
     const edit = (r: RecordRow) => {
         setEditing(true);setDraft({tender_id:r.tender_id ? String(r.tender_id) : '',supplier_id:String(r.supplier_id),title:r.title,reference:r.reference??'',value:r.value,starts_on:r.starts_on,ends_on:r.ends_on,notice_days:r.notice_days,notes:r.notes??''});
     };
@@ -77,6 +119,17 @@ export default function Contracts() {
             {data && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[['all',t('العقود المعروضة','Listed contracts'),data.data.length],['active',t('نشطة','Active'),data.data.filter(r=>r.status==='active').length],['expiring',t('قريبة الانتهاء أو منتهية','Expiring or expired'),data.data.filter(r=>r.expiring).length],['draft',t('مسودات','Drafts'),data.data.filter(r=>r.status==='draft').length]].map(([key,label,value])=><button disabled={busy} key={String(key)} onClick={()=>setFilter(String(key))} className={card+' text-start'}><div className="text-xs text-[var(--ac-text-muted)]">{label}</div><div className="mt-1 text-2xl font-semibold">{value}</div></button>)}
             </div>}
+            {data?.can_configure_policy&&<section className={card+' space-y-3'}>
+                <h2 className="font-semibold">{t('سياسة الاعتماد الداخلي','Internal approval policy')}</h2>
+                <p className="text-sm">{data.activation_required?t('التفعيل يتطلب مراجعة من مستخدم آخر مخوّل.','Activation requires independent review by an authorized user.'):t('التفعيل المباشر مسموح للمخوّلين.','Authorized users can activate directly.')}</p>
+                <p className="text-xs text-[var(--ac-text-muted)]">{t('تغيير السياسة يلغي الطلبات المعلقة ولا يفعّل أي عقد تلقائياً.','Changing policy supersedes pending requests and never activates a contract automatically.')}</p>
+                <form className="flex flex-wrap items-end gap-2" onSubmit={async e=>{e.preventDefault();if(await action('/policy','PATCH',{activation_required:!data.activation_required,reason:policyReason}))setPolicyReason('');}}>
+                    <label className="flex-1 text-xs">{t('سبب تغيير السياسة','Policy change reason')}<input className={input} required maxLength={2000} value={policyReason} onChange={e=>setPolicyReason(e.target.value)}/></label>
+                    <button className={primary} disabled={busy}>{data.activation_required?t('إيقاف شرط المراجعة','Disable independent review'):t('اشتراط المراجعة','Require independent review')}</button>
+                </form>
+                <button className={button} onClick={()=>setShowPolicyHistory(v=>!v)}>{showPolicyHistory?t('إخفاء سجل السياسة','Hide policy history'):t('سجل السياسة','Policy history')}</button>
+                {showPolicyHistory&&<HistoryPanel path={api+'/policy/history'} revision={revision} ar={ar}/>}
+            </section>}
             {draft&&<section className={card}>
                 <div className="mb-3 flex justify-between"><h2 className="font-semibold">{editing?t('تعديل المسودة','Edit draft'):t('إنشاء عقد داخلي','Create internal contract record')}</h2><button className={button} disabled={busy} onClick={()=>setDraft(null)}>{t('إلغاء','Cancel')}</button></div>
                 <form onSubmit={save} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -119,11 +172,25 @@ export default function Contracts() {
                     {data?.can_manage&&['draft','active'].includes(active.status)&&<form className="grid gap-2 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault();if(await action('/'+active.id+'/obligations','POST',{title:obligationTitle,due_on:obligationDue})){setObligationTitle('');setObligationDue('');}}}>
                         <label className="text-xs">{t('التزام جديد','New obligation')}<input required maxLength={180} className={input} value={obligationTitle} onChange={e=>setObligationTitle(e.target.value)}/></label><label className="text-xs">{t('موعد الاستحقاق','Due date')}<input required type="date" className={input} value={obligationDue} onChange={e=>setObligationDue(e.target.value)}/></label><button disabled={busy} className={button}>+ {t('إضافة التزام','Add obligation')}</button>
                     </form>}
+                    {active.pending_approval&&<section className="space-y-2 rounded-xl border border-[var(--ac-line)] p-3">
+                        <h3 className="font-semibold">{t('طلب تفعيل بانتظار الاعتماد','Activation awaiting approval')}</h3>
+                        <p className="text-sm">{t('الطلب','Request')} #{active.pending_approval.id} · {t('المستخدم','User')} #{active.pending_approval.requested_by??'—'} · {active.pending_approval.created_at}</p>
+                        <p className="whitespace-pre-wrap text-sm">{active.pending_approval.request_reason}</p>
+                        <p className="text-xs text-[var(--ac-text-muted)]">{t('تعديل المسودة أو التزاماتها يبطل الطلب؛ لا يمكن اعتماد الطلب الشخصي.','Draft or obligation changes supersede this request; self-approval is prohibited.')}</p>
+                        {data?.can_review&&active.pending_approval.requested_by!==null&&Number(active.pending_approval.requested_by)!==Number(data.viewer_id)&&<form className="space-y-2" onSubmit={e=>e.preventDefault()}>
+                            <label className="text-xs">{t('سبب المراجعة','Review reason')}<input className={input} maxLength={2000} value={reviewReason} onChange={e=>setReviewReason(e.target.value)}/></label>
+                            <div className="flex flex-wrap gap-2">{['approved','rejected'].map(decision=><button key={decision} type="button" className={decision==='approved'?primary:button} disabled={busy||!reviewReason.trim()} onClick={async()=>{if(await action('/'+active.id+'/approvals/'+active.pending_approval?.id+'/review','POST',{decision,reason:reviewReason}))setReviewReason('');}}>{decision==='approved'?t('اعتماد وتفعيل العقد','Approve and activate'):t('رفض طلب التفعيل','Reject request')}</button>)}</div>
+                        </form>}
+                    </section>}
                     {data?.can_activate&&['draft','active'].includes(active.status)&&<form className="space-y-2 border-t border-[var(--ac-line)] pt-3" onSubmit={async e=>{e.preventDefault();if(await action('/'+active.id+'/transition','POST',{status:transition,reason})){setTransition('');setReason('');}}}>
                         <h3 className="font-semibold">{t('تغيير الحالة الداخلية','Change internal status')}</h3>
-                        <select required className={input} value={transition} onChange={e=>setTransition(e.target.value)}><option value="">{t('اختر إجراء','Choose action')}</option>{(active.status==='draft'?['active','cancelled']:['completed','cancelled']).map(s=><option key={s} value={s}>{labels[s]}</option>)}</select>
-                        <input required maxLength={2000} className={input} placeholder={t('سبب التغيير','Reason for change')} value={reason} onChange={e=>setReason(e.target.value)}/><button disabled={busy} className={primary}>{t('تأكيد الحالة','Confirm status')}</button>
+                        <select required className={input} value={transition} onChange={e=>setTransition(e.target.value)}><option value="">{t('اختر إجراء','Choose action')}</option>{(active.status==='draft'?(active.pending_approval?['cancelled']:['active','cancelled']):['completed','cancelled']).map(s=><option key={s} value={s}>{labels[s]}</option>)}</select>
+                        <input required maxLength={2000} className={input} placeholder={t('سبب التغيير','Reason for change')} value={reason} onChange={e=>setReason(e.target.value)}/><button disabled={busy} className={primary}>{transition==='active'&&data.activation_required?t('طلب الاعتماد','Request approval'):t('تأكيد الحالة','Confirm status')}</button>
                     </form>}
+                    <div className="space-y-2 border-t border-[var(--ac-line)] pt-3">
+                        <button className={button} onClick={()=>setShowHistory(v=>!v)}>{showHistory?t('إخفاء سجل الأحداث والإصدارات','Hide event and revision history'):t('سجل الأحداث والإصدارات','Event and revision history')}</button>
+                        {showHistory&&<HistoryPanel key={active.id} path={api+'/'+active.id+'/history'} revision={revision} ar={ar}/>}
+                    </div>
                 </section>:<section className={card+' flex min-h-48 items-center justify-center text-sm text-[var(--ac-text-muted)]'}><FileText size={20} className="me-2"/>{t('اختر عقدًا لعرض تفاصيله','Select a contract to view details')}</section>}
             </div>
         </main>

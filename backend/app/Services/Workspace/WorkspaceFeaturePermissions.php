@@ -1034,6 +1034,20 @@ final class WorkspaceFeaturePermissions
                         'depends' => ['finance.contracts.view'],
                     ],
                     [
+                        'key' => 'finance.contracts.review',
+                        'label_ar' => 'مراجعة طلبات تفعيل العقود',
+                        'label_en' => 'Review contract activation requests',
+                        'legacy' => [],
+                        'depends' => ['finance.contracts.view', 'finance.contracts.activate'],
+                    ],
+                    [
+                        'key' => 'finance.contracts.policy',
+                        'label_ar' => 'ضبط سياسة اعتماد العقود',
+                        'label_en' => 'Configure contract approval policy',
+                        'legacy' => [],
+                        'depends' => ['finance.contracts.view'],
+                    ],
+                    [
                         'key' => 'finance.reconciliation.view',
                         'label_ar' => 'عرض التسوية البنكية',
                         'label_en' => 'View bank reconciliation',
