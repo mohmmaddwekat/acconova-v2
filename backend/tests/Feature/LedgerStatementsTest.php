@@ -140,7 +140,10 @@ class LedgerStatementsTest extends TestCase
     public function test_ledger_reports_and_drill_down_never_add_different_currencies(): void
     {
         $this->issuedInvoice('2026-09-20', '100');
+        // New invoices use the workspace currency; older posted records retain their currency.
+        $this->patchJson('/api/workspace-settings', ['currency' => 'USD', 'reminder_days' => 3])->assertOk();
         $this->issuedInvoice('2026-09-30', '25', 'USD');
+        $this->patchJson('/api/workspace-settings', ['currency' => 'ILS', 'reminder_days' => 3])->assertOk();
         $period = 'from=2026-09-01&to=2026-09-30';
         $api = '/api/reports/ledger/';
         $base = $this->getJson($api.'income-statement?'.$period)->assertOk()->json('data');
@@ -222,7 +225,7 @@ class LedgerStatementsTest extends TestCase
                 'tax_rate' => '0',
                 'affects_inventory' => false,
             ]],
-        ])->assertCreated()->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.currency', $currency)->json('data.id');
 
         $this->postJson("/api/finance/documents/{$id}/issue", ['acknowledge_warnings' => true])->assertOk();
 

@@ -103,7 +103,10 @@ class AccountingPeriodTest extends TestCase
     public function test_unavailable_multicurrency_reconciliation_does_not_mark_month_ready(): void
     {
         $this->issuedInvoice('2026-09-20');
+        // New invoices use the workspace currency; older posted records retain their currency.
+        $this->patchJson('/api/workspace-settings', ['currency' => 'USD', 'reminder_days' => 3])->assertOk();
         $this->issuedInvoice('2026-09-21', 'USD');
+        $this->patchJson('/api/workspace-settings', ['currency' => 'ILS', 'reminder_days' => 3])->assertOk();
 
         $this->getJson('/api/accounting-periods/2026-09')->assertOk()
             ->assertJsonPath('data.ready', false)
@@ -152,7 +155,7 @@ class AccountingPeriodTest extends TestCase
                 'tax_rate' => '0',
                 'affects_inventory' => false,
             ]],
-        ])->assertCreated()->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.currency', $currency)->json('data.id');
     }
 
     private function issuedInvoice(string $date, string $currency = 'ILS'): int
