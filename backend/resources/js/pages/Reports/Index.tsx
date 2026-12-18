@@ -165,6 +165,7 @@ export default function ReportsIndex() {
             title: text('النقد والمصاريف', 'Cash and expenses'),
             icon: Wallet,
             links: [
+                { title: text('كشف الشيكات والاستحقاقات', 'Cheque register and maturities'), question: text('ما الشيكات المعلقة والمصروفة والراجعة حسب الاستحقاق والعملة؟', 'Which cheques are pending, cleared or returned by maturity and currency?'), href: '/app/finance/returned-cheques?report=1', visible: canCash && canViewReports && allowed('reports.cheque_register.view') },
                 { title: text('صندوق النقدية', 'Cash box'), question: text('كم بقي معي فعلياً؟ المقبوضات والمدفوعات والشيكات', 'How much remains? Receipts, payments and cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
                 { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canCash },
                 { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/reports/petty-expenses', visible: canCash },
