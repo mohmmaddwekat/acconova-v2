@@ -1006,6 +1006,20 @@ final class WorkspaceFeaturePermissions
                         'depends' => ['finance.tenders.view'],
                     ],
                     [
+                        'key' => 'finance.tenders.review',
+                        'label_ar' => 'مراجعة اعتماد نشر وترسية المناقصات',
+                        'label_en' => 'Review tender publication and award approvals',
+                        'legacy' => [],
+                        'depends' => ['finance.tenders.view'],
+                    ],
+                    [
+                        'key' => 'finance.tenders.policy',
+                        'label_ar' => 'ضبط سياسة اعتماد المناقصات',
+                        'label_en' => 'Configure tender approval policy',
+                        'legacy' => [],
+                        'depends' => ['finance.tenders.view'],
+                    ],
+                    [
                         'key' => 'finance.tenders.convert',
                         'label_ar' => 'تحويل المناقصة إلى أمر شراء',
                         'label_en' => 'Convert tenders to purchase orders',

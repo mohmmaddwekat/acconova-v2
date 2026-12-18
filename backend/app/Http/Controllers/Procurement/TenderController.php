@@ -42,6 +42,9 @@ class TenderController extends Controller
             ->get(['i.id', 'i.tender_id', 'i.supplier_id', 'i.proposal', 'i.total', 'i.scores', 'i.submitted_at', 'p.name', 'p.company_name'])
             ->groupBy('tender_id');
 
+        $pending = $this->approvals()->whereIn('tender_id', $tenders->pluck('id'))
+            ->where('status', 'pending')->get()->keyBy('tender_id');
+
         foreach ($tenders as $tender) {
             $tender->items = json_decode($tender->items, true);
             $tender->weights = json_decode($tender->weights, true);
@@ -60,6 +63,8 @@ class TenderController extends Controller
                     ? null : $this->weightedScore($tender->weights, $offer, (float) $lowest);
             }
             $tender->offers = $offers->values();
+            $approval = $pending->get($tender->id);
+            $tender->pending_approval = $approval && (($approval->action === 'publish' && $tender->status === 'draft') || ($approval->action === 'award' && $tender->status === 'closed')) ? $approval : null;
         }
 
         return response()->json([
@@ -68,6 +73,10 @@ class TenderController extends Controller
             'can_evaluate' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.evaluate'),
             'can_award' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.award'),
             'can_convert' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.convert'),
+            'approval_policy' => $this->policySettings(),
+            'can_configure_policy' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.policy'),
+            'can_review' => WorkspaceFeaturePermissions::allows($request->user(), 'finance.tenders.review'),
+            'viewer_id' => $request->user()->id,
             'currency' => $this->currency(),
             'requisitions' => DB::table('purchase_requisitions as r')
                 ->where('r.organization_id', $organizationId)->where('r.status', 'approved')
@@ -84,84 +93,116 @@ class TenderController extends Controller
     public function store(Request $request, FinanceNumberService $numbers): JsonResponse
     {
         $this->authorizeManage($request);
-        $data = $this->tenderData($request);
-        $data = $this->applyRequisition($data);
-        $id = DB::table('procurement_tenders')->insertGetId([
-            ...$data,
-            'organization_id' => $this->organizationId(),
-            'number' => $numbers->next('procurement_tender', strtoupper($data['type'])),
-            'currency' => $this->currency(),
-            'status' => 'draft',
-            'created_by' => $request->user()->id,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
 
-        return response()->json(['data' => ['id' => $id]], 201);
+        return DB::transaction(function () use ($request, $numbers): JsonResponse {
+            $this->lockPolicy();
+            $data = $this->tenderData($request);
+            $data = $this->applyRequisition($data);
+            $id = DB::table('procurement_tenders')->insertGetId([
+                ...$data,
+                'organization_id' => $this->organizationId(),
+                'number' => $numbers->next('procurement_tender', strtoupper($data['type'])),
+                'currency' => $this->currency(),
+                'status' => 'draft',
+                'created_by' => $request->user()->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return response()->json(['data' => ['id' => $id]], 201);
+        });
     }
 
     public function update(Request $request, string $tender): JsonResponse
     {
         $this->authorizeManage($request);
-        $row = $this->find($tender, true);
-        abort_unless($row->status === 'draft', 422, 'Only draft tenders can be edited.');
-        $data = $this->tenderData($request);
-        abort_unless($data['type'] === $row->type, 422, 'Tender type cannot be changed.');
-        abort_unless((int) ($data['requisition_id'] ?? 0) === (int) $row->requisition_id, 422, 'Source requisition cannot be changed.');
-        $data = $this->applyRequisition($data, $row->id);
-        $this->save($row, $data);
 
-        return response()->json(['data' => ['id' => $row->id]]);
+        return DB::transaction(function () use ($request, $tender): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_unless($row->status === 'draft', 422, 'Only draft tenders can be edited.');
+            $data = $this->tenderData($request);
+            abort_unless($data['type'] === $row->type, 422, 'Tender type cannot be changed.');
+            abort_unless((int) ($data['requisition_id'] ?? 0) === (int) $row->requisition_id, 422, 'Source requisition cannot be changed.');
+            $data = $this->applyRequisition($data, $row->id);
+            $this->save($row, $data);
+            $this->invalidateApproval($row);
+
+            return response()->json(['data' => ['id' => $row->id]]);
+        });
     }
 
     public function publish(Request $request, string $tender): JsonResponse
     {
         $this->authorizeManage($request);
-        $row = $this->find($tender, true);
-        abort_unless($row->status === 'draft' && $row->deadline >= today()->toDateString(), 422);
-        abort_unless($this->invitations($row)->exists(), 422, 'Invite at least one supplier before publishing.');
-        $this->save($row, ['status' => 'open']);
 
-        return response()->json(['data' => ['status' => 'open']]);
+        return DB::transaction(function () use ($request, $tender): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            $this->validatePublish($row);
+            if ($this->policySettings()['publish_required']) {
+                $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+
+                return $this->requestApproval($request, $row, 'publish', $data['reason']);
+            }
+            $this->save($row, ['status' => 'open']);
+
+            return response()->json(['data' => ['status' => 'open']]);
+        });
     }
 
     public function close(Request $request, string $tender): JsonResponse
     {
         $this->authorizeManage($request);
-        $row = $this->find($tender, true);
-        abort_unless($row->status === 'open', 422);
-        abort_if($row->sealed && $row->deadline >= today()->toDateString(), 422, 'Sealed submissions cannot be opened before the deadline.');
-        $this->save($row, ['status' => 'closed']);
 
-        return response()->json(['data' => ['status' => 'closed']]);
+        return DB::transaction(function () use ($tender): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_unless($row->status === 'open', 422);
+            abort_if($row->sealed && $row->deadline >= today()->toDateString(), 422, 'Sealed submissions cannot be opened before the deadline.');
+            $this->save($row, ['status' => 'closed']);
+
+            return response()->json(['data' => ['status' => 'closed']]);
+        });
     }
 
     public function cancel(Request $request, string $tender): JsonResponse
     {
         $this->authorizeManage($request);
-        $row = $this->find($tender, true);
-        abort_unless(in_array($row->status, ['draft', 'open', 'closed'], true), 422);
-        $this->save($row, ['status' => 'cancelled']);
 
-        return response()->json(['data' => ['status' => 'cancelled']]);
+        return DB::transaction(function () use ($tender): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_unless(in_array($row->status, ['draft', 'open', 'closed'], true), 422);
+            $this->save($row, ['status' => 'cancelled']);
+            $this->invalidateApproval($row);
+
+            return response()->json(['data' => ['status' => 'cancelled']]);
+        });
     }
 
     public function invite(Request $request, string $tender): JsonResponse
     {
         $this->authorizeManage($request);
-        $row = $this->find($tender, true);
-        abort_unless(in_array($row->status, ['draft', 'open'], true) && $row->deadline >= today()->toDateString(), 422);
-        $data = $request->validate(['supplier_id' => ['required', 'integer']]);
-        Party::query()->usableForNewBusiness()->whereHas('roles', fn ($q) => $q->where('role', 'supplier'))->findOrFail($data['supplier_id']);
-        $previous = $this->invitations($row)->where('supplier_id', $data['supplier_id'])->first();
-        abort_if($previous?->submitted_at, 422, 'A submitted offer cannot be replaced by a new invitation.');
-        $token = bin2hex(random_bytes(32));
-        $this->invitations($row)->updateOrInsert(
-            ['supplier_id' => $data['supplier_id'], 'organization_id' => $row->organization_id, 'tender_id' => $row->id],
-            ['token_hash' => hash('sha256', $token), 'updated_at' => now(), 'created_at' => $previous?->created_at ?? now()],
-        );
 
-        return response()->json(['data' => ['url' => route('supplier-tender.show', ['token' => $token])]], 201);
+        return DB::transaction(function () use ($request, $tender): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_unless(in_array($row->status, ['draft', 'open'], true) && $row->deadline >= today()->toDateString(), 422);
+            $data = $request->validate(['supplier_id' => ['required', 'integer']]);
+            Party::query()->usableForNewBusiness()->whereHas('roles', fn ($q) => $q->where('role', 'supplier'))->findOrFail($data['supplier_id']);
+            $previous = $this->invitations($row)->where('supplier_id', $data['supplier_id'])->first();
+            abort_if($previous?->submitted_at, 422, 'A submitted offer cannot be replaced by a new invitation.');
+            $token = bin2hex(random_bytes(32));
+            $this->invitations($row)->updateOrInsert(
+                ['supplier_id' => $data['supplier_id'], 'organization_id' => $row->organization_id, 'tender_id' => $row->id],
+                ['token_hash' => hash('sha256', $token), 'updated_at' => now(), 'created_at' => $previous?->created_at ?? now()],
+            );
+
+            $this->invalidateApproval($row);
+
+            return response()->json(['data' => ['url' => route('supplier-tender.show', ['token' => $token])]], 201);
+        });
     }
 
     public function portal(string $token): HttpResponse
@@ -196,90 +237,273 @@ class TenderController extends Controller
     public function recordOffer(Request $request, string $tender, string $invitation): JsonResponse
     {
         $this->authorizeManage($request);
-        $row = $this->find($tender, true);
-        abort_if($row->sealed, 422, 'Sealed offers must be submitted through the supplier portal.');
-        $offer = $this->invitations($row)->where('id', $invitation)->first();
-        abort_unless($offer, 404);
-        $this->saveOffer($request, $row, $offer);
 
-        return response()->json(['data' => ['submitted' => true]], 201);
+        return DB::transaction(function () use ($request, $tender, $invitation): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_if($row->sealed, 422, 'Sealed offers must be submitted through the supplier portal.');
+            $offer = $this->invitations($row)->where('id', $invitation)->first();
+            abort_unless($offer, 404);
+            $this->saveOffer($request, $row, $offer);
+
+            return response()->json(['data' => ['submitted' => true]], 201);
+        });
     }
 
     public function score(Request $request, string $tender, string $invitation): JsonResponse
     {
         WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.evaluate');
-        $row = $this->find($tender, true);
-        abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
-        $score = $request->validate([
-            'technical' => ['required', 'integer', 'between:0,100'],
-            'delivery' => ['required', 'integer', 'between:0,100'],
-            'warranty' => ['required', 'integer', 'between:0,100'],
-        ]);
-        $offer = $this->invitations($row)->where('id', $invitation)->whereNotNull('submitted_at')->first();
-        abort_unless($offer, 404);
-        $this->invitations($row)->where('id', $offer->id)->update(['scores' => json_encode($score), 'updated_at' => now()]);
 
-        return response()->json(['data' => $score]);
+        return DB::transaction(function () use ($request, $tender, $invitation): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
+            $score = $request->validate([
+                'technical' => ['required', 'integer', 'between:0,100'],
+                'delivery' => ['required', 'integer', 'between:0,100'],
+                'warranty' => ['required', 'integer', 'between:0,100'],
+            ]);
+            $offer = $this->invitations($row)->where('id', $invitation)->whereNotNull('submitted_at')->first();
+            abort_unless($offer, 404);
+            $this->invitations($row)->where('id', $offer->id)->update(['scores' => json_encode($score), 'updated_at' => now()]);
+
+            $this->invalidateApproval($row);
+
+            return response()->json(['data' => $score]);
+        });
     }
 
     public function award(Request $request, string $tender): JsonResponse
     {
         WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.award');
-        $row = $this->find($tender, true);
-        abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
-        $data = $request->validate(['invitation_id' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:2000']]);
-        $winner = $this->invitations($row)->where('id', $data['invitation_id'])->whereNotNull('submitted_at')->whereNotNull('scores')->first();
-        abort_unless($winner, 422, 'Evaluate the submitted offer before awarding.');
-        abort_if($this->invitations($row)->whereNotNull('submitted_at')->whereNull('scores')->exists(), 422, 'Evaluate all submitted offers before awarding.');
-        $this->save($row, ['status' => 'awarded', 'winning_invitation_id' => $winner->id, 'awarded_by' => $request->user()->id, 'award_reason' => $data['reason']]);
 
-        return response()->json(['data' => ['status' => 'awarded']]);
+        return DB::transaction(function () use ($request, $tender): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            $data = $request->validate(['invitation_id' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:2000']]);
+            $winner = $this->validateAward($row, (int) $data['invitation_id']);
+            if ($this->policySettings()['award_required']) {
+                return $this->requestApproval($request, $row, 'award', $data['reason'], (int) $winner->id);
+            }
+            $this->awardWinner($request, $row, $winner, $data['reason']);
+
+            return response()->json(['data' => ['status' => 'awarded']]);
+        });
     }
 
     public function convert(Request $request, string $tender, CommercialOperationsController $operations): JsonResponse
     {
         WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.convert');
-        $row = $this->find($tender, true);
-        abort_unless($row->status === 'awarded' && ! $row->purchase_order_id, 422);
-        abort_unless($this->currency() === $row->currency, 422, 'The organization currency has changed.');
+
+        return DB::transaction(function () use ($request, $tender, $operations): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_unless($row->status === 'awarded' && ! $row->purchase_order_id, 422);
+            abort_unless($this->currency() === $row->currency, 422, 'The organization currency has changed.');
+            if ($row->requisition_id) {
+                abort_unless(DB::table('purchase_requisitions')->where('organization_id', $row->organization_id)
+                    ->where('id', $row->requisition_id)->lockForUpdate()->first()?->status === 'approved', 422, 'Source requisition is no longer approved.');
+            }
+            $winner = $this->invitations($row)->where('id', $row->winning_invitation_id)->first();
+            abort_unless($winner?->submitted_at, 422);
+            $proposal = json_decode($winner->proposal, true);
+            $warehouse = Warehouse::query()->default()->first() ?? Warehouse::query()->orderBy('id')->first();
+            $lines = [];
+            foreach (json_decode($row->items, true) as $index => $item) {
+                $product = $item['product_id'] ? Product::query()->usableForNewBusiness()->findOrFail($item['product_id']) : null;
+                $tracksInventory = $product && $product->tracksInventory();
+                abort_if($tracksInventory && ! $warehouse, 422, 'A warehouse is required for tracked products.');
+                $lines[] = [
+                    'product_id' => $product?->id,
+                    'warehouse_id' => $tracksInventory ? $warehouse->id : null,
+                    'description' => $item['description'],
+                    'quantity' => $item['quantity'],
+                    'unit_price' => $proposal['unit_prices'][$index],
+                    'affects_inventory' => (bool) $tracksInventory,
+                ];
+            }
+            $request->merge([
+                'party_id' => $winner->supplier_id, 'issue_date' => today()->toDateString(),
+                'expected_on' => today()->addDays($proposal['delivery_days'])->toDateString(),
+                'valid_until' => null,
+                'notes' => mb_substr('Tender '.$row->number.' — '.$proposal['payment_terms'], 0, 5000),
+                'lines' => $lines,
+            ]);
+            $response = $operations->store($request, 'purchase-orders');
+            $document = $response->getData()->data;
+            $this->save($row, ['status' => 'converted', 'purchase_order_id' => $document->id]);
+            if ($row->requisition_id) {
+                DB::table('purchase_requisitions')->where('organization_id', $row->organization_id)->where('id', $row->requisition_id)
+                    ->update(['status' => 'converted', 'updated_at' => now()]);
+            }
+
+            return response()->json(['data' => ['id' => $document->id, 'number' => $document->number]], 201);
+        });
+    }
+
+    public function review(Request $request, string $tender, int $approval): JsonResponse
+    {
+        $this->authorizeView($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.review');
+        $data = $request->validate(['decision' => ['required', 'in:approved,rejected'], 'reason' => ['required', 'string', 'max:2000']]);
+
+        return DB::transaction(function () use ($request, $tender, $approval, $data): JsonResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            $record = $this->approvals()->where('tender_id', $row->id)->where('id', $approval)->lockForUpdate()->first();
+            abort_unless($record, 404);
+            abort_if($record->requested_by === null || (int) $record->requested_by === (int) $request->user()->id, 403);
+            abort_unless($record->status === 'pending' && $this->policySettings()[$record->action.'_required'], 422);
+            if ($record->action === 'publish') {
+                $this->authorizeManage($request);
+                abort_unless($row->status === 'draft', 422);
+                if ($data['decision'] === 'approved') {
+                    $this->validatePublish($row);
+                    $this->save($row, ['status' => 'open']);
+                }
+            } else {
+                WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.award');
+                abort_unless($row->status === 'closed', 422);
+                if ($data['decision'] === 'approved') {
+                    $winner = $this->validateAward($row, (int) $record->invitation_id);
+                    $this->awardWinner($request, $row, $winner, $record->request_reason);
+                }
+            }
+            $this->approvals()->where('id', $approval)->update([
+                'status' => $data['decision'], 'reviewed_by' => $request->user()->id,
+                'review_reason' => $data['reason'], 'updated_at' => now(),
+            ]);
+
+            return response()->json(['data' => ['id' => $row->id]]);
+        });
+    }
+
+    public function configurePolicy(Request $request): JsonResponse
+    {
+        $this->authorizeView($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.policy');
+        $data = $request->validate([
+            'publish_required' => ['required', 'boolean'], 'award_required' => ['required', 'boolean'],
+            'reason' => ['required', 'string', 'max:2000'],
+        ]);
+
+        DB::transaction(function () use ($request, $data): void {
+            $this->lockPolicy();
+            $old = $this->policySettings();
+            $new = ['publish_required' => (bool) $data['publish_required'], 'award_required' => (bool) $data['award_required']];
+            if ($old === $new) {
+                return;
+            }
+
+            DB::table('procurement_tender_policies')->updateOrInsert(
+                ['organization_id' => $this->organizationId()],
+                [...$new, 'created_at' => now(), 'updated_at' => now()],
+            );
+            $this->approvals()->where('status', 'pending')->update(['status' => 'superseded', 'updated_at' => now()]);
+            DB::table('procurement_tender_policy_events')->insert([
+                'organization_id' => $this->organizationId(), 'actor_id' => $request->user()->id,
+                'previous_publish_required' => $old['publish_required'], 'previous_award_required' => $old['award_required'],
+                ...$new, 'reason' => $data['reason'], 'created_at' => now(),
+            ]);
+        });
+
+        return response()->json(['data' => ['id' => $this->organizationId()]]);
+    }
+
+    public function policyHistory(Request $request): JsonResponse
+    {
+        $this->authorizeView($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.tenders.policy');
+
+        $history = DB::table('procurement_tender_policy_events')->where('organization_id', $this->organizationId())->orderByDesc('id')->paginate(30);
+        $history->through(function (object $event): object {
+            foreach (['previous_publish_required', 'previous_award_required', 'publish_required', 'award_required'] as $field) {
+                $event->{$field} = (bool) $event->{$field};
+            }
+
+            return $event;
+        });
+
+        return response()->json($history);
+    }
+
+    public function approvalHistory(Request $request, string $tender): JsonResponse
+    {
+        $this->authorizeView($request);
+        $row = $this->find($tender);
+        $hidden = $row->sealed && in_array($row->status, ['draft', 'open', 'cancelled'], true);
+        $history = $this->approvals()->where('tender_id', $row->id)->orderByDesc('id')->paginate(30);
+        $history->through(function (object $record) use ($hidden): object {
+            if ($hidden && $record->action === 'award') {
+                $record->invitation_id = null;
+                $record->request_reason = null;
+                $record->review_reason = null;
+            }
+
+            return $record;
+        });
+
+        return response()->json($history);
+    }
+
+    private function lockPolicy(): void
+    {
+        DB::table('organizations')->where('id', $this->organizationId())->lockForUpdate()->first();
+    }
+
+    private function policySettings(): array
+    {
+        $row = DB::table('procurement_tender_policies')->where('organization_id', $this->organizationId())->first();
+
+        return ['publish_required' => (bool) ($row?->publish_required ?? false), 'award_required' => (bool) ($row?->award_required ?? false)];
+    }
+
+    private function approvals(): Builder
+    {
+        return DB::table('procurement_tender_approvals')->where('organization_id', $this->organizationId());
+    }
+
+    private function invalidateApproval(object $row): void
+    {
+        $this->approvals()->where('tender_id', $row->id)->where('status', 'pending')
+            ->update(['status' => 'superseded', 'updated_at' => now()]);
+    }
+
+    private function requestApproval(Request $request, object $row, string $action, string $reason, ?int $invitation = null): JsonResponse
+    {
+        abort_if($this->approvals()->where('tender_id', $row->id)->where('status', 'pending')->exists(), 422, 'A request is already pending.');
+        $id = $this->approvals()->insertGetId([
+            'organization_id' => $this->organizationId(), 'tender_id' => $row->id,
+            'action' => $action, 'invitation_id' => $invitation, 'requested_by' => $request->user()->id,
+            'request_reason' => $reason, 'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return response()->json(['data' => ['id' => $id, 'status' => $row->status], 'approval_pending' => true], 202);
+    }
+
+    private function validatePublish(object $row): void
+    {
+        abort_unless($row->status === 'draft' && $row->deadline >= today()->toDateString(), 422);
+        abort_unless($this->invitations($row)->exists(), 422, 'Invite at least one supplier before publishing.');
         if ($row->requisition_id) {
             abort_unless(DB::table('purchase_requisitions')->where('organization_id', $row->organization_id)
                 ->where('id', $row->requisition_id)->lockForUpdate()->first()?->status === 'approved', 422, 'Source requisition is no longer approved.');
         }
-        $winner = $this->invitations($row)->where('id', $row->winning_invitation_id)->first();
-        abort_unless($winner?->submitted_at, 422);
-        $proposal = json_decode($winner->proposal, true);
-        $warehouse = Warehouse::query()->default()->first() ?? Warehouse::query()->orderBy('id')->first();
-        $lines = [];
-        foreach (json_decode($row->items, true) as $index => $item) {
-            $product = $item['product_id'] ? Product::query()->usableForNewBusiness()->findOrFail($item['product_id']) : null;
-            $tracksInventory = $product && $product->tracksInventory();
-            abort_if($tracksInventory && ! $warehouse, 422, 'A warehouse is required for tracked products.');
-            $lines[] = [
-                'product_id' => $product?->id,
-                'warehouse_id' => $tracksInventory ? $warehouse->id : null,
-                'description' => $item['description'],
-                'quantity' => $item['quantity'],
-                'unit_price' => $proposal['unit_prices'][$index],
-                'affects_inventory' => (bool) $tracksInventory,
-            ];
-        }
-        $request->merge([
-            'party_id' => $winner->supplier_id, 'issue_date' => today()->toDateString(),
-            'expected_on' => today()->addDays($proposal['delivery_days'])->toDateString(),
-            'valid_until' => null,
-            'notes' => mb_substr('Tender '.$row->number.' — '.$proposal['payment_terms'], 0, 5000),
-            'lines' => $lines,
-        ]);
-        $response = $operations->store($request, 'purchase-orders');
-        $document = $response->getData()->data;
-        $this->save($row, ['status' => 'converted', 'purchase_order_id' => $document->id]);
-        if ($row->requisition_id) {
-            DB::table('purchase_requisitions')->where('organization_id', $row->organization_id)->where('id', $row->requisition_id)
-                ->update(['status' => 'converted', 'updated_at' => now()]);
-        }
+    }
 
-        return response()->json(['data' => ['id' => $document->id, 'number' => $document->number]], 201);
+    private function validateAward(object $row, int $invitation): object
+    {
+        abort_unless($row->status === 'closed' && $row->type !== 'rfi', 422);
+        $winner = $this->invitations($row)->where('id', $invitation)->whereNotNull('submitted_at')->whereNotNull('scores')->first();
+        abort_unless($winner, 422, 'Evaluate the submitted offer before awarding.');
+        abort_if($this->invitations($row)->whereNotNull('submitted_at')->whereNull('scores')->exists(), 422, 'Evaluate all submitted offers before awarding.');
+
+        return $winner;
+    }
+
+    private function awardWinner(Request $request, object $row, object $winner, string $reason): void
+    {
+        $this->save($row, ['status' => 'awarded', 'winning_invitation_id' => $winner->id, 'awarded_by' => $request->user()->id, 'award_reason' => $reason]);
     }
 
     private function tenderData(Request $request): array
