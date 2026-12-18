@@ -163,6 +163,62 @@ class ReportInsightsTest extends TestCase
         $this->getJson('/api/reports/suppliers')->assertForbidden();
     }
 
+    public function test_studio_uses_the_same_currency_and_unit_evidence_as_purchase_and_discount_reports(): void
+    {
+        $supplier = $this->party('Studio supplier');
+        $this->document('purchase_invoice', 'P-PREV', '2026-05-30', 100, 10, $supplier);
+        $this->document('purchase_invoice', 'P-CUR', '2026-05-31', 150, 10, $supplier, balanceDue: 90);
+        $this->document('purchase_invoice', 'P-USD', '2026-05-31', 500, 10, $supplier, currency: 'USD');
+        $this->document('sale_invoice', 'S-PREV', '2026-05-30', 100, 10, $supplier);
+        $this->document('sale_invoice', 'S-CUR', '2026-05-31', 200, 10, $supplier, discount: 20);
+        $this->document('sale_invoice', 'S-USD', '2026-05-31', 600, 10, $supplier, currency: 'USD');
+        $this->document('sale_invoice', 'S-DRAFT', '2026-05-31', 9000, 10, $supplier, status: 'draft');
+
+        $period = ['date_from' => '2026-05-31', 'date_to' => '2026-05-31', 'currency' => 'ILS'];
+        $api = '/api/report-studio';
+        $prices = $this->postJson($api.'/run', $period + ['feature' => 'purchase-price-variance'])
+            ->assertOk()->assertJsonPath('data.meta.currency', 'ILS')->json('data.rows.0');
+        $this->assertEquals(10, $prices['previous_price']);
+        $this->assertEquals(15, $prices['current_price']);
+        $this->assertEquals(50, $prices['price_impact']);
+        $this->assertSame('kg', $prices['unit']);
+
+        $suppliers = $this->postJson($api.'/run', $period + ['feature' => 'supplier-performance'])
+            ->assertOk()->assertJsonPath('data.meta.delivery_quality', 'not_measured_by_invoice_activity')->json('data.rows.0');
+        $this->assertEquals(150, $suppliers['purchases']);
+        $this->assertEquals(90 + 100, $suppliers['outstanding']);
+        $comparison = $this->postJson($api.'/run', $period + ['feature' => 'period-comparison'])->assertOk()->json('data');
+        $this->assertSame('2026-05-30', $comparison['meta']['previous_from']);
+        $this->assertEquals(200, $comparison['rows'][0]['sales']);
+        $this->assertEquals(100, $comparison['rows'][1]['sales']);
+        $this->postJson($api.'/run', array_replace($period, ['feature' => 'period-comparison', 'currency' => 'USD']))
+            ->assertOk()->assertJsonPath('data.meta.currency', 'USD')->assertJsonPath('data.rows.0.sales', 600);
+
+        $discounts = $this->postJson($api.'/run', $period + ['feature' => 'discount-analysis'])->assertOk()->json('data.rows.0');
+        $this->assertEquals(20, $discounts['discounts']);
+        $this->assertArrayNotHasKey('gross_profit', $discounts);
+        $this->postJson($api.'/drill-down', $period + ['feature' => 'purchase-price-variance'])
+            ->assertUnprocessable()->assertJsonValidationErrors('feature');
+
+        $this->postJson($api.'/snapshots', [
+            'name' => 'Supplier snapshot', 'as_of_date' => '2026-05-31',
+            'definition' => $period + ['feature' => 'period-comparison'], 'payload' => $comparison,
+        ])->assertCreated();
+
+        $reader = User::factory()->create();
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $this->organization->id, 'name' => 'Studio read without finance', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode(['reports.view', 'reports.studio.view', 'reports.studio.run', 'reports.studio.drill_down'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->organization->users()->attach($reader->id, ['role' => 'employee', 'workspace_role_id' => $role]);
+        $this->actingAs($reader)->withSession([OrganizationAccess::SESSION_KEY => $this->organization->id]);
+        foreach (['period-comparison', 'purchase-price-variance', 'supplier-performance', 'discount-analysis', 'audit-report', 'stock-valuation'] as $feature) {
+            $this->postJson($api.'/run', $period + ['feature' => $feature])->assertForbidden();
+        }
+        $this->getJson($api)->assertOk()->assertJsonCount(0, 'snapshots');
+    }
+
     public function test_payment_behavior_counts_the_days_a_customer_took_to_pay(): void
     {
         $customer = $this->party('Slow payer');

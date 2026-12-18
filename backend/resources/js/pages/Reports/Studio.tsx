@@ -198,6 +198,7 @@ type BoardRunState = {
     error?: string;
 };
 
+const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis']);
 const panel =
     'rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]';
 
@@ -220,6 +221,16 @@ const categoryIcon: Record<string, typeof BarChart3> = {
 };
 
 const columnLabels: Record<string, [string, string]> = {
+    price_impact: ['أثر تغير السعر', 'Price change impact'],
+    compared_products: ['المنتجات القابلة للمقارنة', 'Comparable products'],
+    linked_products: ['المنتجات المرتبطة', 'Linked products'],
+    after_sale_adjustments: ['تسويات بعد البيع', 'After-sale adjustments'],
+    invoice_discount_percent: ['نسبة خصم الفاتورة', 'Invoice discount %'],
+    invoice_activity: ['نشاط الفواتير', 'Invoice activity'],
+    outstanding_basis: ['أساس المتبقي', 'Outstanding basis'],
+    delivery_quality: ['جودة التسليم', 'Delivery and quality'],
+    current_open_purchase_invoices: ['فواتير الشراء المفتوحة حالياً', 'Current open purchase invoices'],
+    not_measured_by_invoice_activity: ['غير مقاس من نشاط الفواتير', 'Not measured by invoice activity'],
     metric: ['المؤشر', 'Metric'],
     value: ['القيمة', 'Value'],
     period: ['الفترة', 'Period'],
@@ -723,7 +734,8 @@ function escapeCsv(value: unknown): string {
             ? JSON.stringify(value)
             : String(value);
 
-    return '"' + text.replaceAll('"', '""') + '"';
+    const safe = typeof value === 'string' && /^[\s]*[=+\-@\t\r\n]/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
 }
 
 export default function ReportStudio() {
@@ -933,7 +945,7 @@ export default function ReportStudio() {
                         method: 'POST',
                         body: JSON.stringify({
                             feature: featureKey,
-                            currency: featureKey === 'sales-performance' ? reportCurrency || null : null,
+                            currency: currencyFeatures.has(featureKey) ? reportCurrency || null : null,
                             date_from: dateFrom,
                             date_to: dateTo,
                             dimension,
@@ -1104,7 +1116,7 @@ export default function ReportStudio() {
                         definition: {
                             feature:
                                 selected,
-                            currency: selected === 'sales-performance' ? result.meta?.currency ?? reportCurrency : null,
+                            currency: currencyFeatures.has(selected) ? result.meta?.currency ?? reportCurrency : null,
                             date_from:
                                 dateFrom,
                             date_to:
@@ -2679,7 +2691,7 @@ export default function ReportStudio() {
                                     </Select>
                                 </label>
 
-                                {selected === 'sales-performance' && (
+                                {currencyFeatures.has(selected) && (
                                     <label className="space-y-1">
                                         <span className="text-[9px] text-[var(--ac-text-muted)]">{t('العملة', 'Currency')}</span>
                                         <Select className={input + ' w-full'} value={reportCurrency} onChange={event => setReportCurrency(event.target.value)}>
@@ -3271,6 +3283,10 @@ export default function ReportStudio() {
                                         </div>
                                     </div>
 
+                                    {result.feature === 'supplier-performance' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('المتبقي من فواتير الشراء المفتوحة الآن؛ لا يقيس هذا التقرير جودة المورد أو الالتزام بمواعيد الاستلام.', 'Outstanding is the current open purchase invoice balance; this report does not measure supplier quality or delivery timeliness.')} <Link href="/app/reports/suppliers" className="text-[var(--ac-accent)] underline">{t('تفاصيل الموردين', 'Supplier details')}</Link></p>}
+                                    {result.feature === 'purchase-price-variance' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('الأسعار بعد الخصم وقبل الضريبة، والتغير فقط للوحدة المطابقة بين الفترتين. الأثر ليس ربحاً.', 'Prices after discount and before tax; changes only for matching recorded units across periods. Impact is not profit.')} <Link href="/app/reports/purchase-prices" className="text-[var(--ac-accent)] underline">{t('تفاصيل الأسعار', 'Price details')}</Link></p>}
+                                    {result.feature === 'discount-analysis' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('خصم الفاتورة منفصل عن التسويات اللاحقة. لا يدل على أثر سببي على الربح أو الكمية.', 'Invoice discounts are separate from after-sale adjustments. This does not establish a causal effect on profit or volume.')} <Link href="/app/reports/discounts" className="text-[var(--ac-accent)] underline">{t('تفاصيل الخصومات', 'Discount details')}</Link></p>}
+                                    {result.feature === 'period-comparison' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('إجمالي الفواتير الصادرة بالعملة المحددة، وليس تحصيلاً نقدياً أو ربحاً.', 'Issued invoice totals in the selected currency, not cash collections or profit.')}</p>}
                                     <div className="mt-3 flex flex-wrap gap-2 text-[9px] text-[var(--ac-text-muted)]">
                                         <span>
                                             {result.date_from}
@@ -3293,6 +3309,7 @@ export default function ReportStudio() {
                                             && Object.entries(
                                                 result.meta,
                                             )
+                                                .filter(([key]) => key !== 'currency_schema')
                                                 .slice(
                                                     0,
                                                     8,
@@ -3491,15 +3508,7 @@ export default function ReportStudio() {
                                             rows={
                                                 displayedRows
                                             }
-                                            onDrill={(
-                                                row,
-                                                key,
-                                            ) =>
-                                                void openDrill(
-                                                    row,
-                                                    key,
-                                                )
-                                            }
+                                            onDrill={result.feature === 'sales-performance' ? (row, key) => void openDrill(row, key) : undefined}
                                             ar={ar}
                                         />
                                     ) : (
@@ -5155,7 +5164,7 @@ function ResultTable({
 }: {
     columns: string[];
     rows: Array<Record<string, unknown>>;
-    onDrill: (
+    onDrill?: (
         row: Record<string, unknown>,
         key: string,
     ) => void;
@@ -5254,7 +5263,7 @@ function ResultTable({
                                                             ar,
                                                         )}
                                                     </a>
-                                                ) : numeric ? (
+                                                ) : numeric && onDrill ? (
                                                     <button
                                                         type="button"
                                                         className="font-semibold text-[var(--ac-accent)] hover:underline"

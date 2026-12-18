@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Services\Reports\DiscountReportService;
 use App\Services\Reports\IncomeStatementService;
+use App\Services\Reports\LegacyReportCurrencyGuard;
+use App\Services\Reports\PurchaseReportService;
 use App\Services\Reports\SalesReportCurrency;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
@@ -22,6 +25,10 @@ class ReportStudioController extends Controller
         'snapshot-freeze', 'annotations', 'comments', 'approval', 'version-history', 'filter-presets', 'natural-language',
     ];
 
+    private const CURRENCY_FEATURES = [
+        'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis',
+    ];
+
     public function index(Request $request): JsonResponse
     {
         abort_unless($this->canViewReports($request), 403);
@@ -32,11 +39,14 @@ class ReportStudioController extends Controller
         return response()->json([
             'features' => $this->catalog(),
             'snapshots' => DB::table('report_snapshots')->where('organization_id', $org)->latest('id')->limit(20)->get()
-                ->filter(function ($row) use ($canViewSales): bool {
+                ->filter(function ($row) use ($request): bool {
                     $definition = json_decode($row->definition, true) ?: [];
                     $payload = json_decode($row->payload, true) ?: [];
+                    $feature = $definition['feature'] ?? null;
 
-                    return $canViewSales || (($definition['feature'] ?? null) !== 'sales-performance' && ($payload['feature'] ?? null) !== 'sales-performance');
+                    return is_string($feature) && $feature === ($payload['feature'] ?? null)
+                        && $this->canViewFeature($request, $feature)
+                        && (! in_array($feature, self::CURRENCY_FEATURES, true) || ($payload['meta']['currency_schema'] ?? null) === 1);
                 })->values(),
             'presets' => DB::table('report_filter_presets')->where('organization_id', $org)->where('user_id', $user->id)->latest('id')->get(),
             'boards' => DB::table('report_boards')->where('organization_id', $org)
@@ -142,12 +152,25 @@ class ReportStudioController extends Controller
         $to = Carbon::parse($data['date_to'] ?? now()->toDateString())->endOfDay();
         $feature = $data['feature'];
 
-        if ($feature === 'sales-performance') {
-            abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'finance.sales.view'), 403);
+        abort_unless($this->canViewFeature($request, $feature), 403);
+
+        // Older financial calculations have no complete currency provenance.
+        // Until individually converted, never sum known mixed-currency records.
+        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement'], true)) {
+            $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency(false);
+            if (DB::table('financial_documents')->where('organization_id', app(TenantContext::class)->id())
+                ->whereIn('kind', ['sale_credit_note', 'purchase_credit_note'])
+                ->whereNotIn('status', ['draft', 'voided', 'superseded'])
+                ->where(fn ($query) => $query->whereNull('currency')->orWhere('currency', '!=', $currency))->exists()) {
+                throw ValidationException::withMessages(['currency' => 'This legacy report cannot combine currencies. / لا يمكن جمع العملات في هذا التقرير القديم.']);
+            }
+            if (isset($data['currency']) && $data['currency'] !== $currency) {
+                throw ValidationException::withMessages(['currency' => 'This legacy report does not support currency selection. / اختيار العملة غير متاح لهذا التقرير القديم.']);
+            }
         }
 
         $result = match ($feature) {
-            'period-comparison' => $this->periodComparison($from, $to, $data['comparison_mode'] ?? 'previous_period'),
+            'period-comparison' => $this->periodComparison($from, $to, $data['comparison_mode'] ?? 'previous_period', $data['currency'] ?? null),
             'variance-analysis' => $this->varianceAnalysis($from, $to),
             'profitability-explorer' => $this->profitability($from, $to, $data['dimension'] ?? 'customer'),
             'margin-leakage' => $this->marginLeakage($from, $to),
@@ -163,10 +186,10 @@ class ReportStudioController extends Controller
             'dead-stock' => $this->deadStock($to),
             'inventory-turnover' => $this->inventoryTurnover($from, $to),
             'stock-valuation' => $this->stockValuation($to),
-            'purchase-price-variance' => $this->purchasePriceVariance($from, $to),
-            'supplier-performance' => $this->supplierPerformance($from, $to),
+            'purchase-price-variance' => $this->purchasePriceVariance($from, $to, $data['currency'] ?? null),
+            'supplier-performance' => $this->supplierPerformance($from, $to, $data['currency'] ?? null),
             'sales-performance' => $this->salesPerformance($from, $to, $data['currency'] ?? null),
-            'discount-analysis' => $this->discountAnalysis($from, $to),
+            'discount-analysis' => $this->discountAnalysis($from, $to, $data['currency'] ?? null),
             'returns-analysis' => $this->returnsAnalysis($from, $to),
             'tax-center' => $this->taxCenter($from, $to),
             'audit-report' => $this->auditReport($from, $to),
@@ -194,6 +217,12 @@ class ReportStudioController extends Controller
             default => throw ValidationException::withMessages(['feature' => 'This capability is a tool, not a standalone report.']),
         };
 
+        if (in_array($feature, self::CURRENCY_FEATURES, true)) {
+            $result['meta']['currency_schema'] = 1;
+        } elseif (isset($currency)) {
+            $result['meta'] = ['currency' => $currency, ...($result['meta'] ?? [])];
+        }
+
         return response()->json(['data' => [
             'feature' => $feature,
             'date_from' => $from->toDateString(),
@@ -217,8 +246,11 @@ class ReportStudioController extends Controller
             'employee_id' => ['nullable', 'integer', 'min:0'],
         ]);
 
-        if ($data['feature'] === 'sales-performance') {
-            abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'finance.sales.view'), 403);
+        abort_unless($this->canViewFeature($request, $data['feature']), 403);
+        // An unrelated invoice list is not evidence for a stock, audit, forecast,
+        // price-variance, or other aggregated result.
+        if ($data['feature'] !== 'sales-performance') {
+            throw ValidationException::withMessages(['feature' => 'Document drill-down is not available for this report. / تفاصيل المستندات غير متاحة لهذا التقرير.']);
         }
 
         $org = app(TenantContext::class)->id();
@@ -574,8 +606,11 @@ class ReportStudioController extends Controller
             'payload' => ['required', 'array'],
         ]);
 
-        if (($data['definition']['feature'] ?? null) === 'sales-performance' || ($data['payload']['feature'] ?? null) === 'sales-performance') {
-            abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'finance.sales.view'), 403);
+        $feature = $data['definition']['feature'] ?? null;
+        abort_unless(is_string($feature) && $feature === ($data['payload']['feature'] ?? null)
+            && $this->canViewFeature($request, $feature), 403);
+        if (in_array($feature, self::CURRENCY_FEATURES, true) && ($data['payload']['meta']['currency_schema'] ?? null) !== 1) {
+            throw ValidationException::withMessages(['payload' => 'Run the currency-aware report again before saving. / أعد تشغيل التقرير بالعملة قبل الحفظ.']);
         }
 
         $id = DB::table('report_snapshots')->insertGetId([
@@ -813,7 +848,9 @@ class ReportStudioController extends Controller
         Carbon $from,
         Carbon $to,
         string $mode = 'previous_period',
+        ?string $currency = null,
     ): array {
+        $currency = SalesReportCurrency::resolve($currency);
         [$currentFrom, $currentTo, $previousFrom, $previousTo] = match ($mode) {
             'previous_month' => [
                 $to->copy()->startOfMonth(),
@@ -834,7 +871,7 @@ class ReportStudioController extends Controller
                 $to->copy()->subYear()->endOfDay(),
             ],
             default => (function () use ($from, $to): array {
-                $days = max(1, $from->diffInDays($to) + 1);
+                $days = max(1, (int) $from->copy()->startOfDay()->diffInDays($to->copy()->startOfDay()) + 1);
                 $previousTo = $from->copy()->subDay()->endOfDay();
 
                 return [
@@ -846,27 +883,31 @@ class ReportStudioController extends Controller
             })(),
         };
 
-        $current = $this->salesTotal($currentFrom, $currentTo);
-        $previous = $this->salesTotal($previousFrom, $previousTo);
+        $current = $this->salesTotal($currentFrom, $currentTo, $currency);
+        $previous = $this->salesTotal($previousFrom, $previousTo, $currency);
         $change = $previous == 0.0
             ? null
             : (($current - $previous) / abs($previous)) * 100;
 
         return [
-            'columns' => ['period', 'sales', 'change_percent'],
+            'columns' => ['period', 'currency', 'sales', 'change_percent'],
+            'available_currencies' => SalesReportCurrency::available(),
             'rows' => [
                 [
                     'period' => 'Current',
+                    'currency' => $currency,
                     'sales' => $current,
                     'change_percent' => $change,
                 ],
                 [
                     'period' => 'Previous',
+                    'currency' => $currency,
                     'sales' => $previous,
                     'change_percent' => null,
                 ],
             ],
             'meta' => [
+                'currency' => $currency,
                 'comparison_mode' => $mode,
                 'current_from' => $currentFrom->toDateString(),
                 'current_to' => $currentTo->toDateString(),
@@ -1877,159 +1918,57 @@ class ReportStudioController extends Controller
         ];
     }
 
-    private function purchasePriceVariance(Carbon $from, Carbon $to): array
+    private function purchasePriceVariance(Carbon $from, Carbon $to, ?string $currency = null): array
     {
-        $org = app(TenantContext::class)->id();
-
-        $groups = DB::table('financial_document_lines as line')
-            ->join('financial_documents as doc', 'doc.id', '=', 'line.financial_document_id')
-            ->leftJoin('products as product', 'product.id', '=', 'line.product_id')
-            ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
-            ->where('doc.organization_id', $org)
-            ->where('doc.kind', 'purchase_invoice')
-            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
-            ->whereBetween('doc.issue_date', [$from, $to])
-            ->orderBy('doc.issue_date')
-            ->orderBy('line.id')
-            ->get([
-                'line.product_id',
-                'doc.party_id',
-                'doc.issue_date',
-                'line.unit_price',
-                'line.quantity',
-                'product.name as product_name',
-                'line.description',
-                'party.company_name',
-                'party.name as party_name',
-            ])
-            ->groupBy(fn ($row): string => ($row->product_id ?? 'line-'.$row->description).'|'.($row->party_id ?? 0))
-            ->map(function ($items): array {
-                $first = $items->first();
-                $last = $items->last();
-                $previous = (float) $first->unit_price;
-                $current = (float) $last->unit_price;
-                $quantity = (float) $items->sum('quantity');
-                $variance = $current - $previous;
-
-                return [
-                    'product' => $first->product_name ?: $first->description,
-                    'supplier' => $first->company_name ?: $first->party_name ?: 'Unassigned',
-                    'previous_price' => $previous,
-                    'current_price' => $current,
-                    'avg_price' => (float) $items->avg('unit_price'),
-                    'quantity' => $quantity,
-                    'variance' => $variance,
-                    'variance_percent' => $previous == 0.0
-                        ? null
-                        : ($variance / abs($previous)) * 100,
-                    'profit_impact' => $variance * $quantity,
-                    'first_purchase_date' => $first->issue_date,
-                    'latest_purchase_date' => $last->issue_date,
-                ];
-            })
-            ->sortByDesc(fn (array $row): float => abs((float) $row['profit_impact']))
-            ->values();
+        $report = app(PurchaseReportService::class)->priceChanges($from->toImmutable()->startOfDay(), $to->toImmutable()->startOfDay(), $currency);
 
         return [
-            'columns' => [
-                'product',
-                'supplier',
-                'previous_price',
-                'current_price',
-                'avg_price',
-                'quantity',
-                'variance',
-                'variance_percent',
-                'profit_impact',
-                'first_purchase_date',
-                'latest_purchase_date',
+            'columns' => ['product', 'currency', 'unit', 'quantity', 'previous_price', 'current_price', 'last_price', 'variance_percent', 'price_impact'],
+            'rows' => array_map(fn (array $row): array => [
+                'product' => $row['name'],
+                'currency' => $report['currency'],
+                'unit' => $row['unit'],
+                'quantity' => $row['quantity'],
+                'previous_price' => $row['previous_price'],
+                'current_price' => $row['price'],
+                'last_price' => $row['last_price'],
+                'variance_percent' => $row['change_percent'],
+                'price_impact' => $row['impact'],
+            ], $report['rows']),
+            'available_currencies' => $report['available_currencies'],
+            'meta' => [
+                'currency' => $report['currency'],
+                'previous_from' => $report['previous_from'],
+                'previous_to' => $report['previous_to'],
+                'compared_products' => $report['totals']['compared_products'],
+                'linked_products' => $report['totals']['linked_products'],
             ],
-            'rows' => $groups,
         ];
     }
 
-    private function supplierPerformance(Carbon $from, Carbon $to): array
+    private function supplierPerformance(Carbon $from, Carbon $to, ?string $currency = null): array
     {
-        $org = app(TenantContext::class)->id();
-
-        $rows = DB::table('financial_documents as doc')
-            ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
-            ->where('doc.organization_id', $org)
-            ->where('doc.kind', 'purchase_invoice')
-            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
-            ->whereBetween('doc.issue_date', [$from, $to])
-            ->selectRaw('doc.party_id as party_id')
-            ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as supplier")
-            ->selectRaw('COUNT(*) as invoices')
-            ->selectRaw('SUM(doc.total) as purchases')
-            ->selectRaw('SUM(doc.balance_due) as outstanding')
-            ->selectRaw('AVG(DATEDIFF(COALESCE(doc.due_date, doc.issue_date), doc.issue_date)) as avg_payment_terms_days')
-            ->selectRaw('AVG(CASE WHEN doc.balance_due > 0 AND doc.due_date < CURRENT_DATE THEN DATEDIFF(CURRENT_DATE, doc.due_date) ELSE 0 END) as avg_delay_days')
-            ->groupBy('doc.party_id', 'party.company_name', 'party.name')
-            ->orderByDesc('purchases')
-            ->get()
-            ->map(function ($row) use ($org, $from, $to): array {
-                $returns = (float) DB::table('financial_documents')
-                    ->where('organization_id', $org)
-                    ->where('kind', 'purchase_credit_note')
-                    ->whereNotIn('status', ['draft', 'voided', 'superseded'])
-                    ->where('party_id', $row->party_id)
-                    ->whereBetween('issue_date', [$from, $to])
-                    ->sum('total');
-
-                $returnCount = (int) DB::table('financial_documents')
-                    ->where('organization_id', $org)
-                    ->where('kind', 'purchase_credit_note')
-                    ->whereNotIn('status', ['draft', 'voided', 'superseded'])
-                    ->where('party_id', $row->party_id)
-                    ->whereBetween('issue_date', [$from, $to])
-                    ->count();
-
-                $problemCount = (int) DB::table('return_requests as request')
-                    ->join('financial_documents as source', 'source.id', '=', 'request.financial_document_id')
-                    ->where('request.organization_id', $org)
-                    ->where('source.party_id', $row->party_id)
-                    ->where('request.kind', 'purchase')
-                    ->whereBetween('request.created_at', [$from, $to])
-                    ->count();
-
-                $lateOrders = (int) DB::table('trade_documents as trade')
-                    ->where('trade.organization_id', $org)
-                    ->where('trade.party_id', $row->party_id)
-                    ->where('trade.kind', 'purchase_order')
-                    ->whereNotNull('trade.expected_on')
-                    ->whereDate('trade.expected_on', '<', today())
-                    ->whereNotIn('trade.status', ['completed', 'closed', 'cancelled'])
-                    ->count();
-
-                return [
-                    'supplier' => $row->supplier,
-                    'invoices' => (int) $row->invoices,
-                    'purchases' => (float) $row->purchases,
-                    'outstanding' => (float) $row->outstanding,
-                    'avg_payment_terms_days' => (float) $row->avg_payment_terms_days,
-                    'avg_delay_days' => (float) $row->avg_delay_days,
-                    'supplier_returns' => $returns,
-                    'supplier_return_count' => $returnCount,
-                    'late_orders' => $lateOrders,
-                    'problem_count' => $problemCount,
-                ];
-            });
+        $report = app(PurchaseReportService::class)->suppliers($from->toImmutable()->startOfDay(), $to->toImmutable()->startOfDay(), $currency);
 
         return [
-            'columns' => [
-                'supplier',
-                'invoices',
-                'purchases',
-                'outstanding',
-                'avg_payment_terms_days',
-                'avg_delay_days',
-                'supplier_returns',
-                'supplier_return_count',
-                'late_orders',
-                'problem_count',
+            'columns' => ['supplier', 'currency', 'invoices', 'purchases', 'share', 'outstanding', 'price_change_percent', 'compared_products', 'linked_products'],
+            'rows' => array_map(fn (array $row): array => [
+                'supplier' => $row['name'] ?: 'Unassigned',
+                'currency' => $report['currency'],
+                'invoices' => $row['invoices'],
+                'purchases' => $row['purchases'],
+                'share' => $row['share'],
+                'outstanding' => $row['we_owe'],
+                'price_change_percent' => $row['price_change_percent'],
+                'compared_products' => $row['compared_products'],
+                'linked_products' => $row['linked_products'],
+            ], $report['rows']),
+            'available_currencies' => $report['available_currencies'],
+            'meta' => [
+                'currency' => $report['currency'],
+                'outstanding_basis' => 'current_open_purchase_invoices',
+                'delivery_quality' => 'not_measured_by_invoice_activity',
             ],
-            'rows' => $rows,
         ];
     }
 
@@ -2142,82 +2081,23 @@ class ReportStudioController extends Controller
         ];
     }
 
-    private function discountAnalysis(Carbon $from, Carbon $to): array
+    private function discountAnalysis(Carbon $from, Carbon $to, ?string $currency = null): array
     {
-        $org = app(TenantContext::class)->id();
+        $report = app(DiscountReportService::class)->forRange($from->toImmutable()->startOfDay(), $to->toImmutable()->startOfDay(), $currency);
 
-        $rows = DB::table('financial_document_lines as line')
-            ->join('financial_documents as doc', 'doc.id', '=', 'line.financial_document_id')
-            ->leftJoin('products as product', 'product.id', '=', 'line.product_id')
-            ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
-            ->leftJoin('users as employee', 'employee.id', '=', 'doc.created_by')
-            ->where('doc.organization_id', $org)
-            ->where('doc.kind', 'sale_invoice')
-            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
-            ->whereBetween('doc.issue_date', [$from, $to])
-            ->selectRaw("COALESCE(employee.name, 'Unassigned') as employee")
-            ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as customer")
-            ->selectRaw("COALESCE(product.name, line.description, 'Unassigned') as product")
-            ->selectRaw('SUM(line.line_subtotal) as gross_before_discount')
-            ->selectRaw('SUM(line.line_discount) as discounts')
-            ->selectRaw('SUM(line.line_subtotal - line.line_discount) as revenue')
-            ->selectRaw('SUM((line.line_subtotal - line.line_discount) - (COALESCE(line.cost_price_snapshot, product.cost_price, 0) * line.quantity)) as gross_profit')
-            ->selectRaw('SUM(line.quantity) as quantity')
-            ->selectRaw('AVG(CASE WHEN line.line_discount > 0 THEN line.quantity END) as avg_quantity_discounted')
-            ->selectRaw('AVG(CASE WHEN line.line_discount = 0 THEN line.quantity END) as avg_quantity_regular')
-            ->groupByRaw("COALESCE(employee.name, 'Unassigned')")
-            ->groupByRaw("COALESCE(party.company_name, party.name, 'Unassigned')")
-            ->groupByRaw("COALESCE(product.name, line.description, 'Unassigned')")
-            ->get()
-            ->map(function ($row): array {
-                $gross = (float) $row->gross_before_discount;
-                $discounts = (float) $row->discounts;
-                $revenue = (float) $row->revenue;
-                $profit = (float) $row->gross_profit;
-                $discountedQty = (float) ($row->avg_quantity_discounted ?? 0);
-                $regularQty = (float) ($row->avg_quantity_regular ?? 0);
-
-                $effect = 'mixed';
-                if ($discounts > 0 && $discountedQty > $regularQty * 1.10 && $profit > 0) {
-                    $effect = 'volume_up';
-                } elseif ($discounts > 0 && ($profit <= 0 || ($revenue > 0 && ($profit / $revenue) < 0.10))) {
-                    $effect = 'profit_leak';
-                }
-
-                return [
-                    'employee' => $row->employee,
-                    'customer' => $row->customer,
-                    'product' => $row->product,
-                    'revenue' => $revenue,
-                    'discounts' => $discounts,
-                    'discount_percent' => $gross == 0.0 ? 0 : ($discounts / $gross) * 100,
-                    'gross_profit' => $profit,
-                    'margin_percent' => $revenue == 0.0 ? 0 : ($profit / $revenue) * 100,
-                    'quantity' => (float) $row->quantity,
-                    'avg_quantity_discounted' => $discountedQty,
-                    'avg_quantity_regular' => $regularQty,
-                    'discount_effect' => $effect,
-                ];
-            })
-            ->sortByDesc('discounts')
-            ->values();
-
+        // Invoice line reductions and standalone after-sale adjustments are
+        // deliberately separate. No causal claim about volumes or profit.
         return [
-            'columns' => [
-                'employee',
-                'customer',
-                'product',
-                'revenue',
-                'discounts',
-                'discount_percent',
-                'gross_profit',
-                'margin_percent',
-                'quantity',
-                'avg_quantity_discounted',
-                'avg_quantity_regular',
-                'discount_effect',
-            ],
-            'rows' => $rows,
+            'columns' => ['currency', 'gross_before_discount', 'discounts', 'after_sale_adjustments', 'invoice_discount_percent'],
+            'rows' => [[
+                'currency' => $report['currency'],
+                'gross_before_discount' => $report['totals']['gross'],
+                'discounts' => $report['totals']['on_invoices'],
+                'after_sale_adjustments' => $report['totals']['after_sale'],
+                'invoice_discount_percent' => $report['totals']['gross'] > 0 ? $report['totals']['on_invoices'] / $report['totals']['gross'] * 100 : null,
+            ]],
+            'available_currencies' => $report['available_currencies'],
+            'meta' => ['currency' => $report['currency']],
         ];
     }
 
@@ -2693,10 +2573,52 @@ class ReportStudioController extends Controller
         ]);
     }
 
-    private function salesTotal(Carbon $from, Carbon $to): float
+    private function salesTotal(Carbon $from, Carbon $to, ?string $currency = null): float
     {
         return (float) DB::table('financial_documents')->where('organization_id', app(TenantContext::class)->id())
-            ->where('kind', 'sale_invoice')->whereNotIn('status', ['draft', 'voided', 'superseded'])->whereBetween('issue_date', [$from, $to])->sum('total');
+            ->where('kind', 'sale_invoice')->whereIn('status', IncomeStatementService::LIVE_STATUSES)
+            ->where('currency', SalesReportCurrency::resolve($currency))
+            ->where('issue_date', '>=', $from->toDateString())
+            ->where('issue_date', '<', $to->copy()->addDay()->toDateString())->sum('total');
+    }
+
+    private function canViewFeature(Request $request, string $feature): bool
+    {
+        $sales = 'finance.sales.view';
+        $purchases = 'finance.purchases.view';
+        $cash = 'finance.cash.view';
+        $inventory = 'inventory.view';
+        $permissions = match ($feature) {
+            'period-comparison', 'sales-performance', 'discount-analysis' => [$sales],
+            'variance-analysis' => [$sales, $purchases, 'controls.budgets.view'],
+            'profitability-explorer', 'margin-leakage', 'customer-profitability', 'product-profitability', 'scenario-reports' => [$sales, 'products.view', $inventory],
+            'cash-conversion-cycle' => [$sales, $purchases, $inventory],
+            'receivables-movement' => [$sales, $cash, 'operations.ar_aging.view'],
+            'payables-movement' => [$purchases, $cash, 'operations.ap_aging.view'],
+            'aging-trend' => [$sales, $purchases, $cash, 'operations.ar_aging.view', 'operations.ap_aging.view'],
+            'payment-behavior' => [$sales, $cash],
+            'cashflow-forecast' => [$sales, $purchases, $cash, 'finance.automation.view'],
+            'inventory-movement', 'dead-stock' => [$inventory, 'products.view'],
+            'inventory-turnover', 'stock-valuation' => [$inventory, 'products.view', $sales, $purchases],
+            'purchase-price-variance', 'supplier-performance' => [$purchases],
+            'returns-analysis' => [$sales, $purchases, 'operations.returns.view'],
+            'tax-center' => [$sales, $purchases, 'finance.taxes.view'],
+            'audit-report' => ['audit.center.view'],
+            'exception-builder', 'top-bottom', 'pareto', 'concentration-risk' => [$sales, $purchases, $inventory, 'products.view'],
+            default => null,
+        };
+
+        if ($permissions === null) {
+            return false;
+        }
+
+        foreach ($permissions as $permission) {
+            if (! WorkspaceFeaturePermissions::allows($request->user(), $permission)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function canViewReports(Request $request): bool
@@ -2737,7 +2659,7 @@ class ReportStudioController extends Controller
             ['inventory-turnover', 'Inventory Turnover Report', 'تقرير دوران المخزون', 'inventory'],
             ['stock-valuation', 'Stock Valuation Report', 'تقرير تقييم المخزون', 'inventory'],
             ['purchase-price-variance', 'Purchase Price Variance Report', 'تقرير انحراف أسعار الشراء', 'purchasing'],
-            ['supplier-performance', 'Supplier Performance Report', 'تقرير أداء الموردين', 'purchasing'],
+            ['supplier-performance', 'Supplier Invoice Activity', 'نشاط فواتير الموردين', 'purchasing'],
             ['sales-performance', 'Sales Performance Report', 'تقرير أداء المبيعات', 'sales'],
             ['discount-analysis', 'Discount Analysis Report', 'تقرير تحليل الخصومات', 'sales'],
             ['returns-analysis', 'Returns & Credit Notes Analysis', 'تحليل المرتجعات والإشعارات الدائنة', 'sales'],
