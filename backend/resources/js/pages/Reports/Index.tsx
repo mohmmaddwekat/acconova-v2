@@ -147,6 +147,7 @@ export default function ReportsIndex() {
             icon: ShoppingBag,
             links: [
                 { title: text('استلام وفوترة أوامر الشراء', 'Purchase order receiving & invoicing'), question: text('ما الالتزامات المفتوحة والطلبات المتأخرة والمستلمة دون فواتير؟', 'What is still awaiting receipt, overdue, or received but not invoiced?'), href: '/app/reports/order-flow/purchases', visible: canViewReports && allowed('operations.purchase_orders.view') },
+                { title: text('العقود والالتزامات والتجديد', 'Contracts, obligations & renewal'), question: text('أي عقود تنتهي أو التزامات تتأخر؟', 'Which contracts expire or have overdue obligations?'), href: '/app/reports/procurement-contracts', visible: canViewReports && allowed('finance.contracts.view') && allowed('reports.contracts.view') },
                 { title: text('أداء المناقصات والموردين', 'Tender & supplier participation'), question: text('كم طلباً ترسّى؟ وما نسبة استجابة الموردين والفرق عن الميزانية؟', 'How many tenders were awarded, supplier response rates and budget variances?'), href: '/app/reports/procurement', visible: canViewReports && canTenders },
             ],
         },
@@ -166,6 +167,7 @@ export default function ReportsIndex() {
             icon: Wallet,
             links: [
                 { title: text('كشف الشيكات والاستحقاقات', 'Cheque register and maturities'), question: text('ما الشيكات المعلقة والمصروفة والراجعة حسب الاستحقاق والعملة؟', 'Which cheques are pending, cleared or returned by maturity and currency?'), href: '/app/finance/returned-cheques?report=1', visible: canCash && canViewReports && allowed('reports.cheque_register.view') },
+                { title: text('التدفقات النقدية المثبتة', 'Evidenced cash flows'), question: text('ما النقد المسجل والحركات البنكية المثبتة؟ وما المستبعد؟', 'Which recorded cash and evidenced bank movements occurred, and what is excluded?'), href: '/app/reports/actual-cash-flow', visible: canViewReports && canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view') },
                 { title: text('صندوق النقدية', 'Cash box'), question: text('كم بقي معي فعلياً؟ المقبوضات والمدفوعات والشيكات', 'How much remains? Receipts, payments and cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
                 { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canCash },
                 { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/reports/petty-expenses', visible: canCash },

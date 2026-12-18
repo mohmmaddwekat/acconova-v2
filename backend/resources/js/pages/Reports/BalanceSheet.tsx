@@ -1,3 +1,4 @@
+import { LedgerCurrency } from '@/pages/Reports/LedgerCurrency';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { downloadCsv } from '@/pages/Finance/shared';
@@ -11,6 +12,9 @@ type Row = { code: string; name: string; amount: number };
 
 type Sheet = {
     as_of: string;
+    currency: string;
+    base_currency: string;
+    currencies: string[];
     balanced: boolean;
     assets: Row[];
     assets_total: number;
@@ -18,7 +22,7 @@ type Sheet = {
     liabilities_total: number;
     equity: Row[];
     equity_total: number;
-    stock_check: { ledger: number; counted: number; difference: number };
+    stock_check: { ledger: number; counted: number; difference: number } | null;
 };
 
 type Opening = { date: string | null; balances: Record<string, number>; can_manage: boolean };
@@ -36,7 +40,8 @@ export default function BalanceSheet() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
 
-    const report = useReport<Sheet>('/api/reports/ledger/balance-sheet', text('تعذّر تحميل الميزانية.', 'The balance sheet could not be loaded.'), 'this_year');
+    const [currency, setCurrency] = useState('');
+    const report = useReport<Sheet>('/api/reports/ledger/balance-sheet?currency='+encodeURIComponent(currency), text('تعذّر تحميل الميزانية.', 'The balance sheet could not be loaded.'), 'this_year');
     const data = report.data;
     const [open, setOpen] = useState<string | null>(null);
     const [opening, setOpening] = useState<Opening | null>(null);
@@ -77,14 +82,14 @@ export default function BalanceSheet() {
 
     function exportCsv(): void {
         if (data) {
-            downloadCsv('balance-sheet-' + data.as_of + '.csv', [
-                [text('البند', 'Item'), text('المبلغ', 'Amount')],
-                ...data.assets.map((row) => [row.name, row.amount]),
-                [text('مجموع الأصول', 'Total assets'), data.assets_total],
-                ...data.liabilities.map((row) => [row.name, row.amount]),
-                [text('مجموع الالتزامات', 'Total liabilities'), data.liabilities_total],
-                ...data.equity.map((row) => [row.name, row.amount]),
-                [text('مجموع حقوق الملكية', 'Total equity'), data.equity_total],
+            downloadCsv('balance-sheet-' + data.currency + '-' + data.as_of + '.csv', [
+                [text('العملة','Currency'), text('البند', 'Item'), text('المبلغ', 'Amount')],
+                ...data.assets.map((row) => [data.currency, row.name, row.amount]),
+                [data.currency, text('مجموع الأصول', 'Total assets'), data.assets_total],
+                ...data.liabilities.map((row) => [data.currency, row.name, row.amount]),
+                [data.currency, text('مجموع الالتزامات', 'Total liabilities'), data.liabilities_total],
+                ...data.equity.map((row) => [data.currency, row.name, row.amount]),
+                [data.currency, text('مجموع حقوق الملكية', 'Total equity'), data.equity_total],
             ]);
         }
     }
@@ -104,7 +109,7 @@ export default function BalanceSheet() {
                             </tr>
                             {open === row.code && (
                                 <tr className="border-t border-[var(--ac-line)] bg-[var(--ac-surface-soft)]">
-                                    <td colSpan={2} className="px-4 py-3"><LedgerLines account={row.code} from="2000-01-01" to={report.range.to} /></td>
+                                    <td colSpan={2} className="px-4 py-3"><LedgerLines account={row.code} from="2000-01-01" to={report.range.to} currency={data?.currency} /></td>
                                 </tr>
                             )}
                         </Fragment>
@@ -135,6 +140,7 @@ export default function BalanceSheet() {
         >
             {data && (
                 <>
+                    <LedgerCurrency currency={data.currency} currencies={data.currencies} base={data.base_currency} onChange={value=>{setCurrency(value);setOpen(null);}}/>
                     <p className={'mt-5 rounded-[16px] p-4 text-sm leading-7 ' + (data.balanced ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
                         {text('الميزانية بتاريخ ', 'Balance sheet on ')}<bdi dir="ltr">{data.as_of}</bdi>{' · '}
                         {data.balanced ? text('الأصول = الالتزامات + حقوق الملكية.', 'Assets = liabilities + equity.') : text('الميزانية غير متوازنة، راجع القيود.', 'The balance sheet does not balance. Check the entries.')}
@@ -144,18 +150,19 @@ export default function BalanceSheet() {
                     {section(text('الالتزامات', 'Liabilities'), data.liabilities, data.liabilities_total, text('مجموع الالتزامات', 'Total liabilities'))}
                     {section(text('حقوق الملكية', 'Equity'), data.equity, data.equity_total, text('مجموع حقوق الملكية', 'Total equity'))}
 
-                    <p className={'mt-5 rounded-[16px] p-4 text-xs leading-6 ' + (Math.abs(data.stock_check.difference) < 0.01 ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900')}>
+                    {data.stock_check ? <p className={'mt-5 rounded-[16px] p-4 text-xs leading-6 ' + (Math.abs(data.stock_check.difference) < 0.01 ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900')}>
                         {text('فحص المخزون: ', 'Stock check: ')}
                         {text('في الأستاذ ' + formatAmount(data.stock_check.ledger) + '، وفي جرد المخزون بتكلفة المنتجات ' + formatAmount(data.stock_check.counted) + '، والفرق ' + formatAmount(data.stock_check.difference) + '. ', 'ledger ' + formatAmount(data.stock_check.ledger) + ', stock count at product cost ' + formatAmount(data.stock_check.counted) + ', difference ' + formatAmount(data.stock_check.difference) + '. ')}
                         {Math.abs(data.stock_check.difference) >= 0.01 && text('عادةً سببه رصيد افتتاحي للمخزون لم يُدخل بعد، أو الإنتاج الذي لا يُرحَّل للأستاذ.', 'Usually caused by a missing opening stock balance, or by production, which is not posted to the ledger.')}
-                    </p>
+                    </p> : <p className="mt-5 text-xs text-[var(--ac-text-muted)]">{text('فحص قيمة المخزون متاح فقط لتاريخ اليوم بعملة المؤسسة؛ لا يوجد تقييم تاريخي أو محول هنا.','Stock check is available only for today in the workspace currency; no historical or converted valuation here.')}</p>}
+                    <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('تعكس الأرقام القيود المسجلة فقط، وقد تنقص ترحيلات الأجور والإنتاج وتختلف عملة تكلفة المخزون عن عملة الفاتورة.','Figures reflect recorded postings only; wage and production postings may be incomplete, and inventory cost currency may differ from invoice currency.')}</p>
                 </>
             )}
 
-            {opening && (
+            {opening && (!data || data.currency===data.base_currency) && (
                 <section className="mt-6 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)] print:hidden">
                     <h2 className="text-base font-bold">{text('الأرصدة الافتتاحية للحسابات', 'Opening balances of the accounts')}</h2>
-                    <p className="mt-1 text-xs leading-6 text-[var(--ac-text-muted)]">{text('أدخل ما كان عندك يوم بدأت الدفاتر: النقد والمخزون والأصول والقروض. أرصدة العملاء والموردين تُؤخذ من أرصدتهم الافتتاحية، والفرق يُسجَّل تلقائياً في حقوق الملكية.', 'Enter what you had on the day the books start: cash, stock, assets and loans. Customer and supplier openings come from their own opening balances, and the difference goes to equity automatically.')}</p>
+                    <p className="mt-1 text-xs leading-6 text-[var(--ac-text-muted)]">{text('أدخل بعملة المؤسسة ما كان عندك يوم بدأت الدفاتر: النقد والمخزون والأصول والقروض. أرصدة العملاء والموردين تُؤخذ من أرصدتهم الافتتاحية، والفرق يُسجَّل تلقائياً في حقوق الملكية.', 'Enter the opening values in the workspace currency: cash, stock, assets and loans. Customer and supplier openings come from their own opening balances, and the difference goes to equity automatically.')}</p>
 
                     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         <label className="text-xs text-[var(--ac-text-muted)]">

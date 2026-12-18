@@ -31,23 +31,27 @@ const sourceName: Record<string, [string, string]> = {
  * The journal lines behind one figure: an account (and an expense category) in a period, each pointing back to its
  * document. Shown under a report row when the user clicks an amount.
  */
-export function LedgerLines({ account, category, from, to }: { account: string; category?: string; from: string; to: string }) {
+export function LedgerLines({ account, category, from, to, currency }: { account: string; category?: string; from: string; to: string; currency?: string }) {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
     const [lines, setLines] = useState<Line[] | null>(null);
+    const [lineError, setLineError] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
         setLines(null);
+        setLineError(false);
 
-        apiRequest<{ data: Line[] }>('/api/reports/ledger/entries?account=' + account + '&from=' + from + '&to=' + to + (category ? '&category=' + encodeURIComponent(category) : ''))
+        apiRequest<{ data: Line[] }>('/api/reports/ledger/entries?account=' + account + '&from=' + from + '&to=' + to + (currency ? '&currency=' + encodeURIComponent(currency) : '') + (category ? '&category=' + encodeURIComponent(category) : ''))
             .then((response) => ! cancelled && setLines(response.data))
-            .catch(() => ! cancelled && setLines([]));
+            .catch(() => {if (!cancelled) {setLineError(true);setLines([]);}});
 
         return () => {
             cancelled = true;
         };
-    }, [account, category, from, to]);
+    }, [account, category, from, to, currency]);
+
+    if (lineError) return <span role="alert">{text('تعذر تحميل القيود.','Entries could not be loaded.')}</span>;
 
     if (lines === null) {
         return <span className="text-[var(--ac-text-muted)]">{text('جارٍ التحميل…', 'Loading…')}</span>;
@@ -58,7 +62,7 @@ export function LedgerLines({ account, category, from, to }: { account: string; 
     }
 
     return (
-        <table className="w-full text-[11px]">
+        <><p className="text-[11px] text-[var(--ac-text-muted)]">{text('حتى 500 قيد أولاً.','First 500 lines at most.')}</p><table className="w-full text-[11px]">
             <tbody>
                 {lines.map((line, index) => (
                     <tr key={line.entry_id + '-' + index} className="border-t border-[var(--ac-line)] first:border-0">
@@ -72,6 +76,6 @@ export function LedgerLines({ account, category, from, to }: { account: string; 
                     </tr>
                 ))}
             </tbody>
-        </table>
+        </table></>
     );
 }
