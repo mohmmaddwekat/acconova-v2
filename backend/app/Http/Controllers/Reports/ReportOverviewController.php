@@ -251,6 +251,7 @@ class ReportOverviewController extends Controller
         $this->authorizeLegacyManagementSources($request, false);
 
         $side = $request->validate(['side' => ['nullable', 'in:customer,supplier']])['side'] ?? 'customer';
+
         return DB::transaction(fn () => $this->agingSnapshot($side, $overview));
     }
 
