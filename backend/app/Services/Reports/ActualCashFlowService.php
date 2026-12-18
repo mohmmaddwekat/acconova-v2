@@ -133,6 +133,7 @@ final class ActualCashFlowService
             }
         }
     }
+
     public function summarize(int $organization, array $filters): array
     {
         $groups = $excluded = $rows = [];
