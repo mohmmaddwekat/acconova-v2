@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Procurement\ContractController;
 use App\Http\Controllers\Procurement\TenderController;
+use App\Http\Controllers\Procurement\TenderDocumentController;
 use App\Http\Controllers\Reports\ProcurementReportController;
 use App\Http\Middleware\AuthorizePagePermission;
 use App\Http\Middleware\RequireActiveSubscription;
@@ -24,6 +25,10 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::get('/policy/history', [TenderController::class, 'policyHistory']);
     Route::get('/{tender}/approvals', [TenderController::class, 'approvalHistory'])->whereNumber('tender');
     Route::post('/{tender}/approvals/{approval}/review', [TenderController::class, 'review'])->whereNumber(['tender', 'approval']);
+    Route::get('/{tender}/documents', [TenderDocumentController::class, 'index'])->whereNumber('tender');
+    Route::post('/{tender}/documents', [TenderDocumentController::class, 'store'])->whereNumber('tender');
+    Route::get('/{tender}/documents/{document}', [TenderDocumentController::class, 'download'])->whereNumber(['tender', 'document']);
+    Route::patch('/{tender}/documents/{document}/archive', [TenderDocumentController::class, 'archive'])->whereNumber(['tender', 'document']);
     Route::post('/{tender}/publish', [TenderController::class, 'publish'])->whereNumber('tender');
     Route::post('/{tender}/close', [TenderController::class, 'close'])->whereNumber('tender');
     Route::post('/{tender}/cancel', [TenderController::class, 'cancel'])->whereNumber('tender');
@@ -35,6 +40,7 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
 });
 
 Route::get('/supplier-tender/{token}', [TenderController::class, 'portal'])->where('token', '[a-f0-9]{64}')->middleware('throttle:30,1')->name('supplier-tender.show');
+Route::get('/supplier-tender/{token}/documents/{document}', [TenderController::class, 'supplierDocument'])->where('token', '[a-f0-9]{64}')->whereNumber('document')->middleware('throttle:30,1')->name('supplier-tender.document');
 Route::post('/supplier-tender/{token}', [TenderController::class, 'submit'])->where('token', '[a-f0-9]{64}')->middleware('throttle:10,1')->name('supplier-tender.submit');
 
 Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api/procurement/contracts')->group(function (): void {
