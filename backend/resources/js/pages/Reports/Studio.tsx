@@ -198,7 +198,7 @@ type BoardRunState = {
     error?: string;
 };
 
-const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis']);
+const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center']);
 const panel =
     'rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]';
 
@@ -341,6 +341,19 @@ const columnLabels: Record<string, [string, string]> = {
     sales_tax: ['ضريبة المبيعات', 'Sales tax'],
     purchase_tax: ['ضريبة المشتريات', 'Purchase tax'],
     net_tax_position: ['صافي المركز الضريبي', 'Net tax position'],
+    opening_entries: ['حركات الرصيد الافتتاحي', 'Opening entries'],
+    consumed: ['صافي استهلاك الإنتاج', 'Net production consumption'],
+    net_transfers: ['صافي التحويلات', 'Net transfers'],
+    unclassified_movement: ['حركة غير مصنفة', 'Unclassified movement'],
+    balance_difference: ['فرق مطابقة الرصيد', 'Balance reconciliation difference'],
+    average_inventory_quantity: ['متوسط كمية المخزون (افتتاح/إغلاق)', 'Average stock quantity (opening/closing)'],
+    unit_turnover: ['دوران الكميات', 'Unit turnover'],
+    zero_tax_sales: ['مبيعات مسجلة بضريبة صفرية', 'Recorded zero-tax sales'],
+    zero_tax_purchases: ['مشتريات مسجلة بضريبة صفرية', 'Recorded zero-tax purchases'],
+    sales_invoice_total: ['إجمالي فواتير المبيعات', 'Sales invoice total'],
+    sales_credit_note_total: ['إجمالي إشعارات المبيعات الدائنة', 'Sales credit note total'],
+    sales_credit_to_invoice_percent: ['نسبة قيمة إشعارات المبيعات إلى الفواتير %', 'Sales credits to invoices %'],
+    request_basis: ['أساس طلبات المرتجع', 'Return request basis'],
     exempt_sales: ['مبيعات معفاة', 'Exempt sales'],
     exempt_purchases: ['مشتريات معفاة', 'Exempt purchases'],
     id: ['المعرّف', 'ID'],
@@ -401,6 +414,11 @@ const valueLabels: Record<string, [string, string]> = {
     Top: ['الأعلى', 'Top'],
     Bottom: ['الأدنى', 'Bottom'],
     Unassigned: ['غير محدد', 'Unassigned'],
+    recorded_stock_ledger_movement_time_and_balance_not_counted_inventory: ['وقت حركة المخزون ورصيد السجل، وليس جرداً فعلياً', 'Recorded stock ledger time and balance, not a physical count'],
+    gross_stock_sale_units_by_product_over_opening_closing_average_not_monetary_cogs: ['كمية حركات البيع لكل منتج على متوسط الرصيد الافتتاحي والختامي، وليس دوران التكلفة المالية', 'Gross stock sale units divided by opening/closing average; not monetary turnover'],
+    posted_credit_note_totals_including_tax_not_cash_refunds: ['إشعارات دائنة مرحلة تشمل الضريبة وليست مبالغ مستردة نقداً', 'Posted credit notes incl. tax, not cash refunds'],
+    counts_by_status_not_additive_to_credit_notes: ['عدد الطلبات حسب الحالة ولا يجمع مع الإشعارات الدائنة', 'Requests by status, not additive to credit notes'],
+    recorded_document_tax_not_tax_return_or_exemption_classification: ['ضريبة المستندات المسجلة، وليست إقراراً ضريبياً أو تصنيفاً للإعفاء', 'Recorded document tax, not a tax return or exemption classification'],
     sales_tax: ['ضريبة المبيعات', 'Sales tax'],
     purchase_tax: ['ضريبة المشتريات', 'Purchase tax'],
     other: ['أخرى', 'Other'],
@@ -3309,7 +3327,7 @@ export default function ReportStudio() {
                                             && Object.entries(
                                                 result.meta,
                                             )
-                                                .filter(([key]) => !['currency_schema', 'profit_schema'].includes(key))
+                                                .filter(([key]) => !['currency_schema', 'profit_schema', 'stock_evidence_schema'].includes(key))
                                                 .slice(
                                                     0,
                                                     8,

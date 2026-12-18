@@ -26,8 +26,10 @@ class ReportStudioController extends Controller
     ];
 
     private const CURRENCY_FEATURES = [
-        'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis',
+        'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center',
     ];
+
+    private const STOCK_EVIDENCE_FEATURES = ['inventory-movement', 'inventory-turnover'];
 
     private const PROFIT_FEATURES = [
         'profitability-explorer', 'customer-profitability', 'product-profitability', 'margin-leakage', 'scenario-reports', 'exception-builder', 'top-bottom', 'pareto', 'concentration-risk',
@@ -51,7 +53,8 @@ class ReportStudioController extends Controller
                     return is_string($feature) && $feature === ($payload['feature'] ?? null)
                         && $this->canViewFeature($request, $feature)
                         && (! in_array($feature, self::CURRENCY_FEATURES, true) || ($payload['meta']['currency_schema'] ?? null) === 1)
-                        && (! in_array($feature, self::PROFIT_FEATURES, true) || ($payload['meta']['profit_schema'] ?? null) === 1);
+                        && (! in_array($feature, self::PROFIT_FEATURES, true) || ($payload['meta']['profit_schema'] ?? null) === 1)
+                        && (! in_array($feature, self::STOCK_EVIDENCE_FEATURES, true) || ($payload['meta']['stock_evidence_schema'] ?? null) === 1);
                 })->values(),
             'presets' => DB::table('report_filter_presets')->where('organization_id', $org)->where('user_id', $user->id)->latest('id')->get(),
             'boards' => DB::table('report_boards')->where('organization_id', $org)
@@ -161,7 +164,7 @@ class ReportStudioController extends Controller
 
         // Older financial calculations have no complete currency provenance.
         // Until individually converted, never sum known mixed-currency records.
-        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement'], true)) {
+        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement', 'inventory-turnover'], true)) {
             $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency(false);
             if (DB::table('financial_documents')->where('organization_id', app(TenantContext::class)->id())
                 ->whereIn('kind', ['sale_credit_note', 'purchase_credit_note'])
@@ -195,8 +198,8 @@ class ReportStudioController extends Controller
             'supplier-performance' => $this->supplierPerformance($from, $to, $data['currency'] ?? null),
             'sales-performance' => $this->salesPerformance($from, $to, $data['currency'] ?? null),
             'discount-analysis' => $this->discountAnalysis($from, $to, $data['currency'] ?? null),
-            'returns-analysis' => $this->returnsAnalysis($from, $to),
-            'tax-center' => $this->taxCenter($from, $to),
+            'returns-analysis' => $this->returnsAnalysis($from, $to, $data['currency'] ?? null),
+            'tax-center' => $this->taxCenter($from, $to, $data['currency'] ?? null),
             'audit-report' => $this->auditReport($from, $to),
             'exception-builder' => $this->exceptionReport($from, $to, $data['exception'] ?? []),
             'top-bottom' => $this->topBottom(
@@ -230,6 +233,10 @@ class ReportStudioController extends Controller
 
         if (in_array($feature, self::PROFIT_FEATURES, true)) {
             $result['meta']['profit_schema'] = 1;
+        }
+
+        if (in_array($feature, self::STOCK_EVIDENCE_FEATURES, true)) {
+            $result['meta']['stock_evidence_schema'] = 1;
         }
 
         return response()->json(['data' => [
@@ -624,6 +631,10 @@ class ReportStudioController extends Controller
 
         if (in_array($feature, self::PROFIT_FEATURES, true) && ($data['payload']['meta']['profit_schema'] ?? null) !== 1) {
             throw ValidationException::withMessages(['payload' => 'Run the report again before saving. / أعد تشغيل التقرير قبل الحفظ.']);
+        }
+
+        if (in_array($feature, self::STOCK_EVIDENCE_FEATURES, true) && ($data['payload']['meta']['stock_evidence_schema'] ?? null) !== 1) {
+            throw ValidationException::withMessages(['payload' => 'Run the stock report again before saving. / أعد تشغيل تقرير المخزون قبل الحفظ.']);
         }
 
         $id = DB::table('report_snapshots')->insertGetId([
@@ -1625,62 +1636,85 @@ class ReportStudioController extends Controller
     private function inventoryMovement(Carbon $from, Carbon $to): array
     {
         $org = app(TenantContext::class)->id();
+        $until = $to->copy()->addDay()->toDateString();
+        $history = DB::table('stock_movements')->where('organization_id', $org)
+            ->where('created_at', '<', $until)
+            ->selectRaw('product_id, warehouse_id, MAX(id) as closing_id')
+            ->selectRaw('MAX(CASE WHEN created_at < ? THEN id ELSE NULL END) as opening_id', [$from->toDateString()])
+            ->groupBy('product_id', 'warehouse_id');
+        $period = DB::table('stock_movements')
+            ->where('organization_id', $org)
+            ->where('created_at', '>=', $from->toDateString())->where('created_at', '<', $until)
+            ->selectRaw('product_id, warehouse_id')
+            ->selectRaw("SUM(CASE WHEN type = 'opening' THEN quantity ELSE 0 END) as opening_entries")
+            ->selectRaw("SUM(CASE WHEN type = 'purchase' THEN quantity ELSE 0 END) as purchased")
+            ->selectRaw("SUM(CASE WHEN type IN ('production_in', 'production_reversal_out') THEN quantity ELSE 0 END) as produced")
+            ->selectRaw("SUM(CASE WHEN type IN ('production_out', 'production_reversal_in') THEN -quantity ELSE 0 END) as consumed")
+            ->selectRaw("SUM(CASE WHEN type = 'sale' THEN -quantity ELSE 0 END) as sold")
+            ->selectRaw("SUM(CASE WHEN type = 'adjustment' THEN quantity ELSE 0 END) as adjusted")
+            ->selectRaw("SUM(CASE WHEN type IN ('customer_return', 'supplier_return') THEN quantity ELSE 0 END) as returned")
+            ->selectRaw("SUM(CASE WHEN type IN ('transfer_in', 'transfer_out') THEN quantity ELSE 0 END) as net_transfers")
+            ->selectRaw('SUM(quantity) as net_movement')
+            ->groupBy('product_id', 'warehouse_id');
 
-        $movementRows = DB::table('stock_movements as move')
-            ->join('products as product', 'product.id', '=', 'move.product_id')
-            ->join('warehouses as warehouse', 'warehouse.id', '=', 'move.warehouse_id')
-            ->where('move.organization_id', $org)
-            ->whereBetween('move.created_at', [$from, $to])
-            ->selectRaw('move.product_id, move.warehouse_id, product.name as product, warehouse.name as warehouse')
-            ->selectRaw("SUM(CASE WHEN move.type LIKE '%purchase%' OR move.type LIKE '%receipt%' THEN GREATEST(move.quantity, 0) ELSE 0 END) as purchased")
-            ->selectRaw("SUM(CASE WHEN move.type LIKE '%production%' THEN GREATEST(move.quantity, 0) ELSE 0 END) as produced")
-            ->selectRaw("SUM(CASE WHEN move.type LIKE '%sale%' THEN ABS(LEAST(move.quantity, 0)) ELSE 0 END) as sold")
-            ->selectRaw("SUM(CASE WHEN move.type LIKE '%adjust%' THEN move.quantity ELSE 0 END) as adjusted")
-            ->selectRaw("SUM(CASE WHEN move.type LIKE '%return%' THEN move.quantity ELSE 0 END) as returned")
-            ->selectRaw('SUM(move.quantity) as net_movement')
-            ->groupBy('move.product_id', 'move.warehouse_id', 'product.name', 'warehouse.name')
-            ->orderBy('product.name')
-            ->limit(500)
-            ->get()
-            ->map(function ($row) use ($org, $from): array {
-                $opening = (float) (DB::table('stock_movements')
-                    ->where('organization_id', $org)
-                    ->where('product_id', $row->product_id)
-                    ->where('warehouse_id', $row->warehouse_id)
-                    ->where('created_at', '<', $from)
-                    ->latest('id')
-                    ->value('balance_after') ?? 0);
-
-                $net = (float) $row->net_movement;
+        $rows = DB::query()->fromSub($history, 'history')
+            ->join('products as product', function ($join) use ($org): void {
+                $join->on('product.id', '=', 'history.product_id')->where('product.organization_id', $org);
+            })
+            ->join('warehouses as warehouse', function ($join) use ($org): void {
+                $join->on('warehouse.id', '=', 'history.warehouse_id')->where('warehouse.organization_id', $org);
+            })
+            ->join('stock_movements as closing', function ($join) use ($org): void {
+                $join->on('closing.id', '=', 'history.closing_id')->where('closing.organization_id', $org);
+            })
+            ->leftJoin('stock_movements as opening', function ($join) use ($org): void {
+                $join->on('opening.id', '=', 'history.opening_id')->where('opening.organization_id', $org);
+            })
+            ->leftJoinSub($period, 'period', function ($join): void {
+                $join->on('period.product_id', '=', 'history.product_id')->on('period.warehouse_id', '=', 'history.warehouse_id');
+            })
+            ->orderBy('product.name')->orderBy('warehouse.name')
+            ->get([
+                'history.product_id', 'history.warehouse_id', 'product.name as product', 'warehouse.name as warehouse',
+                'opening.balance_after as opening_stock', 'closing.balance_after as closing_stock',
+                'period.opening_entries', 'period.purchased', 'period.produced', 'period.consumed', 'period.sold', 'period.adjusted',
+                'period.returned', 'period.net_transfers', 'period.net_movement',
+            ])
+            ->map(function ($row): array {
+                $opening = (float) ($row->opening_stock ?? 0);
+                $closing = (float) $row->closing_stock;
+                $net = (float) ($row->net_movement ?? 0);
+                $categorized = (float) $row->opening_entries + (float) $row->purchased + (float) $row->produced
+                    - (float) $row->consumed - (float) $row->sold + (float) $row->adjusted + (float) $row->returned + (float) $row->net_transfers;
 
                 return [
+                    'product_id' => (int) $row->product_id,
+                    'warehouse_id' => (int) $row->warehouse_id,
                     'product' => $row->product,
                     'warehouse' => $row->warehouse,
                     'opening_stock' => $opening,
+                    'opening_entries' => (float) $row->opening_entries,
                     'purchased' => (float) $row->purchased,
                     'produced' => (float) $row->produced,
+                    'consumed' => (float) $row->consumed,
                     'sold' => (float) $row->sold,
                     'adjusted' => (float) $row->adjusted,
                     'returned' => (float) $row->returned,
+                    'net_transfers' => (float) $row->net_transfers,
+                    'unclassified_movement' => round($net - $categorized, 4),
                     'net_movement' => $net,
-                    'closing_stock' => $opening + $net,
+                    'closing_stock' => $closing,
+                    'balance_difference' => round($closing - $opening - $net, 4),
                 ];
             });
 
         return [
             'columns' => [
-                'product',
-                'warehouse',
-                'opening_stock',
-                'purchased',
-                'produced',
-                'sold',
-                'adjusted',
-                'returned',
-                'net_movement',
-                'closing_stock',
+                'product', 'warehouse', 'opening_stock', 'opening_entries', 'purchased', 'produced', 'consumed', 'sold',
+                'adjusted', 'returned', 'net_transfers', 'unclassified_movement', 'net_movement', 'closing_stock', 'balance_difference',
             ],
-            'rows' => $movementRows,
+            'rows' => $rows,
+            'meta' => ['basis' => 'recorded_stock_ledger_movement_time_and_balance_not_counted_inventory'],
         ];
     }
 
@@ -1768,59 +1802,37 @@ class ReportStudioController extends Controller
 
     private function inventoryTurnover(Carbon $from, Carbon $to): array
     {
-        $org = app(TenantContext::class)->id();
-
-        $movements = collect($this->inventoryMovement($from, $to)['rows'])
-            ->groupBy('product');
-
-        $sales = DB::table('financial_document_lines as line')
-            ->join('financial_documents as doc', 'doc.id', '=', 'line.financial_document_id')
-            ->leftJoin('products as product', 'product.id', '=', 'line.product_id')
-            ->where('doc.organization_id', $org)
-            ->where('doc.kind', 'sale_invoice')
-            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
-            ->whereBetween('doc.issue_date', [$from, $to])
-            ->selectRaw("COALESCE(product.name, line.description, 'Unassigned') as product")
-            ->selectRaw('SUM(line.quantity) as sold_quantity')
-            ->selectRaw('SUM(COALESCE(line.cost_price_snapshot, product.cost_price, 0) * line.quantity) as cost_of_goods_sold')
-            ->selectRaw('AVG(COALESCE(line.cost_price_snapshot, product.cost_price, 0)) as avg_cost')
-            ->groupByRaw("COALESCE(product.name, line.description, 'Unassigned')")
-            ->get()
-            ->map(function ($row) use ($movements): array {
-                $movementRows = $movements->get($row->product, collect());
-                $openingQuantity = (float) $movementRows->sum('opening_stock');
-                $closingQuantity = (float) $movementRows->sum('closing_stock');
-                $avgCost = (float) $row->avg_cost;
-                $averageInventoryValue = (($openingQuantity + $closingQuantity) / 2) * $avgCost;
-                $cogs = (float) $row->cost_of_goods_sold;
-                $turnover = $averageInventoryValue == 0.0
-                    ? 0
-                    : $cogs / $averageInventoryValue;
+        // Physical stock turnover by product, not monetary COGS turnover.
+        // An historical cost ledger and currency-aware average inventory
+        // valuation are needed before a financial ratio can be reported.
+        $days = (float) $from->copy()->startOfDay()->diffInDays($to->copy()->startOfDay()) + 1;
+        $rows = collect($this->inventoryMovement($from, $to)['rows'])
+            ->groupBy('product_id')
+            ->map(function (Collection $movements) use ($days): array {
+                $opening = (float) $movements->sum('opening_stock');
+                $closing = (float) $movements->sum('closing_stock');
+                $sold = (float) $movements->sum('sold');
+                $average = ($opening + $closing) / 2;
+                $reconciled = $movements->every(fn (array $row): bool => abs($row['balance_difference']) < 0.00005);
+                $turnover = $reconciled && $opening >= 0 && $closing >= 0 && $average > 0 && $sold >= 0 ? $sold / $average : null;
 
                 return [
-                    'product' => $row->product,
-                    'sold_quantity' => (float) $row->sold_quantity,
-                    'cost_of_goods_sold' => $cogs,
-                    'average_inventory_value' => $averageInventoryValue,
-                    'turnover' => $turnover,
-                    'days_on_hand' => $turnover == 0.0
-                        ? null
-                        : 365 / $turnover,
+                    'product' => $movements->first()['product'],
+                    'opening_stock' => $opening,
+                    'closing_stock' => $closing,
+                    'sold_quantity' => $sold,
+                    'average_inventory_quantity' => $reconciled && $opening >= 0 && $closing >= 0 ? $average : null,
+                    'unit_turnover' => $turnover,
+                    'days_on_hand' => $turnover !== null && $turnover > 0 ? $days / $turnover : null,
                 ];
             })
-            ->sortByDesc('turnover')
+            ->sortByDesc('unit_turnover')
             ->values();
 
         return [
-            'columns' => [
-                'product',
-                'sold_quantity',
-                'cost_of_goods_sold',
-                'average_inventory_value',
-                'turnover',
-                'days_on_hand',
-            ],
-            'rows' => $sales,
+            'columns' => ['product', 'opening_stock', 'closing_stock', 'sold_quantity', 'average_inventory_quantity', 'unit_turnover', 'days_on_hand'],
+            'rows' => $rows,
+            'meta' => ['basis' => 'gross_stock_sale_units_by_product_over_opening_closing_average_not_monetary_cogs'],
         ];
     }
 
@@ -2121,136 +2133,143 @@ class ReportStudioController extends Controller
         ];
     }
 
-    private function returnsAnalysis(Carbon $from, Carbon $to): array
+    private function documentCurrencies(): array
+    {
+        return DB::table('financial_documents')
+            ->where('organization_id', app(TenantContext::class)->id())
+            ->whereIn('kind', ['sale_invoice', 'purchase_invoice', 'sale_credit_note', 'purchase_credit_note'])
+            ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
+            ->distinct()->pluck('currency')->push(SalesReportCurrency::resolve(null))
+            ->filter(fn ($code): bool => is_string($code) && preg_match('/^[A-Z]{3}$/D', $code) === 1)
+            ->unique()->sort()->values()->all();
+    }
+
+    private function returnsAnalysis(Carbon $from, Carbon $to, ?string $currency): array
     {
         $org = app(TenantContext::class)->id();
+        $currency = SalesReportCurrency::resolve($currency);
+        $until = $to->copy()->addDay()->toDateString();
 
         $credits = DB::table('financial_documents as doc')
-            ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
+            ->leftJoin('parties as party', function ($join): void {
+                $join->on('party.id', '=', 'doc.party_id')->on('party.organization_id', '=', 'doc.organization_id');
+            })
             ->where('doc.organization_id', $org)
+            ->where('doc.currency', $currency)
             ->whereIn('doc.kind', ['sale_credit_note', 'purchase_credit_note'])
-            ->whereBetween('doc.issue_date', [$from, $to])
-            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
+            ->where('doc.issue_date', '>=', $from->toDateString())
+            ->where('doc.issue_date', '<', $until)
+            ->whereIn('doc.status', IncomeStatementService::LIVE_STATUSES)
             ->selectRaw('doc.kind')
             ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as party")
             ->selectRaw('COUNT(*) as count')
             ->selectRaw('SUM(doc.total) as amount')
-            ->groupBy('doc.kind', 'party.company_name', 'party.name')
+            ->groupBy('doc.kind', 'doc.party_id', 'party.company_name', 'party.name')
             ->get()
             ->map(fn ($row): array => [
                 'kind' => $row->kind,
                 'party' => $row->party,
                 'reason' => null,
+                'status' => 'posted',
                 'count' => (int) $row->count,
-                'total_quantity' => null,
                 'amount' => (float) $row->amount,
             ]);
 
+        // A request's original invoice total is not a refund amount. Request
+        // quantities can combine incompatible products and units, too.
         $requests = DB::table('return_requests as request')
-            ->leftJoin('parties as party', 'party.id', '=', 'request.party_id')
-            ->leftJoin('financial_documents as source', 'source.id', '=', 'request.financial_document_id')
+            ->leftJoin('parties as party', function ($join): void {
+                $join->on('party.id', '=', 'request.party_id')->on('party.organization_id', '=', 'request.organization_id');
+            })
+            ->join('financial_documents as source', function ($join): void {
+                $join->on('source.id', '=', 'request.financial_document_id')->on('source.organization_id', '=', 'request.organization_id');
+            })
             ->where('request.organization_id', $org)
-            ->whereBetween('request.created_at', [$from, $to])
-            ->selectRaw("CONCAT(request.kind, '_return_request') as kind")
+            ->where('source.currency', $currency)
+            ->where('request.created_at', '>=', $from->toDateString())
+            ->where('request.created_at', '<', $until)
+            ->selectRaw('request.kind, request.status, request.reason')
             ->selectRaw("COALESCE(party.company_name, party.name, 'Unassigned') as party")
-            ->selectRaw('request.reason as reason')
             ->selectRaw('COUNT(*) as count')
-            ->selectRaw('SUM(request.total_quantity) as total_quantity')
-            ->selectRaw('SUM(COALESCE(source.total, 0)) as amount')
-            ->groupBy('request.kind', 'request.reason', 'party.company_name', 'party.name')
+            ->groupBy('request.kind', 'request.status', 'request.reason', 'request.party_id', 'party.company_name', 'party.name')
             ->get()
             ->map(fn ($row): array => [
-                'kind' => $row->kind,
+                'kind' => $row->kind.'_request',
                 'party' => $row->party,
                 'reason' => $row->reason,
+                'status' => $row->status,
                 'count' => (int) $row->count,
-                'total_quantity' => (float) $row->total_quantity,
-                'amount' => (float) $row->amount,
+                'amount' => null,
             ]);
 
-        $sales = max(0.01, $this->salesTotal($from, $to));
-        $returnAmount = (float) $credits
-            ->filter(fn (array $row): bool => $row['kind'] === 'sale_credit_note')
-            ->sum('amount');
+        $sales = (float) DB::table('financial_documents')
+            ->where('organization_id', $org)->where('kind', 'sale_invoice')->where('currency', $currency)
+            ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
+            ->where('issue_date', '>=', $from->toDateString())->where('issue_date', '<', $until)
+            ->sum('total');
+        $creditsAmount = (float) $credits->where('kind', 'sale_credit_note')->sum('amount');
 
         return [
-            'columns' => [
-                'kind',
-                'party',
-                'reason',
-                'count',
-                'total_quantity',
-                'amount',
-                'return_rate_percent',
-            ],
-            'rows' => $credits
-                ->concat($requests)
-                ->map(fn (array $row): array => [
-                    ...$row,
-                    'return_rate_percent' => str_starts_with((string) $row['kind'], 'sale')
-                        ? ((float) $row['amount'] / $sales) * 100
-                        : null,
-                ])
-                ->sortByDesc('amount')
-                ->values(),
+            'columns' => ['kind', 'party', 'reason', 'status', 'count', 'amount', 'currency'],
+            'rows' => $credits->sortByDesc('amount')->concat($requests)
+                ->map(fn (array $row): array => [...$row, 'currency' => $currency])->values(),
+            'available_currencies' => $this->documentCurrencies(),
             'meta' => [
-                'sales_return_rate_percent' => ($returnAmount / $sales) * 100,
+                'currency' => $currency,
+                'sales_invoice_total' => $sales,
+                'sales_credit_note_total' => $creditsAmount,
+                'sales_credit_to_invoice_percent' => $sales > 0 ? $creditsAmount / $sales * 100 : null,
+                'basis' => 'posted_credit_note_totals_including_tax_not_cash_refunds',
+                'request_basis' => 'counts_by_status_not_additive_to_credit_notes',
             ],
         ];
     }
 
-    private function taxCenter(Carbon $from, Carbon $to): array
+    private function taxCenter(Carbon $from, Carbon $to, ?string $currency): array
     {
         $org = app(TenantContext::class)->id();
+        $currency = SalesReportCurrency::resolve($currency);
 
         $rows = DB::table('financial_documents')
             ->where('organization_id', $org)
-            ->whereBetween('issue_date', [$from, $to])
-            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
-            ->whereIn('kind', [
-                'sale_invoice',
-                'purchase_invoice',
-                'sale_credit_note',
-                'purchase_credit_note',
-            ])
-            ->selectRaw("DATE_FORMAT(issue_date, '%Y-%m') as period")
+            ->where('currency', $currency)
+            ->where('issue_date', '>=', $from->toDateString())
+            ->where('issue_date', '<', $to->copy()->addDay()->toDateString())
+            ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
+            ->whereIn('kind', ['sale_invoice', 'purchase_invoice', 'sale_credit_note', 'purchase_credit_note'])
+            ->selectRaw('substr(issue_date, 1, 7) as period')
             ->selectRaw("SUM(CASE WHEN kind = 'sale_invoice' THEN tax_total WHEN kind = 'sale_credit_note' THEN -tax_total ELSE 0 END) as sales_tax")
             ->selectRaw("SUM(CASE WHEN kind = 'purchase_invoice' THEN tax_total WHEN kind = 'purchase_credit_note' THEN -tax_total ELSE 0 END) as purchase_tax")
-            ->selectRaw("SUM(CASE WHEN kind = 'sale_invoice' AND tax_total = 0 THEN total ELSE 0 END) as exempt_sales")
-            ->selectRaw("SUM(CASE WHEN kind = 'purchase_invoice' AND tax_total = 0 THEN total ELSE 0 END) as exempt_purchases")
-            ->groupByRaw("DATE_FORMAT(issue_date, '%Y-%m')")
+            ->selectRaw("SUM(CASE WHEN kind = 'sale_invoice' AND tax_total = 0 THEN total WHEN kind = 'sale_credit_note' AND tax_total = 0 THEN -total ELSE 0 END) as zero_tax_sales")
+            ->selectRaw("SUM(CASE WHEN kind = 'purchase_invoice' AND tax_total = 0 THEN total WHEN kind = 'purchase_credit_note' AND tax_total = 0 THEN -total ELSE 0 END) as zero_tax_purchases")
+            ->groupByRaw('substr(issue_date, 1, 7)')
             ->orderBy('period')
             ->get()
-            ->map(function ($row): array {
+            ->map(function ($row) use ($currency): array {
                 $salesTax = (float) $row->sales_tax;
                 $purchaseTax = (float) $row->purchase_tax;
 
                 return [
                     'period' => $row->period,
+                    'currency' => $currency,
                     'sales_tax' => $salesTax,
                     'purchase_tax' => $purchaseTax,
                     'net_tax_position' => $salesTax - $purchaseTax,
-                    'exempt_sales' => (float) $row->exempt_sales,
-                    'exempt_purchases' => (float) $row->exempt_purchases,
+                    'zero_tax_sales' => (float) $row->zero_tax_sales,
+                    'zero_tax_purchases' => (float) $row->zero_tax_purchases,
                 ];
             });
 
         return [
-            'columns' => [
-                'period',
-                'sales_tax',
-                'purchase_tax',
-                'net_tax_position',
-                'exempt_sales',
-                'exempt_purchases',
-            ],
+            'columns' => ['period', 'currency', 'sales_tax', 'purchase_tax', 'net_tax_position', 'zero_tax_sales', 'zero_tax_purchases'],
             'rows' => $rows,
+            'available_currencies' => $this->documentCurrencies(),
             'meta' => [
+                'currency' => $currency,
                 'sales_tax' => (float) $rows->sum('sales_tax'),
                 'purchase_tax' => (float) $rows->sum('purchase_tax'),
                 'net_tax_position' => (float) $rows->sum('net_tax_position'),
-                'exempt_sales' => (float) $rows->sum('exempt_sales'),
-                'exempt_purchases' => (float) $rows->sum('exempt_purchases'),
+                'basis' => 'recorded_document_tax_not_tax_return_or_exemption_classification',
             ],
         ];
     }
@@ -2619,8 +2638,8 @@ class ReportStudioController extends Controller
             'aging-trend' => [$sales, $purchases, $cash, 'operations.ar_aging.view', 'operations.ap_aging.view'],
             'payment-behavior' => [$sales, $cash],
             'cashflow-forecast' => [$sales, $purchases, $cash, 'finance.automation.view'],
-            'inventory-movement', 'dead-stock' => [$inventory, 'products.view'],
-            'inventory-turnover', 'stock-valuation' => [$inventory, 'products.view', $sales, $purchases],
+            'inventory-movement', 'inventory-turnover', 'dead-stock' => [$inventory, 'products.view'],
+            'stock-valuation' => [$inventory, 'products.view', $sales, $purchases],
             'purchase-price-variance', 'supplier-performance' => [$purchases],
             'returns-analysis' => [$sales, $purchases, 'operations.returns.view'],
             'tax-center' => [$sales, $purchases, 'finance.taxes.view'],
@@ -2677,7 +2696,7 @@ class ReportStudioController extends Controller
             ['cashflow-forecast', 'Cashflow Forecast Report', 'تقرير توقع التدفق النقدي', 'cash'],
             ['inventory-movement', 'Inventory Movement Report', 'تقرير حركة المخزون', 'inventory'],
             ['dead-stock', 'Dead Stock / Slow Moving Report', 'تقرير المخزون الراكد والبطيء', 'inventory'],
-            ['inventory-turnover', 'Inventory Turnover Report', 'تقرير دوران المخزون', 'inventory'],
+            ['inventory-turnover', 'Inventory Unit Turnover', 'دوران كميات المخزون', 'inventory'],
             ['stock-valuation', 'Stock Valuation Report', 'تقرير تقييم المخزون', 'inventory'],
             ['purchase-price-variance', 'Purchase Price Variance Report', 'تقرير انحراف أسعار الشراء', 'purchasing'],
             ['supplier-performance', 'Supplier Invoice Activity', 'نشاط فواتير الموردين', 'purchasing'],

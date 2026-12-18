@@ -6,7 +6,9 @@ use App\Enums\OrganizationRole;
 use App\Models\FinancialDocument;
 use App\Models\FinancialDocumentLine;
 use App\Models\Organization;
+use App\Models\Product;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
@@ -120,6 +122,108 @@ final class ReportStudioSalesPerformanceTest extends TestCase
         $this->assertNull($scenario[1]['profit']);
         $this->postJson($api, $period + ['feature' => 'top-bottom', 'metric' => 'gross_profit'])
             ->assertOk()->assertJsonCount(0, 'data.rows');
+    }
+
+    public function test_tax_and_returns_use_posted_documents_in_one_currency_and_never_use_original_invoice_as_refund(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::create(['name' => 'Tax and return evidence']);
+        $organization->forceFill(['preferences' => ['currency' => 'ILS']])->save();
+        $organization->users()->attach($owner->id, ['role' => 'owner']);
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $invoice = FinancialDocument::create([
+            'kind' => 'sale_invoice', 'number' => 'TAX-SALE', 'status' => 'issued', 'issue_date' => '2026-05-31',
+            'currency' => 'ILS', 'total' => 100, 'tax_total' => 10, 'balance_due' => 100, 'created_by' => $owner->id,
+        ]);
+        foreach ([
+            ['sale_credit_note', 'TAX-CREDIT', 'issued', 'ILS', 20, 2],
+            ['purchase_invoice', 'TAX-PURCHASE', 'issued', 'ILS', 50, 5],
+            ['purchase_credit_note', 'TAX-P-CREDIT', 'issued', 'ILS', 10, 1],
+            ['sale_invoice', 'TAX-USD', 'issued', 'USD', 500, 50],
+            ['sale_invoice', 'TAX-DRAFT', 'draft', 'ILS', 1000, 100],
+            ['sale_invoice', 'TAX-ZERO', 'issued', 'ILS', 10, 0],
+        ] as [$kind, $number, $status, $currency, $total, $tax]) {
+            FinancialDocument::create([
+                'kind' => $kind, 'number' => $number, 'status' => $status, 'issue_date' => '2026-05-31',
+                'currency' => $currency, 'total' => $total, 'tax_total' => $tax, 'balance_due' => $total,
+                'created_by' => $owner->id,
+            ]);
+        }
+        DB::table('return_requests')->insert([
+            'organization_id' => $organization->id, 'financial_document_id' => $invoice->id,
+            'kind' => 'sale_return', 'status' => 'requested', 'reason' => 'Synthetic request',
+            'total_quantity' => 1, 'created_at' => '2026-05-31 23:00:00', 'updated_at' => '2026-05-31 23:00:00',
+        ]);
+
+        $period = ['date_from' => '2026-05-01', 'date_to' => '2026-05-31', 'currency' => 'ILS'];
+        $api = '/api/report-studio/run';
+        $tax = $this->postJson($api, $period + ['feature' => 'tax-center'])
+            ->assertOk()->assertJsonPath('data.meta.currency', 'ILS')
+            ->assertJsonPath('data.available_currencies', ['ILS', 'USD'])->json('data.rows.0');
+        $this->assertEquals(8, $tax['sales_tax']);
+        $this->assertEquals(4, $tax['purchase_tax']);
+        $this->assertEquals(4, $tax['net_tax_position']);
+        $this->assertEquals(10, $tax['zero_tax_sales']);
+
+        $returns = $this->postJson($api, $period + ['feature' => 'returns-analysis'])
+            ->assertOk()->assertJsonCount(3, 'data.rows')->json('data');
+        $records = collect($returns['rows'])->keyBy('kind');
+        $this->assertEquals(20, $records['sale_credit_note']['amount']);
+        $this->assertEquals(10, $records['purchase_credit_note']['amount']);
+        $this->assertNull($records['sale_return_request']['amount']);
+        $this->assertEquals(1, $records['sale_return_request']['count']);
+        $this->assertEquals(110, $returns['meta']['sales_invoice_total']);
+        $this->assertEquals(20, $returns['meta']['sales_credit_note_total']);
+        $this->postJson($api, ['currency' => 'USD'] + $period + ['feature' => 'tax-center'])
+            ->assertOk()->assertJsonPath('data.meta.currency', 'USD')->assertJsonPath('data.rows.0.sales_tax', 50);
+    }
+
+    public function test_stock_report_retains_idle_stock_and_reconciles_signed_movements_by_product(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::create(['name' => 'Movement evidence']);
+        $organization->users()->attach($owner->id, ['role' => 'owner']);
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $warehouse = Warehouse::create(['name' => 'Synthetic stock', 'code' => 'SYN']);
+        $active = Product::factory()->create(['name' => 'Active item', 'type' => 'product', 'track_inventory' => true]);
+        $idle = Product::factory()->create(['name' => 'Idle item', 'type' => 'product', 'track_inventory' => true]);
+        foreach ([
+            [$active->id, 'opening', 100, 100, '2026-04-20'],
+            [$idle->id, 'opening', 50, 50, '2026-04-20'],
+            [$active->id, 'production_in', 10, 110, '2026-05-05'],
+            [$active->id, 'production_reversal_out', -10, 100, '2026-05-06'],
+            [$active->id, 'production_out', -5, 95, '2026-05-07'],
+            [$active->id, 'production_reversal_in', 5, 100, '2026-05-08'],
+            [$active->id, 'sale', -20, 80, '2026-05-31'],
+            [$active->id, 'purchase', 100, 180, '2026-06-01'],
+        ] as [$product, $type, $quantity, $balance, $date]) {
+            DB::table('stock_movements')->insert([
+                'organization_id' => $organization->id, 'warehouse_id' => $warehouse->id, 'product_id' => $product,
+                'type' => $type, 'quantity' => $quantity, 'balance_after' => $balance,
+                'created_at' => $date.' 12:00:00', 'updated_at' => $date.' 12:00:00',
+            ]);
+        }
+        $period = ['date_from' => '2026-05-01', 'date_to' => '2026-05-31'];
+        $api = '/api/report-studio/run';
+        $movement = $this->postJson($api, $period + ['feature' => 'inventory-movement'])
+            ->assertOk()->assertJsonCount(2, 'data.rows')->json('data.rows');
+        $byProduct = collect($movement)->keyBy('product');
+        $this->assertEquals(100, $byProduct['Active item']['opening_stock']);
+        $this->assertEquals(80, $byProduct['Active item']['closing_stock']);
+        $this->assertEquals(20, $byProduct['Active item']['sold']);
+        $this->assertEquals(0, $byProduct['Active item']['produced']);
+        $this->assertEquals(0, $byProduct['Active item']['consumed']);
+        $this->assertEquals(0, $byProduct['Active item']['balance_difference']);
+        $this->assertEquals(50, $byProduct['Idle item']['closing_stock']);
+
+        $turnover = $this->postJson($api, $period + ['feature' => 'inventory-turnover'])
+            ->assertOk()->assertJsonCount(2, 'data.rows')->json('data.rows');
+        $turnoverByProduct = collect($turnover)->keyBy('product');
+        $this->assertEqualsWithDelta(20 / 90, $turnoverByProduct['Active item']['unit_turnover'], 0.00001);
+        $this->assertEqualsWithDelta(31 / (20 / 90), $turnoverByProduct['Active item']['days_on_hand'], 0.00001);
+        $this->assertNull($turnoverByProduct['Idle item']['days_on_hand']);
     }
 
     private function invoice(?int $employee, string $number, int $total, string $currency, string $status = 'issued', string $date = '2026-05-10', int $cost = 20): void
