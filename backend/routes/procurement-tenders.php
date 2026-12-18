@@ -25,6 +25,10 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::get('/', [TenderController::class, 'index']);
     Route::post('/', [TenderController::class, 'store']);
     Route::patch('/{tender}', [TenderController::class, 'update'])->whereNumber('tender');
+    Route::patch('/policy', [TenderController::class, 'configurePolicy']);
+    Route::get('/policy/history', [TenderController::class, 'policyHistory']);
+    Route::get('/{tender}/approvals', [TenderController::class, 'approvalHistory'])->whereNumber('tender');
+    Route::post('/{tender}/approvals/{approval}/review', [TenderController::class, 'review'])->whereNumber(['tender', 'approval']);
     Route::post('/{tender}/publish', [TenderController::class, 'publish'])->whereNumber('tender');
     Route::post('/{tender}/close', [TenderController::class, 'close'])->whereNumber('tender');
     Route::post('/{tender}/cancel', [TenderController::class, 'cancel'])->whereNumber('tender');

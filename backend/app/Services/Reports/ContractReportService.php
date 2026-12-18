@@ -20,7 +20,7 @@ final class ContractReportService
             ->selectRaw('contract_id, COUNT(*) as obligation_count')
             ->selectRaw("SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_count")
             ->selectRaw("SUM(CASE WHEN status = 'pending' AND due_on < ? THEN 1 ELSE 0 END) as overdue_count", [$today])
-            ->selectRaw("SUM(CASE WHEN due_on >= ? AND due_on <= ? THEN 1 ELSE 0 END) as due_count", [$from, $to])
+            ->selectRaw('SUM(CASE WHEN due_on >= ? AND due_on <= ? THEN 1 ELSE 0 END) as due_count', [$from, $to])
             ->selectRaw("SUM(CASE WHEN due_on >= ? AND due_on <= ? AND status = 'completed' THEN 1 ELSE 0 END) as completed_due", [$from, $to])
             ->selectRaw("SUM(CASE WHEN due_on >= ? AND due_on <= ? AND status = 'waived' THEN 1 ELSE 0 END) as waived_due", [$from, $to])
             ->groupBy('contract_id');
