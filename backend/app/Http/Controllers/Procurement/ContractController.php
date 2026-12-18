@@ -29,6 +29,7 @@ final class ContractController extends Controller
     {
         $this->authorizeContract($request, 'view');
         $organization = $this->org();
+        $selected = $request->validate(['contract' => ['nullable', 'integer', 'min:1']])['contract'] ?? null;
         $contracts = $this->contracts()->leftJoin('parties as supplier', function ($join): void {
             $join->on('supplier.id', '=', 'procurement_contracts.supplier_id')
                 ->on('supplier.organization_id', '=', 'procurement_contracts.organization_id');
@@ -36,6 +37,7 @@ final class ContractController extends Controller
             $join->on('tender.id', '=', 'procurement_contracts.tender_id')
                 ->on('tender.organization_id', '=', 'procurement_contracts.organization_id');
         })->select('procurement_contracts.*', 'supplier.name as supplier_name', 'supplier.company_name', 'tender.number as tender_number')
+            ->when($selected, fn ($q) => $q->orderByRaw('CASE WHEN procurement_contracts.id = ? THEN 0 ELSE 1 END', [$selected]))
             ->orderByDesc('procurement_contracts.id')->limit(501)->get();
         $items = $this->obligations()->whereIn('contract_id', $contracts->take(500)->pluck('id'))
             ->orderBy('due_on')->orderBy('id')->get()->groupBy('contract_id');

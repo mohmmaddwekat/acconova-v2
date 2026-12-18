@@ -81,8 +81,10 @@ export default function Contracts() {
     const active = data?.data.find(r => r.id === selected);
     const labels: Record<string, string> = {draft:t('مسودة','Draft'), active:t('نشط','Active'), completed:t('مكتمل','Completed'), cancelled:t('ملغى','Cancelled'), pending:t('معلق','Pending'), waived:t('معفى','Waived')};
     const money = (v: string, currency: string) => new Intl.NumberFormat(ar ? 'ar' : 'en', {maximumFractionDigits: 4}).format(Number(v)) + ' ' + currency;
-    const reload = async () => {const result=await apiRequest<Data>(api);setData(result);return result;};
+    const reload = async () => {const contract = new URLSearchParams(window.location.search).get('contract');const result=await apiRequest<Data>(api+(contract&&/^\d+$/.test(contract)?'?contract='+contract:''));setData(result);return result;};
     useEffect(() => {void reload().then(result => {
+        const contract = Number(new URLSearchParams(window.location.search).get('contract'));
+        if(contract&&result.data.some(row=>row.id===contract)){setSelected(contract);return;}
         const tender = Number(new URLSearchParams(window.location.search).get('tender'));
         const found = result.eligible_tenders.find(r => r.id === tender);
         if (found && result.can_manage) setDraft({...blank(), tender_id: String(found.id), supplier_id: String(found.supplier_id), title: found.title, value: found.total});

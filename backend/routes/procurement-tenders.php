@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Procurement\ContractController;
 use App\Http\Controllers\Procurement\TenderController;
+use App\Http\Controllers\Reports\ContractReportController;
 use App\Http\Controllers\Reports\ProcurementReportController;
 use App\Http\Middleware\AuthorizePagePermission;
 use App\Http\Middleware\RequireActiveSubscription;
@@ -9,10 +10,14 @@ use App\Http\Middleware\ResolveOrganization;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', RequireActiveSubscription::class, AuthorizePagePermission::class, ResolveOrganization::class])->group(function (): void {
+    Route::get('/app/reports/procurement-contracts', [ContractReportController::class, 'page'])->name('app.reports.procurement-contracts');
     Route::get('/app/reports/procurement', [ProcurementReportController::class, 'page'])->name('app.reports.procurement');
     Route::get('/app/purchases/contracts', [ContractController::class, 'page'])->name('app.purchases.contracts');
     Route::get('/app/purchases/tenders', [TenderController::class, 'page'])->name('app.purchases.tenders');
 });
+
+Route::get('/api/reports/procurement-contracts', [ContractReportController::class, 'index'])->middleware(['auth', 'verified', ResolveOrganization::class]);
+Route::get('/api/reports/procurement-contracts/export', [ContractReportController::class, 'export'])->middleware(['auth', 'verified', ResolveOrganization::class]);
 
 Route::get('/api/reports/procurement', [ProcurementReportController::class, 'index'])->middleware(['auth', 'verified', ResolveOrganization::class]);
 

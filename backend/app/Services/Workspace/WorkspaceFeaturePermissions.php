@@ -1085,6 +1085,13 @@ final class WorkspaceFeaturePermissions
                         'legacy' => ['finance.sales.view', 'finance.purchases.view', 'finance.cash.view'],
                     ],
                     [
+                        'key' => 'reports.contracts.view',
+                        'label_ar' => 'عرض تقرير العقود والتزاماتها',
+                        'label_en' => 'View contracts and obligations report',
+                        'depends' => ['reports.view', 'finance.contracts.view'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
                         'key' => 'reports.ledger_activity.view',
                         'label_ar' => 'عرض حقوق الملكية وحركة حسابات الأستاذ',
                         'label_en' => 'View equity and ledger account activity',
