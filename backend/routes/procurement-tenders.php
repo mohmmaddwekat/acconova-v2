@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Procurement\ContractController;
+use App\Http\Controllers\Procurement\ContractReminderController;
 use App\Http\Controllers\Procurement\TenderController;
 use App\Http\Controllers\Procurement\TenderDocumentController;
 use App\Http\Controllers\Procurement\TenderMailController;
@@ -56,6 +57,8 @@ Route::post('/supplier-tender/{token}', [TenderController::class, 'submit'])->wh
 Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api/procurement/contracts')->group(function (): void {
     Route::get('/', [ContractController::class, 'index']);
     Route::post('/', [ContractController::class, 'store']);
+    Route::get('/reminders/settings', [ContractReminderController::class, 'settings']);
+    Route::patch('/reminders/settings', [ContractReminderController::class, 'configure']);
     Route::patch('/{contract}', [ContractController::class, 'update'])->whereNumber('contract');
     Route::patch('/policy', [ContractController::class, 'policy']);
     Route::get('/policy/history', [ContractController::class, 'policyHistory']);
