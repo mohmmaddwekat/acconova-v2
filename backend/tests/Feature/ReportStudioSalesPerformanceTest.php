@@ -225,6 +225,31 @@ final class ReportStudioSalesPerformanceTest extends TestCase
         $this->assertEqualsWithDelta(20 / 90, $turnoverByProduct['Active item']['unit_turnover'], 0.00001);
         $this->assertEqualsWithDelta(31 / (20 / 90), $turnoverByProduct['Active item']['days_on_hand'], 0.00001);
         $this->assertNull($turnoverByProduct['Idle item']['days_on_hand']);
+        $dead = $this->postJson($api, $period + ['feature' => 'dead-stock'])
+            ->assertOk()->assertJsonCount(1, 'data.rows')->json('data.rows.0');
+        $this->assertSame('Idle item', $dead['product']);
+        $this->assertSame('no_recorded_sale', $dead['bucket']);
+        $this->assertNull($dead['days_without_sale']);
+
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        foreach ([['BUY-OLD', '2026-05-01', 20, 'unit'], ['BUY-FUTURE', '2026-06-01', 2000, 'unit']] as [$number, $date, $total, $unit]) {
+            $invoice = FinancialDocument::create([
+                'kind' => 'purchase_invoice', 'number' => $number, 'status' => 'issued', 'issue_date' => $date,
+                'currency' => 'ILS', 'total' => $total, 'balance_due' => $total, 'created_by' => $owner->id,
+            ]);
+            FinancialDocumentLine::create([
+                'financial_document_id' => $invoice->id, 'position' => 1, 'product_id' => $active->id,
+                'description' => 'Stock cost', 'unit_snapshot' => $unit, 'quantity' => 2, 'unit_price' => $total / 2,
+                'line_subtotal' => $total, 'line_discount' => 0,
+            ]);
+        }
+        $valuation = $this->postJson($api, $period + ['feature' => 'stock-valuation', 'currency' => 'ILS'])
+            ->assertOk()->assertJsonCount(2, 'data.rows')->json('data.rows');
+        $valued = collect($valuation)->keyBy('product');
+        $this->assertEquals(10, $valued['Active item']['last_purchase_price']);
+        $this->assertEquals(800, $valued['Active item']['estimated_stock_value']);
+        $this->assertNull($valued['Idle item']['estimated_stock_value']);
+
     }
 
     public function test_payroll_activity_separates_recorded_currencies_and_does_not_assume_legacy_currency(): void
@@ -309,6 +334,22 @@ final class ReportStudioSalesPerformanceTest extends TestCase
         $usd = $this->postJson($api, $period + ['currency' => 'USD'])->assertOk()->json('data.rows.0');
         $this->assertEquals(50, $usd['recorded_outgoing']);
         $this->assertEquals(150, $usd['unused_budget_before_other_commitments']);
+    }
+
+    public function test_cash_cycle_without_ledger_evidence_or_denominators_is_not_a_fabricated_ratio(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::create(['name' => 'Empty cash cycle']);
+        $organization->users()->attach($owner->id, ['role' => 'owner']);
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $cycle = $this->postJson('/api/report-studio/run', [
+            'feature' => 'cash-conversion-cycle', 'date_from' => '2026-05-01', 'date_to' => '2026-05-31', 'currency' => 'ILS',
+        ])->assertOk()->assertJsonPath('data.meta.currency', 'ILS')->json('data.rows.0');
+        $this->assertEquals(31, $cycle['period_days']);
+        $this->assertNull($cycle['dso']);
+        $this->assertNull($cycle['dpo']);
+        $this->assertNull($cycle['inventory_days']);
+        $this->assertNull($cycle['cash_conversion_cycle']);
     }
 
     private function invoice(?int $employee, string $number, int $total, string $currency, string $status = 'issued', string $date = '2026-05-10', int $cost = 20): void

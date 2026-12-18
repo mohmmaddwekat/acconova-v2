@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Services\Finance\LedgerReportService;
 use App\Services\Reports\DiscountReportService;
 use App\Services\Reports\IncomeStatementService;
 use App\Services\Reports\LegacyReportCurrencyGuard;
@@ -26,10 +27,10 @@ class ReportStudioController extends Controller
     ];
 
     private const CURRENCY_FEATURES = [
-        'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center', 'variance-analysis',
+        'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center', 'variance-analysis', 'cash-conversion-cycle', 'stock-valuation',
     ];
 
-    private const STOCK_EVIDENCE_FEATURES = ['inventory-movement', 'inventory-turnover'];
+    private const STOCK_EVIDENCE_FEATURES = ['inventory-movement', 'inventory-turnover', 'dead-stock'];
 
     private const PROFIT_FEATURES = [
         'profitability-explorer', 'customer-profitability', 'product-profitability', 'margin-leakage', 'scenario-reports', 'exception-builder', 'top-bottom', 'pareto', 'concentration-risk',
@@ -164,7 +165,7 @@ class ReportStudioController extends Controller
 
         // Older financial calculations have no complete currency provenance.
         // Until individually converted, never sum known mixed-currency records.
-        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement', 'inventory-turnover', 'supplier-delivery-quality', 'production-material-variance', 'staff-payroll-activity'], true)) {
+        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement', 'inventory-turnover', 'dead-stock', 'supplier-delivery-quality', 'production-material-variance', 'staff-payroll-activity'], true)) {
             $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency(false);
             if (DB::table('financial_documents')->where('organization_id', app(TenantContext::class)->id())
                 ->whereIn('kind', ['sale_credit_note', 'purchase_credit_note'])
@@ -184,7 +185,7 @@ class ReportStudioController extends Controller
             'margin-leakage' => $this->marginLeakage($from, $to),
             'customer-profitability' => $this->profitability($from, $to, 'customer'),
             'product-profitability' => $this->profitability($from, $to, 'product'),
-            'cash-conversion-cycle' => $this->cashConversionCycle($to),
+            'cash-conversion-cycle' => $this->cashConversionCycle($from, $to, $data['currency'] ?? null),
             'receivables-movement' => $this->movementReport($from, $to, 'sale_invoice'),
             'payables-movement' => $this->movementReport($from, $to, 'purchase_invoice'),
             'aging-trend' => $this->agingTrend($from, $to),
@@ -195,7 +196,7 @@ class ReportStudioController extends Controller
             'inventory-turnover' => $this->inventoryTurnover($from, $to),
             'production-material-variance' => $this->productionMaterialVariance($from, $to),
             'staff-payroll-activity' => $this->staffPayrollActivity($from, $to),
-            'stock-valuation' => $this->stockValuation($to),
+            'stock-valuation' => $this->stockValuation($to, $data['currency'] ?? null),
             'purchase-price-variance' => $this->purchasePriceVariance($from, $to, $data['currency'] ?? null),
             'supplier-performance' => $this->supplierPerformance($from, $to, $data['currency'] ?? null),
             'supplier-delivery-quality' => $this->supplierDeliveryQuality($from, $to),
@@ -1720,82 +1721,41 @@ class ReportStudioController extends Controller
     private function deadStock(Carbon $asOf): array
     {
         $org = app(TenantContext::class)->id();
-
-        $rows = DB::table('inventory_balances as balance')
-            ->join('products as product', 'product.id', '=', 'balance.product_id')
-            ->join('warehouses as warehouse', 'warehouse.id', '=', 'balance.warehouse_id')
-            ->leftJoin('stock_movements as sale_move', function ($join) use ($asOf): void {
-                $join
-                    ->on('sale_move.product_id', '=', 'balance.product_id')
-                    ->on('sale_move.warehouse_id', '=', 'balance.warehouse_id')
-                    ->where('sale_move.type', '=', 'sale')
-                    ->where('sale_move.created_at', '<=', $asOf);
+        $date = $asOf->copy()->startOfDay();
+        $until = $date->copy()->addDay()->toDateString();
+        $history = DB::table('stock_movements')->where('organization_id', $org)->where('created_at', '<', $until)
+            ->selectRaw('product_id, warehouse_id, MAX(id) as latest_id')
+            ->selectRaw("MAX(CASE WHEN type = 'sale' AND quantity < 0 THEN created_at ELSE NULL END) as last_sale_at")
+            ->groupBy('product_id', 'warehouse_id');
+        $rows = DB::query()->fromSub($history, 'history')
+            ->join('stock_movements as movement', function ($join) use ($org): void {
+                $join->on('movement.id', '=', 'history.latest_id')->where('movement.organization_id', $org);
             })
-            ->where('balance.organization_id', $org)
-            ->where('balance.on_hand', '>', 0)
-            ->selectRaw('product.name as product')
-            ->selectRaw('warehouse.name as warehouse')
-            ->selectRaw('balance.on_hand')
-            ->selectRaw('product.cost_price')
-            ->selectRaw('MAX(sale_move.created_at) as last_sale_at')
-            ->groupBy(
-                'product.name',
-                'warehouse.name',
-                'balance.on_hand',
-                'product.cost_price',
-            )
-            ->get()
-            ->map(function ($row) use ($asOf): array {
-                $lastSale = $row->last_sale_at
-                    ? Carbon::parse($row->last_sale_at)
-                    : null;
-
-                $days = $lastSale
-                    ? $lastSale->diffInDays($asOf)
-                    : 9999;
+            ->join('products as product', function ($join) use ($org): void {
+                $join->on('product.id', '=', 'history.product_id')->where('product.organization_id', $org);
+            })
+            ->join('warehouses as warehouse', function ($join) use ($org): void {
+                $join->on('warehouse.id', '=', 'history.warehouse_id')->where('warehouse.organization_id', $org);
+            })
+            ->where('movement.balance_after', '>', 0)
+            ->get(['product.name as product', 'warehouse.name as warehouse', 'product.unit', 'movement.balance_after as on_hand', 'history.last_sale_at'])
+            ->map(function ($row) use ($date): array {
+                $lastSale = $row->last_sale_at ? Carbon::parse($row->last_sale_at)->startOfDay() : null;
+                $days = $lastSale ? (int) $lastSale->diffInDays($date) : null;
 
                 return [
-                    'product' => $row->product,
-                    'warehouse' => $row->warehouse,
-                    'on_hand' => (float) $row->on_hand,
-                    'last_sale_at' => $row->last_sale_at,
+                    'product' => $row->product, 'warehouse' => $row->warehouse, 'unit' => $row->unit,
+                    'on_hand' => (float) $row->on_hand, 'last_sale_at' => $row->last_sale_at,
                     'days_without_sale' => $days,
-                    'frozen_capital' => (float) $row->on_hand
-                        * (float) $row->cost_price,
-                    'bucket' => $days >= 180
-                        ? '180+'
-                        : (
-                            $days >= 90
-                                ? '90+'
-                                : (
-                                    $days >= 60
-                                        ? '60+'
-                                        : (
-                                            $days >= 30
-                                                ? '30+'
-                                                : '<30'
-                                        )
-                                )
-                        ),
+                    'bucket' => $days === null ? 'no_recorded_sale' : ($days >= 180 ? '180+' : ($days >= 90 ? '90+' : ($days >= 60 ? '60+' : ($days >= 30 ? '30+' : '<30')))),
                 ];
-            })
-            ->filter(
-                fn (array $row): bool => $row['days_without_sale'] >= 30,
-            )
-            ->sortByDesc('days_without_sale')
-            ->values();
+            })->filter(fn (array $row): bool => $row['days_without_sale'] === null || $row['days_without_sale'] >= 30)
+            ->sortByDesc(fn (array $row): int => $row['days_without_sale'] ?? PHP_INT_MAX)->values();
 
         return [
-            'columns' => [
-                'product',
-                'warehouse',
-                'on_hand',
-                'last_sale_at',
-                'days_without_sale',
-                'bucket',
-                'frozen_capital',
-            ],
+            'columns' => ['product', 'warehouse', 'unit', 'on_hand', 'last_sale_at', 'days_without_sale', 'bucket'],
             'rows' => $rows,
+            'meta' => ['as_of' => $date->toDateString(), 'basis' => 'recorded_warehouse_balance_and_last_sale_movement_not_proof_of_inventory_age'],
         ];
     }
 
@@ -1976,116 +1936,57 @@ class ReportStudioController extends Controller
         ];
     }
 
-    private function stockValuation(?Carbon $asOf = null): array
+    private function stockValuation(?Carbon $asOf = null, ?string $currency = null): array
     {
         $org = app(TenantContext::class)->id();
-        $asOf = ($asOf ?? now())
-            ->copy()
-            ->endOfDay();
-
+        $asOf = ($asOf ?? now())->copy()->startOfDay();
+        $until = $asOf->copy()->addDay()->toDateString();
+        $currency = SalesReportCurrency::resolve($currency);
         $latestMovementIds = DB::table('stock_movements')
-            ->where('organization_id', $org)
-            ->where('created_at', '<=', $asOf)
-            ->selectRaw('MAX(id) as id')
-            ->groupBy('product_id', 'warehouse_id')
-            ->pluck('id');
-
-        if ($latestMovementIds->isEmpty()) {
-            return [
-                'columns' => [
-                    'warehouse',
-                    'product',
-                    'on_hand',
-                    'cost_price',
-                    'stock_value',
-                    'snapshot_date',
-                ],
-                'rows' => [],
-                'meta' => [
-                    'snapshot_at' => $asOf->toIso8601String(),
-                ],
-            ];
-        }
-
+            ->where('organization_id', $org)->where('created_at', '<', $until)
+            ->selectRaw('MAX(id) as id')->groupBy('product_id', 'warehouse_id')->pluck('id');
         $baseRows = DB::table('stock_movements as movement')
-            ->join('products as product', 'product.id', '=', 'movement.product_id')
-            ->join('warehouses as warehouse', 'warehouse.id', '=', 'movement.warehouse_id')
-            ->where('movement.organization_id', $org)
-            ->whereIn('movement.id', $latestMovementIds->all())
-            ->get([
-                'movement.product_id',
-                'warehouse.name as warehouse',
-                'product.name as product',
-                'movement.balance_after as on_hand',
-                'product.cost_price as fallback_cost_price',
-            ]);
-
-        $productIds = $baseRows
-            ->pluck('product_id')
-            ->map(fn ($id): int => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
-
-        $historicalCosts = DB::table('financial_document_lines as line')
-            ->join(
-                'financial_documents as document',
-                'document.id',
-                '=',
-                'line.financial_document_id',
-            )
-            ->where('document.organization_id', $org)
-            ->where('document.kind', 'purchase_invoice')
-            ->whereNotIn('document.status', ['draft', 'voided', 'superseded'])
-            ->whereDate('document.issue_date', '<=', $asOf)
-            ->whereIn('line.product_id', $productIds)
-            ->orderByDesc('document.issue_date')
-            ->orderByDesc('line.id')
-            ->get([
-                'line.product_id',
-                'line.unit_price',
-            ])
-            ->groupBy('product_id')
-            ->map(
-                fn ($items): float => (float) $items->first()->unit_price,
-            );
-
-        $rows = $baseRows
-            ->map(function ($row) use ($historicalCosts, $asOf): array {
-                $cost = (float) (
-                    $historicalCosts[$row->product_id]
-                    ?? $row->fallback_cost_price
-                    ?? 0
-                );
-
-                $onHand = (float) $row->on_hand;
-
-                return [
-                    'warehouse' => $row->warehouse,
-                    'product' => $row->product,
-                    'on_hand' => $onHand,
-                    'cost_price' => $cost,
-                    'stock_value' => $onHand * $cost,
-                    'snapshot_date' => $asOf->toDateString(),
-                ];
+            ->join('products as product', function ($join): void {
+                $join->on('product.id', '=', 'movement.product_id')->on('product.organization_id', '=', 'movement.organization_id');
             })
-            ->sortByDesc('stock_value')
-            ->take(500)
-            ->values();
+            ->join('warehouses as warehouse', function ($join): void {
+                $join->on('warehouse.id', '=', 'movement.warehouse_id')->on('warehouse.organization_id', '=', 'movement.organization_id');
+            })
+            ->where('movement.organization_id', $org)->whereIn('movement.id', $latestMovementIds)
+            ->get(['movement.product_id', 'warehouse.name as warehouse', 'product.name as product', 'product.unit', 'movement.balance_after as on_hand']);
+        $costs = DB::table('financial_document_lines as line')
+            ->join('financial_documents as document', function ($join): void {
+                $join->on('document.id', '=', 'line.financial_document_id')->on('document.organization_id', '=', 'line.organization_id');
+            })
+            ->where('document.organization_id', $org)->where('document.kind', 'purchase_invoice')->where('document.currency', $currency)
+            ->whereIn('document.status', IncomeStatementService::LIVE_STATUSES)->where('document.issue_date', '<', $until)
+            ->whereIn('line.product_id', $baseRows->pluck('product_id')->unique())->where('line.quantity', '>', 0)
+            ->orderByDesc('document.issue_date')->orderByDesc('line.id')
+            ->get(['line.product_id', 'line.unit_snapshot', 'line.quantity', 'line.line_subtotal', 'line.line_discount', 'document.issue_date'])
+            ->groupBy('product_id');
+        $rows = $baseRows->map(function ($row) use ($costs, $asOf, $currency): array {
+            $latest = $costs->get($row->product_id, collect())->first();
+            $unitKnown = is_string($row->unit) && $row->unit !== '' && $latest?->unit_snapshot === $row->unit;
+            $cost = $latest && $unitKnown ? ((float) $latest->line_subtotal - (float) $latest->line_discount) / (float) $latest->quantity : null;
+            $cost = $cost !== null && $cost > 0 ? $cost : null;
+            $quantity = (float) $row->on_hand;
+
+            return [
+                'warehouse' => $row->warehouse, 'product' => $row->product, 'unit' => $row->unit, 'on_hand' => $quantity,
+                'currency' => $currency, 'last_purchase_price' => $cost,
+                'estimated_stock_value' => $cost !== null && $quantity >= 0 ? $quantity * $cost : null,
+                'price_date' => $cost !== null ? $latest->issue_date : null, 'snapshot_date' => $asOf->toDateString(),
+            ];
+        })->sortByDesc('estimated_stock_value')->values();
 
         return [
-            'columns' => [
-                'warehouse',
-                'product',
-                'on_hand',
-                'cost_price',
-                'stock_value',
-                'snapshot_date',
-            ],
+            'columns' => ['warehouse', 'product', 'unit', 'on_hand', 'currency', 'last_purchase_price', 'estimated_stock_value', 'price_date', 'snapshot_date'],
             'rows' => $rows,
+            'available_currencies' => $this->documentCurrencies(),
             'meta' => [
-                'snapshot_at' => $asOf->toIso8601String(),
-                'valuation_method' => 'historical_purchase_cost',
+                'currency' => $currency,
+                'missing_price_rows' => $rows->filter(fn (array $row): bool => $row['estimated_stock_value'] === null)->count(),
+                'valuation_method' => 'last_recorded_purchase_unit_price_net_discount_before_tax_not_carrying_value',
             ],
         ];
     }
@@ -2770,21 +2671,62 @@ class ReportStudioController extends Controller
         ]];
     }
 
-    private function cashConversionCycle(Carbon $asOf): array
+    private function cashConversionCycle(Carbon $from, Carbon $to, ?string $currency): array
     {
         $org = app(TenantContext::class)->id();
-        $sales90 = max(0.01, (float) DB::table('financial_documents')->where('organization_id', $org)->where('kind', 'sale_invoice')->whereBetween('issue_date', [$asOf->copy()->subDays(90), $asOf])->sum('total'));
-        $purchases90 = max(0.01, (float) DB::table('financial_documents')->where('organization_id', $org)->where('kind', 'purchase_invoice')->whereBetween('issue_date', [$asOf->copy()->subDays(90), $asOf])->sum('total'));
-        $ar = (float) DB::table('financial_documents')->where('organization_id', $org)->where('kind', 'sale_invoice')->where('balance_due', '>', 0)->sum('balance_due');
-        $ap = (float) DB::table('financial_documents')->where('organization_id', $org)->where('kind', 'purchase_invoice')->where('balance_due', '>', 0)->sum('balance_due');
-        $inventory = (float) DB::table('inventory_balances as b')->join('products as p', 'p.id', '=', 'b.product_id')->where('b.organization_id', $org)->sum(DB::raw('b.on_hand * p.cost_price'));
-        $dso = ($ar / $sales90) * 90;
-        $dpo = ($ap / $purchases90) * 90;
-        $inventoryDays = ($inventory / $purchases90) * 90;
+        $currency = SalesReportCurrency::resolve($currency);
+        $until = $to->copy()->addDay()->toDateString();
+        $days = (float) $from->copy()->startOfDay()->diffInDays($to->copy()->startOfDay()) + 1;
+        $ledger = app(LedgerReportService::class)->trialBalance($from->toImmutable()->startOfDay(), $to->toImmutable()->startOfDay(), $currency);
+        $accounts = collect($ledger['accounts'])->keyBy('code');
+        $average = function (string $code, int $sign) use ($accounts, $ledger): ?float {
+            $account = $accounts->get($code);
+            if (! $ledger['balanced'] || $account === null || $sign * $account['opening'] < 0 || $sign * $account['closing'] < 0) {
+                return null;
+            }
 
-        return ['columns' => ['dso', 'dpo', 'inventory_days', 'cash_conversion_cycle'], 'rows' => [[
-            'dso' => $dso, 'dpo' => $dpo, 'inventory_days' => $inventoryDays, 'cash_conversion_cycle' => $dso + $inventoryDays - $dpo,
-        ]]];
+            return $sign * ($account['opening'] + $account['closing']) / 2;
+        };
+        $documents = DB::table('financial_documents')->where('organization_id', $org)->where('currency', $currency)
+            ->whereIn('status', IncomeStatementService::LIVE_STATUSES)->where('issue_date', '>=', $from->toDateString())->where('issue_date', '<', $until);
+        $totals = (clone $documents)->whereIn('kind', ['sale_invoice', 'sale_credit_note', 'purchase_invoice', 'purchase_credit_note'])
+            ->groupBy('kind')->selectRaw('kind, SUM(total) as total')->pluck('total', 'kind');
+        $sales = (float) $totals->get('sale_invoice', 0) - (float) $totals->get('sale_credit_note', 0);
+        $purchases = (float) $totals->get('purchase_invoice', 0) - (float) $totals->get('purchase_credit_note', 0);
+
+        $missingCosts = DB::table('financial_document_lines as line')
+            ->join('financial_documents as doc', function ($join): void {
+                $join->on('doc.id', '=', 'line.financial_document_id')->on('doc.organization_id', '=', 'line.organization_id');
+            })
+            ->where('doc.organization_id', $org)->where('doc.currency', $currency)->where('doc.kind', 'sale_invoice')
+            ->whereIn('doc.status', IncomeStatementService::LIVE_STATUSES)->where('doc.issue_date', '>=', $from->toDateString())->where('doc.issue_date', '<', $until)
+            ->where('line.affects_inventory', true)->where(fn ($q) => $q->whereNull('line.cost_price_snapshot')->orWhere('line.cost_price_snapshot', '<=', 0))->count();
+        $hasReturns = (clone $documents)->where('kind', 'sale_credit_note')->exists();
+        $cost = $accounts->get('5000');
+        $cogs = $ledger['balanced'] && $cost !== null && $missingCosts === 0 && ! $hasReturns && $currency === SalesReportCurrency::resolve(null)
+            ? (float) $cost['debit'] - (float) $cost['credit'] : null;
+        $ar = $average('1100', 1);
+        $ap = $average('2000', -1);
+        $inventory = $average('1200', 1);
+        $dso = $ar !== null && $sales > 0 ? $ar / $sales * $days : null;
+        $dpo = $ap !== null && $purchases > 0 ? $ap / $purchases * $days : null;
+        $inventoryDays = $inventory !== null && $cogs !== null && $cogs > 0 ? $inventory / $cogs * $days : null;
+
+        return [
+            'columns' => ['currency', 'period_days', 'average_receivables', 'average_payables', 'average_ledger_inventory', 'net_invoice_sales', 'net_invoice_purchases', 'recorded_cogs', 'dso', 'dpo', 'inventory_days', 'cash_conversion_cycle'],
+            'rows' => [[
+                'currency' => $currency, 'period_days' => $days, 'average_receivables' => $ar, 'average_payables' => $ap,
+                'average_ledger_inventory' => $inventory, 'net_invoice_sales' => $sales, 'net_invoice_purchases' => $purchases,
+                'recorded_cogs' => $cogs, 'dso' => $dso, 'dpo' => $dpo, 'inventory_days' => $inventoryDays,
+                'cash_conversion_cycle' => $dso !== null && $dpo !== null && $inventoryDays !== null ? $dso + $inventoryDays - $dpo : null,
+            ]],
+            'available_currencies' => collect($ledger['currencies'])->merge($this->documentCurrencies())->unique()->sort()->values()->all(),
+            'meta' => [
+                'currency' => $currency, 'missing_cost_lines' => $missingCosts,
+                'basis' => 'recorded_ledger_average_and_invoice_totals_proxy_not_audited_cash_cycle',
+                'cost_basis' => 'cogs_withheld_for_missing_sales_costs_sales_returns_or_non_base_currency',
+            ],
+        ];
     }
 
     private function saveReportVersion(
@@ -2848,7 +2790,7 @@ class ReportStudioController extends Controller
             'period-comparison', 'sales-performance', 'discount-analysis' => [$sales],
             'variance-analysis' => [$cash, 'controls.budgets.view'],
             'profitability-explorer', 'margin-leakage', 'customer-profitability', 'product-profitability', 'scenario-reports' => [$sales, 'products.view', $inventory],
-            'cash-conversion-cycle' => [$sales, $purchases, $inventory],
+            'cash-conversion-cycle' => [$sales, $purchases, $inventory, $cash, 'products.view'],
             'receivables-movement' => [$sales, $cash, 'operations.ar_aging.view'],
             'payables-movement' => [$purchases, $cash, 'operations.ap_aging.view'],
             'aging-trend' => [$sales, $purchases, $cash, 'operations.ar_aging.view', 'operations.ap_aging.view'],
@@ -2918,7 +2860,7 @@ class ReportStudioController extends Controller
             ['inventory-turnover', 'Inventory Unit Turnover', 'دوران كميات المخزون', 'inventory'],
             ['production-material-variance', 'Production material variance', 'انحراف استهلاك مواد الإنتاج', 'inventory'],
             ['staff-payroll-activity', 'Recorded payroll activity', 'حركات مستحقات ورواتب الموظفين المسجلة', 'workforce'],
-            ['stock-valuation', 'Stock Valuation Report', 'تقرير تقييم المخزون', 'inventory'],
+            ['stock-valuation', 'Stock Value Estimate by Last Purchase Price', 'تقدير قيمة المخزون بآخر سعر شراء موثق', 'inventory'],
             ['purchase-price-variance', 'Purchase Price Variance Report', 'تقرير انحراف أسعار الشراء', 'purchasing'],
             ['supplier-performance', 'Supplier Invoice Activity', 'نشاط فواتير الموردين', 'purchasing'],
             ['supplier-delivery-quality', 'Supplier Receipt Timeliness & Quality', 'التزام الموردين بمواعيد الاستلام والجودة', 'purchasing'],

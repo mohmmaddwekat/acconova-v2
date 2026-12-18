@@ -198,7 +198,7 @@ type BoardRunState = {
     error?: string;
 };
 
-const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center', 'variance-analysis']);
+const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center', 'variance-analysis', 'cash-conversion-cycle', 'stock-valuation']);
 const panel =
     'rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]';
 
@@ -342,6 +342,18 @@ const columnLabels: Record<string, [string, string]> = {
     sales_tax: ['ضريبة المبيعات', 'Sales tax'],
     purchase_tax: ['ضريبة المشتريات', 'Purchase tax'],
     net_tax_position: ['صافي المركز الضريبي', 'Net tax position'],
+    average_receivables: ['متوسط ذمم العملاء الدفترية', 'Average ledger receivables'],
+    average_payables: ['متوسط ذمم الموردين الدفترية', 'Average ledger payables'],
+    average_ledger_inventory: ['متوسط المخزون الدفتري', 'Average ledger inventory'],
+    net_invoice_sales: ['صافي فواتير المبيعات', 'Net sales invoice totals'],
+    net_invoice_purchases: ['صافي فواتير المشتريات', 'Net purchase invoice totals'],
+    recorded_cogs: ['تكلفة مبيعات دفترية مسجلة', 'Recorded ledger COGS'],
+    period_days: ['أيام الفترة', 'Period days'],
+    missing_cost_lines: ['بنود بلا تكلفة مؤكدة', 'Lines without confirmed cost'],
+    last_purchase_price: ['آخر سعر شراء موثق', 'Last recorded purchase price'],
+    estimated_stock_value: ['قيمة مخزون تقديرية', 'Estimated inventory value'],
+    price_date: ['تاريخ السعر', 'Price date'],
+    missing_price_rows: ['بنود دون سعر موثق', 'Rows without price evidence'],
     monthly_budget: ['الموازنة الشهرية', 'Monthly budget'],
     recorded_outgoing: ['قيمة سندات الدفع المسجلة', 'Recorded outgoing vouchers'],
     unused_budget_before_other_commitments: ['المتبقي قبل الالتزامات الأخرى', 'Remaining before other commitments'],
@@ -454,6 +466,11 @@ const valueLabels: Record<string, [string, string]> = {
     Top: ['الأعلى', 'Top'],
     Bottom: ['الأدنى', 'Bottom'],
     Unassigned: ['غير محدد', 'Unassigned'],
+    recorded_ledger_average_and_invoice_totals_proxy_not_audited_cash_cycle: ['تقدير من متوسطات دفتر الأستاذ وإجمالي الفواتير، وليس دورة نقد مدققة', 'Proxy using recorded ledger averages and invoice totals, not audited cash cycle'],
+    cogs_withheld_for_missing_sales_costs_sales_returns_or_non_base_currency: ['تحجب تكلفة المبيعات عند نقص التكلفة أو وجود مرتجع أو عملة غير أساسية', 'COGS withheld for missing costs, sales returns or non-base currency'],
+    last_recorded_purchase_unit_price_net_discount_before_tax_not_carrying_value: ['آخر سعر شراء موثق بعد الخصم وقبل الضريبة، وليس القيمة الدفترية للمخزون', 'Last recorded purchase unit price after discount before tax, not carrying value'],
+    recorded_warehouse_balance_and_last_sale_movement_not_proof_of_inventory_age: ['رصيد المستودع وآخر حركة بيع مسجلة، وليس عمراً مثبتاً للمخزون', 'Recorded warehouse balance and last sale movement, not verified inventory age'],
+    no_recorded_sale: ['لا توجد حركة بيع مسجلة', 'No recorded sale movement'],
     monthly_budget_against_recorded_outgoing_voucher_face_value_not_actual_cash: ['الموازنة الشهرية مقابل القيمة الاسمية لسندات الدفع، لا النقد الفعلي', 'Monthly budget vs recorded voucher face value, not actual cash'],
     each_selected_month_starts_at_first_day_excludes_unbudgeted_departments_and_open_orders: ['يبدأ كل شهر من يومه الأول ولا يشمل الأقسام دون موازنة أو أوامر الشراء المفتوحة', 'Each selected month begins on its first day; excludes unbudgeted departments and open orders'],
     recorded_staff_ledger_activity_not_recalculated_salary_or_outstanding_balance: ['حركات سجل الموظفين المسجلة فقط، ليست إعادة احتساب راتب أو رصيد مستحق', 'Recorded staff ledger activity; not recalculated payroll or outstanding balance'],

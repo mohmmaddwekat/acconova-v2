@@ -12,6 +12,7 @@ use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class ProcurementTenderTest extends TestCase
@@ -66,6 +67,52 @@ class ProcurementTenderTest extends TestCase
         $this->assertDatabaseHas('trade_document_lines', ['trade_document_id' => $order, 'quantity' => 2, 'unit_price' => 100]);
         $this->postJson($base.'/purchase-order')->assertUnprocessable();
         $this->assertDatabaseCount('trade_documents', 1);
+    }
+
+    public function test_ai_tender_review_requires_consent_and_never_sends_sealed_offers_or_supplier_identity(): void
+    {
+        [$owner, $organization] = $this->workspace('owner');
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        config([
+            'ai.enabled' => true, 'ai.default_provider' => 'openai', 'ai.fallback_providers' => [],
+            'ai.providers' => [
+                'openai' => [
+                    'driver' => 'openai_compatible', 'label' => 'OpenAI', 'base_url' => 'https://ai.example.test',
+                    'chat_path' => '/v1/chat/completions', 'model' => 'tender-test-model',
+                    'max_tokens_field' => 'max_tokens', 'max_output_tokens' => 1800,
+                    'auth' => ['mode' => 'api_key', 'api_key' => 'server-only-key'],
+                ],
+            ],
+        ]);
+        Http::fake(['https://ai.example.test/*' => Http::response([
+            'model' => 'tender-test-model', 'choices' => [['message' => ['content' => 'Synthetic review requiring human verification.']]],
+            'usage' => ['prompt_tokens' => 40, 'completion_tokens' => 12, 'total_tokens' => 52],
+        ])]);
+        $supplier = $this->supplier('PRIVATE-SUPPLIER-IDENTITY');
+        $api = '/api/procurement/tenders';
+        $id = $this->postJson($api, $this->draft())->assertCreated()->json('data.id');
+        $path = $api.'/'.$id;
+        $this->postJson($path.'/ai-review', ['mode' => 'draft'])->assertUnprocessable()->assertJsonValidationErrors('consent');
+        $this->postJson($path.'/ai-review', ['mode' => 'draft', 'consent' => true])
+            ->assertOk()->assertJsonPath('data.analysis', 'Synthetic review requiring human verification.');
+        $link = $this->postJson($path.'/invite', ['supplier_id' => $supplier])->assertCreated()->json('data.url');
+        $this->postJson($path.'/publish')->assertOk();
+        $this->postJson(parse_url($link, PHP_URL_PATH), [...$this->proposal('75'), 'technical' => 'PRIVATE-TECHNICAL-TEXT'])->assertCreated();
+        $this->postJson($path.'/ai-review', ['mode' => 'comparison', 'consent' => true])->assertUnprocessable();
+        Http::assertSentCount(1);
+        $this->travel(2)->days();
+        $this->postJson($path.'/close')->assertOk();
+        $this->postJson($path.'/ai-review', ['mode' => 'comparison', 'consent' => true])
+            ->assertOk()->assertJsonPath('data.offer_labels.0.label', 'Offer 1');
+        Http::assertSentCount(2);
+        Http::assertSent(function ($request): bool {
+            $body = json_encode($request->data(), JSON_THROW_ON_ERROR);
+
+            return str_contains($body, 'Offer 1') && ! str_contains($body, 'PRIVATE-SUPPLIER-IDENTITY')
+                && ! str_contains($body, 'PRIVATE-TECHNICAL-TEXT');
+        });
+        $this->assertDatabaseHas('procurement_tenders', ['id' => $id, 'status' => 'closed', 'winning_invitation_id' => null]);
+        $this->assertDatabaseCount('trade_documents', 0);
     }
 
     public function test_tenders_are_tenant_scoped_and_staff_cannot_manage_them(): void
