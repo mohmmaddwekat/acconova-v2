@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
 import { apiRequest } from '@/lib/http';
+import TenderDocuments from './TenderDocuments';
 import { ProposalForm, type PortalTender, type Proposal, type TenderItem } from './SupplierTender';
 
 type Weights = { price: number; technical: number; delivery: number; warranty: number };
@@ -195,6 +196,7 @@ export default function Tenders() {
                 <ul className="list-disc ps-5 text-sm">{active.items.map((item,i)=><li key={i}>{item.description} × {item.quantity}</li>)}</ul>
                 {active.award_reason&&<p className="rounded-lg bg-[var(--ac-accent-soft)] p-3 text-sm">{text('سبب الاختيار','Award reason')}: {active.award_reason}</p>}
                 {active.purchase_order_id&&<Link className={primary+' inline-block'} href="/app/purchases/orders">{text('عرض أوامر الشراء','Open purchase orders')} #{active.purchase_order_id}</Link>}
+                <TenderDocuments key={active.id} tender={active.id} draft={active.status==='draft'} canManage={!!data?.can_manage} ar={ar} onChanged={async()=>{await reload();setRevision(r=>r+1);}}/>
                 {data?.can_manage&&['draft','open'].includes(active.status)&&<div className="rounded-xl border border-[var(--ac-line)] p-3 space-y-3"><h3 className="font-semibold">{text('دعوة الموردين','Invite suppliers')}</h3><div className="flex flex-wrap gap-2"><select aria-label={text('المورد','Supplier')} className={field+' sm:!w-64'} value={supplier} onChange={e=>setSupplier(e.target.value)}><option value="">{text('اختر مورد','Select supplier')}</option>{data.suppliers.map(s=><option key={s.id} value={s.id}>{s.company_name||s.name}</option>)}</select><button className={primary} disabled={busy||!supplier} onClick={async()=>{const result=await action('/'+active.id+'/invite','POST',{supplier_id:Number(supplier)});if(result?.url)setInviteLink(result.url);}}>{text('إنشاء رابط / تجديده','Create / renew link')}</button></div>{inviteLink&&<div className="space-y-2"><p className="text-xs">{text('انسخ الرابط وارسله للمورد. الرابط يعمل بعد نشر الطلب ويُعرض هنا مرة واحدة.','Copy and share the private link. It becomes available after publishing and is shown only here.')}</p><input readOnly value={inviteLink} className={field} onFocus={e=>e.target.select()}/><button className={btn} onClick={()=>void navigator.clipboard.writeText(inviteLink).then(()=>setMessage(text('تم النسخ','Copied'))).catch(()=>setMessage(text('حدد الرابط وانسخه يدوياً','Select and copy the link manually')))}>{text('نسخ','Copy')}</button></div>}</div>}
                 <h3 className="font-semibold">{text('مقارنة العروض','Offer comparison')}</h3>
                 {active.sealed&&active.status==='open'&&<p className="text-sm text-[var(--ac-text-muted)]">{text('تفاصيل العروض محجوبة حتى الإغلاق بعد الموعد.','Offer details remain sealed until closing after the deadline.')}</p>}
