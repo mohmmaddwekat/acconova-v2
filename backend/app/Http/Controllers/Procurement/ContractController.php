@@ -11,10 +11,13 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 final class ContractController extends Controller
 {
@@ -312,6 +315,117 @@ final class ContractController extends Controller
         });
 
         return response()->json(['data' => ['id' => $obligation]]);
+    }
+
+    public function attachments(Request $request, int $contract): JsonResponse
+    {
+        $this->authorizeContract($request, 'view');
+        abort_unless($this->contracts()->where('id', $contract)->exists(), 404);
+
+        return response()->json(['data' => $this->attachmentRows($contract)->orderByDesc('id')->get([
+            'id', 'name', 'size', 'sha256', 'uploaded_by', 'created_at', 'archived_at', 'archived_by', 'archive_reason',
+        ])])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function attach(Request $request, int $contract): JsonResponse
+    {
+        $this->authorizeContract($request, 'manage');
+        abort_unless($this->contracts()->where('id', $contract)->exists(), 404);
+        $request->validate(['file' => ['required', 'file', 'mimetypes:application/pdf', 'max:5120']]);
+        $file = $request->file('file');
+        $source = $file->getRealPath();
+        if (! $source || file_get_contents($source, false, null, 0, 5) !== '%PDF-' || strtolower($file->getClientOriginalExtension()) !== 'pdf') {
+            throw ValidationException::withMessages(['file' => 'Only PDF documents are supported.']);
+        }
+        $name = Str::limit(preg_replace('/[\p{C}]/u', '', $file->getClientOriginalName()) ?: 'document.pdf', 170, '');
+        $hash = hash_file('sha256', $source);
+        $size = $file->getSize();
+        abort_unless($hash && $size > 0, 422);
+        $directory = 'procurement/contracts/'.$this->org().'/'.$contract;
+        $filename = Str::uuid()->toString().'.pdf';
+        $path = $directory.'/'.$filename;
+        $disk = Storage::disk('local');
+        $written = false;
+
+        try {
+            $id = DB::transaction(function () use ($request, $contract, $file, $name, $hash, $size, $directory, $filename, $path, $disk, &$written): int {
+                $this->lockPolicy();
+                $row = $this->find($contract);
+                abort_unless($row->status === 'draft', 422, 'Attachments are immutable after draft activation.');
+                abort_if($this->attachmentRows($contract)->count() >= 20, 422, 'The contract has reached its attachment limit (including archived versions).');
+                $used = DB::table('procurement_contract_attachments')->where('organization_id', $this->org())->sum('size');
+                abort_if($used + $size > 524288000, 422, 'The organization has reached its contract attachment storage limit.');
+                // The stored filename is server-generated, never a client path.
+                $written = true;
+                abort_unless($disk->putFileAs($directory, $file, $filename, 'private') === $path, 503);
+                $id = $this->attachmentRows($contract)->insertGetId([
+                    'organization_id' => $this->org(), 'contract_id' => $contract, 'uploaded_by' => $request->user()->id,
+                    'name' => $name, 'storage_path' => $path, 'size' => $size, 'sha256' => $hash,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+                $this->invalidateApproval($request, $contract);
+                $this->event($request, $contract, 'attachment_added', ['attachment_id' => $id, 'name' => $name, 'sha256' => $hash]);
+
+                return (int) $id;
+            });
+        } catch (Throwable $error) {
+            if ($written) {
+                $disk->delete($path);
+            }
+            throw $error;
+        }
+
+        return response()->json(['data' => ['id' => $id]], 201);
+    }
+
+    public function downloadAttachment(Request $request, int $contract, int $attachment): BinaryFileResponse
+    {
+        $this->authorizeContract($request, 'view');
+        abort_unless($this->contracts()->where('id', $contract)->exists(), 404);
+        $row = $this->attachmentRows($contract)->where('id', $attachment)->first();
+        abort_unless($row, 404);
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($row->storage_path), 404);
+        $path = $disk->path($row->storage_path);
+        abort_unless(hash_file('sha256', $path) === $row->sha256, 409, 'Attachment integrity check failed.');
+
+        $response = response()->download($path, 'contract-attachment-'.$attachment.'.pdf', [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
+        $response->setPrivate();
+        $response->headers->set('Cache-Control', 'private, no-store, max-age=0');
+
+        return $response;
+    }
+
+    public function archiveAttachment(Request $request, int $contract, int $attachment): JsonResponse
+    {
+        $this->authorizeContract($request, 'manage');
+        $input = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+        DB::transaction(function () use ($request, $contract, $attachment, $input): void {
+            $this->lockPolicy();
+            $row = $this->find($contract);
+            abort_unless($row->status === 'draft', 422);
+            $record = $this->attachmentRows($contract)->where('id', $attachment)->lockForUpdate()->first();
+            abort_unless($record, 404);
+            abort_if($record->archived_at !== null, 422);
+            $this->attachmentRows($contract)->where('id', $attachment)->update([
+                'archived_at' => now(), 'archived_by' => $request->user()->id,
+                'archive_reason' => $input['reason'], 'updated_at' => now(),
+            ]);
+            $this->invalidateApproval($request, $contract);
+            $this->event($request, $contract, 'attachment_archived', ['attachment_id' => $attachment, 'name' => $record->name, 'reason' => $input['reason']]);
+        });
+
+        return response()->json(['data' => ['id' => $attachment]]);
+    }
+
+    private function attachmentRows(int $contract): Builder
+    {
+        return DB::table('procurement_contract_attachments')->where('organization_id', $this->org())->where('contract_id', $contract);
     }
 
     private function lockPolicy(): void

@@ -1,3 +1,4 @@
+import { LedgerCurrency } from '@/pages/Reports/LedgerCurrency';
 import { useLocale } from '@/lib/i18n';
 import { apiRequest } from '@/lib/http';
 import { downloadCsv } from '@/pages/Finance/shared';
@@ -13,6 +14,8 @@ type TrialBalanceData = {
     from: string;
     to: string;
     currencies: string[];
+    currency: string;
+    base_currency: string;
     balanced: boolean;
     accounts: Account[];
     totals: { opening: number; debit: number; credit: number; closing: number };
@@ -34,17 +37,19 @@ export default function TrialBalance() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
 
-    const report = useReport<TrialBalanceData>('/api/reports/ledger/trial-balance', text('تعذّر تحميل ميزان المراجعة.', 'The trial balance could not be loaded.'));
+    const [currency, setCurrency] = useState('');
+    const report = useReport<TrialBalanceData>('/api/reports/ledger/trial-balance?currency='+encodeURIComponent(currency), text('تعذّر تحميل ميزان المراجعة.', 'The trial balance could not be loaded.'));
     const data = report.data;
     const [open, setOpen] = useState<string | null>(null);
     const [lines, setLines] = useState<Line[] | null>(null);
+    const [lineError, setLineError] = useState(false);
 
     useEffect(() => {
         setOpen(null);
-    }, [report.range.from, report.range.to]);
+    }, [report.range.from, report.range.to, currency]);
 
     useEffect(() => {
-        if (! open) {
+        if (! open || ! data) {
             setLines(null);
 
             return;
@@ -52,15 +57,16 @@ export default function TrialBalance() {
 
         let cancelled = false;
         setLines(null);
+        setLineError(false);
 
-        apiRequest<{ data: Line[] }>('/api/reports/ledger/entries?account=' + open + '&from=' + report.range.from + '&to=' + report.range.to)
+        apiRequest<{ data: Line[] }>('/api/reports/ledger/entries?account=' + open + '&from=' + report.range.from + '&to=' + report.range.to + '&currency=' + encodeURIComponent(data.currency))
             .then((response) => ! cancelled && setLines(response.data))
-            .catch(() => ! cancelled && setLines([]));
+            .catch(() => {if (!cancelled) {setLineError(true);setLines([]);}});
 
         return () => {
             cancelled = true;
         };
-    }, [open, report.range.from, report.range.to]);
+    }, [open, report.range.from, report.range.to, data?.currency]);
 
     const sourceName: Record<string, [string, string]> = {
         document: ['فاتورة', 'Invoice'],
@@ -77,9 +83,9 @@ export default function TrialBalance() {
             return;
         }
 
-        downloadCsv('trial-balance-' + data.from + '-' + data.to + '.csv', [
-            [text('الحساب', 'Account'), text('الاسم', 'Name'), text('افتتاحي', 'Opening'), text('مدين', 'Debit'), text('دائن', 'Credit'), text('ختامي', 'Closing')],
-            ...data.accounts.map((account) => [account.code, account.name, account.opening, account.debit, account.credit, account.closing]),
+        downloadCsv('trial-balance-' + data.currency + '-' + data.from + '-' + data.to + '.csv', [
+            [text('العملة','Currency'), text('الحساب', 'Account'), text('الاسم', 'Name'), text('افتتاحي', 'Opening'), text('مدين', 'Debit'), text('دائن', 'Credit'), text('ختامي', 'Closing')],
+            ...data.accounts.map((account) => [data.currency, account.code, account.name, account.opening, account.debit, account.credit, account.closing]),
         ]);
     }
 
@@ -105,11 +111,11 @@ export default function TrialBalance() {
         >
             {data && (
                 <>
+                    <LedgerCurrency currency={data.currency} currencies={data.currencies} base={data.base_currency} onChange={setCurrency}/>
                     <p className={'mt-5 rounded-[16px] p-4 text-sm leading-7 ' + (data.balanced ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
                         {data.balanced
                             ? text('الميزان متوازن: مجموع المدين يساوي مجموع الدائن.', 'The trial balance is balanced: total debit equals total credit.')
                             : text('الميزان غير متوازن. هذا لا يجب أن يحدث، راجع القيود.', 'The trial balance does not balance. This should never happen: check the entries.')}
-                        {data.currencies.length > 1 && ' ' + text('تنبيه: القيود بأكثر من عملة (' + data.currencies.join('، ') + ') وهي مجمّعة هنا بلا تحويل.', 'Note: entries are in more than one currency (' + data.currencies.join(', ') + ') and are added here without conversion.')}
                     </p>
 
                     {data.accounts.length === 0 ? (
@@ -141,12 +147,12 @@ export default function TrialBalance() {
                                             {open === account.code && (
                                                 <tr className="border-t border-[var(--ac-line)] bg-[var(--ac-surface-soft)]">
                                                     <td colSpan={5} className="px-4 py-3">
-                                                        {lines === null ? (
+                                                        {lineError ? <span role="alert">{text('تعذر تحميل القيود.','Entries could not be loaded.')}</span> : lines === null ? (
                                                             <span className="text-[var(--ac-text-muted)]">{text('جارٍ التحميل…', 'Loading…')}</span>
                                                         ) : lines.length === 0 ? (
                                                             <span className="text-[var(--ac-text-muted)]">{text('لا قيود في هذه الفترة.', 'No entries in this period.')}</span>
                                                         ) : (
-                                                            <table className="w-full text-[11px]">
+                                                            <><p className="text-[11px] text-[var(--ac-text-muted)]">{text('الحركة فقط، حتى 500 قيد أولاً.','Period movement only, first 500 lines at most.')}</p><table className="w-full text-[11px]">
                                                                 <tbody>
                                                                     {lines.map((line, index) => (
                                                                         <tr key={line.entry_id + '-' + index} className="border-t border-[var(--ac-line)] first:border-0">
@@ -160,7 +166,7 @@ export default function TrialBalance() {
                                                                         </tr>
                                                                     ))}
                                                                 </tbody>
-                                                            </table>
+                                                            </table></>
                                                         )}
                                                     </td>
                                                 </tr>

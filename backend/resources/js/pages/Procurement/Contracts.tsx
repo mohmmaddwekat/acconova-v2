@@ -39,6 +39,7 @@ function HistoryPanel({path, revision, ar}: {path: string; revision: number; ar:
         status_changed:t('تغيير الحالة','Status changed'), obligation_added:t('إضافة التزام','Obligation added'),
         obligation_completed:t('إكمال التزام','Obligation completed'), obligation_waived:t('إعفاء التزام','Obligation waived'),
         policy_changed:t('تغيير سياسة الاعتماد','Approval policy changed'),
+        attachment_added:t('إضافة مرفق','Attachment added'), attachment_archived:t('أرشفة مرفق','Attachment archived'),
     };
     const fields: Record<string,string> = {title:t('العنوان','Title'),reference:t('المرجع','Reference'),supplier_id:t('رقم المورد','Supplier ID'),tender_id:t('رقم المناقصة','Tender ID'),currency:t('العملة','Currency'),value:t('القيمة','Value'),starts_on:t('البداية','Start'),ends_on:t('النهاية','End'),notice_days:t('مهلة التجديد','Notice days'),notes:t('الشروط','Terms'),approval_id:t('رقم الطلب','Approval ID'),reason:t('السبب','Reason'),previous:t('السابق','Previous'),status:t('الحالة','Status'),required:t('الاعتماد مطلوب','Approval required'),obligation_id:t('رقم الالتزام','Obligation ID'),due_on:t('الاستحقاق','Due date')};
     const statuses: Record<string,string> = {draft:t('مسودة','Draft'),active:t('نشط','Active'),completed:t('مكتمل','Completed'),cancelled:t('ملغى','Cancelled')};
@@ -53,6 +54,44 @@ function HistoryPanel({path, revision, ar}: {path: string; revision: number; ar:
         </details>)}
         {history&&history.last_page>1&&<div className="flex items-center gap-2"><button className={button} disabled={page<=1} onClick={()=>setPage(p=>p-1)}>{t('السابق','Previous')}</button><span className="text-xs">{history.current_page}/{history.last_page}</span><button className={button} disabled={page>=history.last_page} onClick={()=>setPage(p=>p+1)}>{t('التالي','Next')}</button></div>}
     </div>;
+}
+
+type AttachmentRow = {id:number;name:string;size:number;sha256:string;created_at:string;archived_at:string|null;archive_reason:string|null};
+
+function AttachmentsPanel({id, editable, revision, ar, busy, action}: {id:number;editable:boolean;revision:number;ar:boolean;busy:boolean;action:(path:string,method:string,body:unknown)=>Promise<number|null>}) {
+    const t = (a:string,e:string)=>ar?a:e;
+    const [rows,setRows] = useState<AttachmentRow[]|null>(null);
+    const [file,setFile] = useState<File|null>(null);
+    const [fileVersion,setFileVersion] = useState(0);
+    const [error,setError] = useState('');
+    const [archive,setArchive] = useState<number|null>(null);
+    const [reason,setReason] = useState('');
+    const path = '/'+id+'/attachments';
+    useEffect(()=>{
+        let alive=true;
+        setRows(null);setError('');
+        void apiRequest<{data:AttachmentRow[]}>(api+path).then(r=>{if(alive)setRows(r.data);}).catch(e=>{if(alive)setError(e.message);});
+        return ()=>{alive=false;};
+    },[path,revision]);
+    return <section className="space-y-2 border-t border-[var(--ac-line)] pt-3">
+        <h3 className="font-semibold">{t('مرفقات العقد الخاصة','Private contract attachments')}</h3>
+        <p className="text-xs text-[var(--ac-text-muted)]">{t('PDF فقط، 5 ميغابايت للملف، 20 إصداراً لكل عقد. تحفظ النسخ المؤرشفة وتُقفل المرفقات بعد التفعيل. لا تُرسل للموردين.','PDF only, 5 MB per file, 20 versions per contract. Archived versions remain available; attachments are locked after activation. Not shared with suppliers.')}</p>
+        {error&&<p role="alert" className="text-red-600 dark:text-red-400 text-sm">{error}</p>}
+        {!rows&&!error&&<p className="text-xs">{t('جار التحميل…','Loading…')}</p>}
+        {rows?.length===0&&<p className="text-xs text-[var(--ac-text-muted)]">{t('لا توجد ملفات.','No files.')}</p>}
+        {rows?.map(r=><div key={r.id} className="rounded-xl border border-[var(--ac-line)] p-3 text-sm space-y-2">
+            <div className="flex flex-wrap justify-between gap-2"><div className="min-w-0"><strong className="break-all">{r.name}</strong><p className="text-xs text-[var(--ac-text-muted)]">{Math.max(1,Math.ceil(r.size/1024))} KB · {r.created_at} · {r.archived_at?t('مؤرشف','Archived'):t('حالي','Current')}</p></div><div className="flex gap-2"><a href={api+path+'/'+r.id} className={button}>{t('تنزيل','Download')}</a>{editable&&!r.archived_at&&<button disabled={busy} className={button} onClick={()=>{setArchive(r.id);setReason('');}}>{t('أرشفة','Archive')}</button>}</div></div>
+            {r.archive_reason&&<p className="break-words text-xs">{t('سبب الأرشفة','Archive reason')}: {r.archive_reason}</p>}
+            <details className="text-xs"><summary>{t('بصمة سلامة الملف','File integrity hash')}</summary><code className="break-all">{r.sha256}</code></details>
+            {editable&&archive===r.id&&<form className="flex flex-wrap gap-2" onSubmit={async e=>{e.preventDefault();if(await action(path+'/'+r.id+'/archive','PATCH',{reason})){setArchive(null);setReason('');}}}><input className={input} required maxLength={2000} placeholder={t('سبب الأرشفة','Archive reason')} value={reason} onChange={e=>setReason(e.target.value)}/><button className={button} disabled={busy}>{t('تأكيد','Confirm')}</button><button type="button" className={button} onClick={()=>setArchive(null)}>{t('إلغاء','Cancel')}</button></form>}
+        </div>)}
+        {editable&&rows&&rows.length<20&&<form className="space-y-2" onSubmit={async e=>{e.preventDefault();if(!file)return;const body=new FormData();body.append('file',file);if(await action(path,'POST',body)){setFile(null);setFileVersion(v=>v+1);}}}>
+            <label className="block text-xs">{t('إرفاق مستند PDF','Attach PDF document')}<input key={fileVersion} className={input} type="file" accept="application/pdf,.pdf" required onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
+            <button className={primary} disabled={busy||!file||file.size>5*1024*1024}>{t('رفع الملف','Upload file')}</button>
+            {file&&file.size>5*1024*1024&&<p role="alert" className="text-xs text-red-600">{t('الملف أكبر من الحد.','The file exceeds the size limit.')}</p>}
+        </form>}
+        {editable&&<p className="text-xs text-[var(--ac-text-muted)]">{t('إضافة أو أرشفة ملف تبطل أي طلب تفعيل معلق. لا توجد خدمة فحص برمجيات خبيثة؛ نزّل الملفات من مصادر موثوقة فقط.','Adding or archiving a file supersedes pending activation. No malware scanning service is configured; use trusted documents only.')}</p>}
+    </section>;
 }
 
 export default function Contracts() {
@@ -92,7 +131,7 @@ export default function Contracts() {
     const action = async (path: string, method: string, body: unknown) => {
         setBusy(true);setError('');setNotice('');
         try {
-            const result = await apiRequest<{data:{id:number}; approval_pending?: boolean}>(api+path,{method,body:JSON.stringify(body)});
+            const result = await apiRequest<{data:{id:number}; approval_pending?: boolean}>(api+path,{method,body:body instanceof FormData?body:JSON.stringify(body)});
             await reload();setRevision(v=>v+1);setNotice(result.approval_pending?t('تم إرسال طلب التفعيل للمراجعة؛ العقد لا يزال مسودة.','Activation requested; the contract remains a draft.'):t('تم الحفظ','Saved'));return result.data.id;
         } catch (e) {setError(e instanceof Error ? e.message : t('تعذرت العملية','Action failed'));return null;}
         finally {setBusy(false);}
@@ -164,6 +203,7 @@ export default function Contracts() {
                     <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-[var(--ac-text-muted)]">{t('القيمة','Value')}</p><strong>{money(active.value,active.currency)}</strong></div><div><p className="text-xs text-[var(--ac-text-muted)]">{t('مدة العقد','Contract term')}</p><strong>{active.starts_on} — {active.ends_on}</strong></div>{active.reference&&<div>{t('المرجع','Reference')}: {active.reference}</div>}{active.tender_id&&<Link className="text-[var(--ac-accent)]" href={'/app/purchases/tenders?tender='+active.tender_id}>{active.tender_number}</Link>}</div>
                     {active.notes&&<p className="whitespace-pre-wrap text-sm">{active.notes}</p>}
                     {active.status_reason&&<p className="text-xs text-[var(--ac-text-muted)]">{t('سبب آخر تغيير للحالة','Latest status reason')}: {active.status_reason}</p>}
+                    <AttachmentsPanel key={active.id} id={active.id} editable={!!data?.can_manage&&active.status==='draft'} revision={revision} ar={ar} busy={busy} action={action}/>
                     <h3 className="font-semibold">{t('الالتزامات والمواعيد','Obligations & deadlines')}</h3>
                     {active.obligations.map(o=><div key={o.id} className="rounded-xl border border-[var(--ac-line)] p-3">
                         <div className="flex flex-wrap justify-between gap-2"><div><strong className="text-sm">{o.title}</strong><p className="text-xs text-[var(--ac-text-muted)]">{o.due_on} · {labels[o.status]}</p></div>

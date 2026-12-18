@@ -18,6 +18,9 @@ Route::middleware([
     ->group(function (): void {
         Route::get('business-advisor', [BusinessAdvisorController::class, 'evidence']);
         Route::post('business-advisor', [BusinessAdvisorController::class, 'analyze'])->middleware('throttle:10,1');
+        Route::get('business-advisor/history', [BusinessAdvisorController::class, 'history']);
+        Route::get('business-advisor/history/{review}', [BusinessAdvisorController::class, 'saved'])->whereNumber('review');
+        Route::delete('business-advisor/history/{review}', [BusinessAdvisorController::class, 'forget'])->whereNumber('review');
         Route::get('status', [AiAssistantController::class, 'status']);
         Route::get('usage', AiUsageController::class);
         Route::get('conversations', [AiAssistantController::class, 'index']);
