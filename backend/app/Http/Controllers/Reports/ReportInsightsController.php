@@ -24,6 +24,7 @@ class ReportInsightsController extends Controller
     public function comparison(Request $request, PeriodComparisonService $comparison): JsonResponse
     {
         $this->authorizeReports($request);
+        $this->authorizeLegacyManagementSources($request);
 
         $against = $request->validate(['against' => ['nullable', 'in:previous,last_year']])['against'] ?? 'previous';
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfMonth());

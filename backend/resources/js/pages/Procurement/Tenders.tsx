@@ -5,6 +5,7 @@ import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
 import { apiRequest } from '@/lib/http';
 import TenderDocuments from './TenderDocuments';
+import TenderMail from './TenderMail';
 import { ProposalForm, type PortalTender, type Proposal, type TenderItem } from './SupplierTender';
 
 type Weights = { price: number; technical: number; delivery: number; warranty: number };
@@ -137,6 +138,7 @@ export default function Tenders() {
                 <button className={btn} onClick={()=>setShowPolicyHistory(v=>!v)}>{showPolicyHistory?text('إخفاء سجل السياسة','Hide policy history'):text('سجل السياسة','Policy history')}</button>
                 {showPolicyHistory&&<ApprovalHistory path={api+'/policy/history'} ar={ar} revision={revision} policy/>}
             </section>}
+            <TenderMail ar={ar} tender={active?.id??null} revision={revision} invalidateLink={()=>setInviteLink('')}/>
             {draft&&<section className={card}>
                 <div className="mb-4 flex justify-between"><h2 className="font-semibold">{editing?text('تعديل الطلب','Edit tender'):text('إنشاء طلب عروض','Create tender')}</h2><button className={btn} onClick={()=>setDraft(null)}>{text('إلغاء','Cancel')}</button></div>
                 <form onSubmit={saveDraft} className="space-y-4">

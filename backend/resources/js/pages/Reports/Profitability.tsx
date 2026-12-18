@@ -11,43 +11,47 @@ import { useMemo, useState } from 'react';
 type Row = {
     id: number;
     name: string;
-    quantity: number;
+    quantity: number | null;
+    unit: string | null;
     revenue: number;
     discounts: number;
-    cost: number;
-    profit: number;
+    cost: number | null;
+    profit: number | null;
     margin: number | null;
 };
 
 type Profitability = {
+    currency: string;
     dimension: 'product' | 'customer';
     rows: Row[];
-    totals: { quantity: number; revenue: number; cost: number; discounts: number; profit: number };
+    totals: { quantity: number | null; revenue: number; cost: number | null; discounts: number; profit: number | null };
     lines_without_cost: number;
 };
 
 export default function ProfitabilityReport() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
-    const currency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
+    const fallbackCurrency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
+    const fmt = (v: number | null) => v === null ? '—' : formatAmount(v);
 
     const [dimension, setDimension] = useState<'product' | 'customer'>('product');
     const [search, setSearch] = useState('');
     const [sort, setSort] = useState<'profit' | 'revenue' | 'margin'>('profit');
     const report = useReport<Profitability>('/api/reports/profitability?dimension=' + dimension, text('تعذّر تحميل التقرير.', 'The report could not be loaded.'));
     const data = report.data && report.data.dimension === dimension ? report.data : null;
+    const currency = data?.currency ?? fallbackCurrency;
 
     const rows = useMemo(() => {
         const needle = search.trim().toLowerCase();
 
         return [...(data?.rows ?? [])]
             .filter((row) => needle === '' || row.name.toLowerCase().includes(needle))
-            .sort((a, b) => (sort === 'margin' ? (b.margin ?? -Infinity) - (a.margin ?? -Infinity) : b[sort] - a[sort]));
+            .sort((a, b) => (b[sort] ?? -Infinity) - (a[sort] ?? -Infinity));
     }, [data, search, sort]);
 
-    const losing = (data?.rows ?? []).filter((row) => row.profit < 0);
-    const lossTotal = losing.reduce((sum, row) => sum + row.profit, 0);
-    const margin = data && data.totals.revenue > 0 ? (data.totals.profit / data.totals.revenue) * 100 : null;
+    const losing = (data?.rows ?? []).filter((row) => row.profit !== null && row.profit < 0);
+    const lossTotal = losing.reduce((sum, row) => sum + (row.profit ?? 0), 0);
+    const margin = data && data.totals.profit !== null && data.totals.revenue > 0 ? (data.totals.profit / data.totals.revenue) * 100 : null;
     const widest = Math.max(1, ...rows.map((row) => Math.abs(row.margin ?? 0)));
     const noun = dimension === 'product' ? text('منتج', 'product') : text('عميل', 'customer');
 
@@ -57,8 +61,8 @@ export default function ProfitabilityReport() {
         }
 
         downloadCsv('profitability-' + dimension + '-' + report.range.from + '-' + report.range.to + '.csv', [
-            [dimension === 'product' ? text('المنتج', 'Product') : text('العميل', 'Customer'), text('الكمية', 'Quantity'), text('المبيعات', 'Sales'), text('كلفة المواد', 'Material cost'), text('خصومات بعد البيع', 'Discounts after sale'), text('الربح', 'Profit'), text('الهامش %', 'Margin %')],
-            ...rows.map((row) => [row.name, row.quantity, row.revenue, row.cost, row.discounts, row.profit, row.margin]),
+            [dimension === 'product' ? text('المنتج', 'Product') : text('العميل', 'Customer'), text('الكمية', 'Quantity'), text('الوحدة', 'Unit'), text('المبيعات', 'Sales') + ' (' + currency + ')', text('كلفة المواد', 'Material cost'), text('خصومات بعد البيع', 'Discounts after sale'), text('الربح', 'Profit'), text('الهامش %', 'Margin %')],
+            ...rows.map((row) => [row.name, row.quantity, row.unit, row.revenue, row.cost, row.discounts, row.profit, row.margin]),
         ]);
     }
 
@@ -94,8 +98,8 @@ export default function ProfitabilityReport() {
                     <section className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         {[
                             { label: text('المبيعات', 'Sales'), value: formatAmount(data.totals.revenue), tone: '' },
-                            { label: text('كلفة المواد', 'Material cost'), value: formatAmount(data.totals.cost), tone: '' },
-                            { label: text('الربح', 'Profit'), value: formatAmount(data.totals.profit), tone: data.totals.profit >= 0 ? 'text-emerald-700' : 'text-red-700' },
+                            { label: text('كلفة المواد', 'Material cost'), value: fmt(data.totals.cost), tone: '' },
+                            { label: text('الربح', 'Profit'), value: fmt(data.totals.profit), tone: data.totals.profit === null ? '' : data.totals.profit >= 0 ? 'text-emerald-700' : 'text-red-700' },
                             { label: text('الهامش', 'Margin'), value: margin === null ? '—' : formatAmount(margin) + '%', tone: margin !== null && margin < 0 ? 'text-red-700' : '' },
                         ].map((card) => (
                             <div key={card.label} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">
@@ -153,11 +157,11 @@ export default function ProfitabilityReport() {
                                                 ? <Link href={'/app/parties/' + String(row.id)} className="text-[var(--ac-accent)] hover:underline">{row.name}</Link>
                                                 : (row.name || text('بدون اسم', 'No name'))}
                                         </td>
-                                        <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(row.quantity)}</td>
+                                        <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{fmt(row.quantity) + (row.unit ? ' ' + row.unit : '')}</td>
                                         <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(row.revenue)}</td>
-                                        <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(row.cost)}</td>
+                                        <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{fmt(row.cost)}</td>
                                         {dimension === 'customer' && <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{row.discounts > 0 ? formatAmount(row.discounts) : '—'}</td>}
-                                        <td dir="ltr" className={'px-3 py-2.5 text-end font-bold tabular-nums ' + (row.profit < 0 ? 'text-red-700' : 'text-emerald-700')}>{formatAmount(row.profit)}</td>
+                                        <td dir="ltr" className={'px-3 py-2.5 text-end font-bold tabular-nums ' + (row.profit === null ? 'text-[var(--ac-text-muted)]' : row.profit < 0 ? 'text-red-700' : 'text-emerald-700')}>{fmt(row.profit)}</td>
                                         <td className="px-4 py-2.5">
                                             <div className="flex items-center gap-2">
                                                 <div className="h-2 w-24 overflow-hidden rounded-full bg-[var(--ac-surface-soft)]">
@@ -175,11 +179,11 @@ export default function ProfitabilityReport() {
                             <tfoot className="border-t-2 border-[var(--ac-line)] bg-[var(--ac-surface-soft)] font-bold">
                                 <tr>
                                     <td className="px-4 py-2.5 text-start">{text('المجموع', 'Total')}</td>
-                                    <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(data.totals.quantity)}</td>
+                                    <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{fmt(data.totals.quantity)}</td>
                                     <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(data.totals.revenue)}</td>
-                                    <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(data.totals.cost)}</td>
+                                    <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{fmt(data.totals.cost)}</td>
                                     {dimension === 'customer' && <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(data.totals.discounts)}</td>}
-                                    <td dir="ltr" className={'px-3 py-2.5 text-end tabular-nums ' + (data.totals.profit < 0 ? 'text-red-700' : 'text-emerald-700')}>{formatAmount(data.totals.profit)}</td>
+                                    <td dir="ltr" className={'px-3 py-2.5 text-end tabular-nums ' + (data.totals.profit === null ? 'text-[var(--ac-text-muted)]' : data.totals.profit < 0 ? 'text-red-700' : 'text-emerald-700')}>{fmt(data.totals.profit)}</td>
                                     <td className="px-4 py-2.5" dir="ltr">{margin === null ? '—' : formatAmount(margin) + '%'}</td>
                                 </tr>
                             </tfoot>
@@ -187,8 +191,8 @@ export default function ProfitabilityReport() {
                     </section>
 
                     <p className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-xs leading-6 text-[var(--ac-text-muted)]">
-                        {text('الربح هنا = المبيعات (بعد الخصم، قبل الضريبة) ناقص كلفة المواد للكمية المباعة. لا تدخل الأجور والمصاريف، فهي في «قائمة الدخل».', 'Profit here = sales (after discount, before tax) less the cost of the materials sold. Wages and expenses are not in it; they are in the income statement.')}
-                        {data.lines_without_cost > 0 && <span className="mt-1 block font-semibold text-amber-800">{text(data.lines_without_cost + ' من البنود بلا كلفة مسجّلة، فربحها قد يكون أعلى من الواقع.', data.lines_without_cost + ' lines have no recorded cost, so their profit may be overstated.')}</span>}
+                        {text('الربح هنا = المبيعات (بعد الخصم، قبل الضريبة) ناقص كلفة المواد للكمية المباعة. لا تدخل الأجور والمصاريف، فهي في «قائمة الدخل». لا تجمع الكميات عبر المنتجات أو الوحدات المختلفة.', 'Profit here = sales (after discount, before tax) less the cost of the materials sold. Wages and expenses are not in it; they are in the income statement. Quantities are not totaled across products or mixed units.')}
+                        {data.lines_without_cost > 0 && <span className="mt-1 block font-semibold text-amber-800">{text(data.lines_without_cost + ' من البنود بلا تكلفة مثبتة؛ لا يعرض ربحها ولا مجموع الربح الناقص.', data.lines_without_cost + ' lines lack evidenced costs; their profit and incomplete total profit are unavailable.')}</span>}
                     </p>
                 </>
             )}
