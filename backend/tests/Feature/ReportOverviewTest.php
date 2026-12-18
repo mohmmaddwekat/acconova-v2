@@ -695,7 +695,7 @@ class ReportOverviewTest extends TestCase
 
     public function test_legacy_profit_does_not_assume_missing_or_future_material_costs(): void
     {
-        $this->signIn();
+        $organization = $this->signIn();
         $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
         ProductionCostPeriod::create([
             'product_id' => $product->id, 'period' => '2026-06-01', 'quantity_produced' => '100',
@@ -707,6 +707,7 @@ class ReportOverviewTest extends TestCase
             ->assertJsonPath('data.totals.cost_of_goods', 60)
             ->assertJsonPath('data.totals.gross_profit', 40);
         // A second line with unknown cost in the same product/month must not be masked by the first line's positive cost.
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
         $this->sale($product, 'S-2', 'issued', '2026-05-31', 100, 10, 0);
         $this->getJson('/api/reports/income-statement'.$range)->assertOk()
             ->assertJsonPath('data.totals.revenue', 200)

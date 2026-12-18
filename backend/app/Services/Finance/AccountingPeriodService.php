@@ -132,6 +132,7 @@ class AccountingPeriodService
             'unposted_count' => count($unposted),
             'receivables' => $receivables,
             'payables' => $payables,
+            'reconciliation_unavailable_reason' => $reconciliation['unavailable_reason'],
             'bank_unmatched' => $bank,
             'ready' => $unposted === [] && $receivables['matches'] && $payables['matches'] && $bank === 0,
         ];
@@ -187,11 +188,15 @@ class AccountingPeriodService
     }
 
     /**
-     * @param  array<string, mixed>  $side
-     * @return array{matches: bool, difference: float, parties: int}
+     * @param  array<string, mixed>|null  $side
+     * @return array{matches: bool, difference: float|null, parties: int|null}
      */
-    private function summarize(array $side): array
+    private function summarize(?array $side): array
     {
+        if ($side === null) {
+            return ['matches' => false, 'difference' => null, 'parties' => null];
+        }
+
         return [
             'matches' => (bool) $side['matches'],
             'difference' => (float) $side['difference'],

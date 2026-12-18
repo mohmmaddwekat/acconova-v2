@@ -158,6 +158,7 @@ export default function ReportsIndex() {
             icon: ShoppingBag,
             links: [
                 { title: text('استلام وفوترة أوامر الشراء', 'Purchase order receiving & invoicing'), question: text('ما الالتزامات المفتوحة والطلبات المتأخرة والمستلمة دون فواتير؟', 'What is still awaiting receipt, overdue, or received but not invoiced?'), href: '/app/reports/order-flow/purchases', visible: canViewReports && allowed('operations.purchase_orders.view') },
+                { title: text('العقود والالتزامات والتجديد', 'Contracts, obligations & renewal'), question: text('أي عقود تنتهي أو التزامات تتأخر؟', 'Which contracts expire or have overdue obligations?'), href: '/app/reports/procurement-contracts', visible: canViewReports && allowed('finance.contracts.view') && allowed('reports.contracts.view') },
                 { title: text('أداء المناقصات والموردين', 'Tender & supplier participation'), question: text('كم طلباً ترسّى؟ وما نسبة استجابة الموردين والفرق عن الميزانية؟', 'How many tenders were awarded, supplier response rates and budget variances?'), href: '/app/reports/procurement', visible: canViewReports && canTenders },
             ],
         },
