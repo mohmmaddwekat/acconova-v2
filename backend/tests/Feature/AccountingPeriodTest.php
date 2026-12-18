@@ -100,6 +100,19 @@ class AccountingPeriodTest extends TestCase
         $this->postJson('/api/accounting-periods/2026-09/close', ['acknowledge_open_items' => true])->assertOk()->assertJsonPath('data.closed', true);
     }
 
+    public function test_unavailable_multicurrency_reconciliation_does_not_mark_month_ready(): void
+    {
+        $this->issuedInvoice('2026-09-20');
+        $this->issuedInvoice('2026-09-21', 'USD');
+
+        $this->getJson('/api/accounting-periods/2026-09')->assertOk()
+            ->assertJsonPath('data.ready', false)
+            ->assertJsonPath('data.reconciliation_unavailable_reason', 'multiple_currencies')
+            ->assertJsonPath('data.receivables.difference', null)
+            ->assertJsonPath('data.payables.matches', false);
+        $this->postJson('/api/accounting-periods/2026-09/close')->assertUnprocessable()->assertJsonValidationErrors('review');
+    }
+
     public function test_the_current_month_cannot_be_closed(): void
     {
         $this->postJson('/api/accounting-periods/2026-12/close', ['acknowledge_open_items' => true])
@@ -118,7 +131,7 @@ class AccountingPeriodTest extends TestCase
         $this->postJson('/api/accounting-periods/2026-09/reopen', ['reason' => 'Because I can'])->assertForbidden();
     }
 
-    private function draftInvoice(string $date): int
+    private function draftInvoice(string $date, string $currency = 'ILS'): int
     {
         return (int) $this->postJson('/api/finance/documents', [
             'kind' => 'sale_invoice',
@@ -127,7 +140,7 @@ class AccountingPeriodTest extends TestCase
             'due_date' => $date,
             'activity_type' => 'services',
             'market_type' => 'local',
-            'currency' => 'ILS',
+            'currency' => $currency,
             'exchange_rate' => '1',
             'shipping_total' => '0',
             'lines' => [[
@@ -142,9 +155,9 @@ class AccountingPeriodTest extends TestCase
         ])->assertCreated()->json('data.id');
     }
 
-    private function issuedInvoice(string $date): int
+    private function issuedInvoice(string $date, string $currency = 'ILS'): int
     {
-        $id = $this->draftInvoice($date);
+        $id = $this->draftInvoice($date, $currency);
         $this->postJson("/api/finance/documents/{$id}/issue", ['acknowledge_warnings' => true])->assertOk();
 
         return $id;
