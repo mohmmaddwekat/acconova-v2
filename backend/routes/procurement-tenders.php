@@ -39,6 +39,7 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::post('/{tender}/cancel', [TenderController::class, 'cancel'])->whereNumber('tender');
     Route::post('/{tender}/invite', [TenderController::class, 'invite'])->whereNumber('tender');
     Route::post('/{tender}/offers/{invitation}', [TenderController::class, 'recordOffer'])->whereNumber(['tender', 'invitation']);
+    Route::get('/{tender}/offers/{invitation}/attachment', [TenderController::class, 'downloadOfferAttachment'])->whereNumber(['tender', 'invitation'])->middleware('throttle:30,1');
     Route::patch('/{tender}/offers/{invitation}/score', [TenderController::class, 'score'])->whereNumber(['tender', 'invitation']);
     Route::post('/{tender}/award', [TenderController::class, 'award'])->whereNumber('tender');
     Route::post('/{tender}/purchase-order', [TenderController::class, 'convert'])->whereNumber('tender');
