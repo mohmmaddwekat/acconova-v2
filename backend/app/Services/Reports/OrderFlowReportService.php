@@ -15,14 +15,14 @@ final class OrderFlowReportService
 {
     public function __construct(private readonly TenantContext $tenant) {}
 
-    public function forRange(string $kind, CarbonImmutable $from, CarbonImmutable $to): array
+    public function forRange(string $kind, CarbonImmutable $from, CarbonImmutable $to, bool $includeRows = true): array
     {
         $organization = $this->tenant->id();
         $today = today()->toDateString();
         $cohort = DB::table('trade_documents as d')
             ->where('d.organization_id', $organization)
             ->where('d.kind', $kind)
-            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()]);
+            ->where('d.issue_date', '>=', $from->toDateString())->where('d.issue_date', '<', $to->addDay()->toDateString());
 
         $statuses = (clone $cohort)->selectRaw('d.status, count(*) as orders')
             ->groupBy('d.status')->pluck('orders', 'status')
@@ -36,7 +36,7 @@ final class OrderFlowReportService
             })
             ->where('l.organization_id', $organization)
             ->where('order_doc.kind', $kind)
-            ->whereBetween('order_doc.issue_date', [$from->toDateString(), $to->toDateString()])
+            ->where('order_doc.issue_date', '>=', $from->toDateString())->where('order_doc.issue_date', '<', $to->addDay()->toDateString())
             ->groupBy('l.trade_document_id')
             ->selectRaw('l.trade_document_id, count(*) as line_count')
             ->selectRaw('sum(l.quantity * l.unit_price) as ordered_value')
@@ -68,14 +68,14 @@ final class OrderFlowReportService
                 'uninvoiced_value' => round((float) $row->uninvoiced_value, 4),
             ])->values();
 
-        $rows = (clone $active)
+        $rows = $includeRows ? (clone $active)
             ->leftJoin('parties as party', function ($join): void {
                 $join->on('party.id', '=', 'd.party_id')->on('party.organization_id', '=', 'd.organization_id');
             })
             ->select('d.id', 'd.number', 'd.status', 'd.issue_date', 'd.expected_on', 'd.currency', 'party.name', 'party.company_name')
             ->addSelect('line_totals.line_count', 'line_totals.awaiting_lines', 'line_totals.uninvoiced_lines', 'line_totals.ordered_value', 'line_totals.awaiting_value', 'line_totals.uninvoiced_value')
             ->orderByRaw('case when coalesce(line_totals.awaiting_lines, 0) > 0 and d.expected_on < ? then 0 when coalesce(line_totals.uninvoiced_lines, 0) > 0 then 1 when coalesce(line_totals.awaiting_lines, 0) > 0 then 2 else 3 end', [$today])
-            ->orderByDesc('d.id')->limit(501)->get();
+            ->orderByDesc('d.id')->limit(501)->get() : collect();
 
         return [
             'from' => $from->toDateString(),

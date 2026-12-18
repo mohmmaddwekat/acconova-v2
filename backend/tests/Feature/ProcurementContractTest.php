@@ -77,6 +77,74 @@ final class ProcurementContractTest extends TestCase
         $this->postJson('/api/procurement/contracts', $payload)->assertNotFound();
     }
 
+    public function test_independent_activation_policy_history_and_stale_requests(): void
+    {
+        [$owner, $organization, $supplier] = $this->workspace('Policy');
+        $reviewer = User::factory()->create();
+        $organization->users()->attach($reviewer->id, ['role' => 'admin']);
+        $api = '/api/procurement/contracts';
+        $this->patchJson($api.'/policy', ['activation_required' => true, 'reason' => 'Independent review'])->assertOk();
+        $payload = [
+            'supplier_id' => $supplier, 'title' => 'Test agreement', 'value' => '250',
+            'starts_on' => today()->toDateString(), 'ends_on' => today()->addDays(60)->toDateString(),
+            'notice_days' => 10,
+        ];
+        $id = (int) $this->postJson($api, $payload)->assertCreated()->json('data.id');
+        $path = $api.'/'.$id;
+        $transition = ['status' => 'active', 'reason' => 'Ready'];
+        $this->postJson($path.'/transition', $transition)->assertAccepted()->assertJsonPath('approval_pending', true);
+        $first = $this->getJson($api)->assertOk()->assertJsonPath('data.0.status', 'draft')->json('data.0.pending_approval.id');
+        $decision = ['decision' => 'approved', 'reason' => 'Reviewed terms'];
+        $this->postJson($path.'/approvals/'.$first.'/review', $decision)->assertForbidden();
+        $this->postJson($path.'/transition', $transition)->assertUnprocessable();
+
+        $this->patchJson($path, array_replace($payload, ['value' => '300']))->assertOk();
+        $this->assertDatabaseHas('procurement_contract_approvals', ['id' => $first, 'status' => 'superseded']);
+        $this->actingAs($reviewer)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->postJson($path.'/approvals/'.$first.'/review', $decision)->assertUnprocessable();
+
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->postJson($path.'/transition', $transition)->assertAccepted();
+        $second = $this->getJson($api)->assertOk()->json('data.0.pending_approval.id');
+        $this->postJson($path.'/obligations', ['title' => 'Inspect delivery', 'due_on' => today()->toDateString()])->assertCreated();
+        $this->assertDatabaseHas('procurement_contract_approvals', ['id' => $second, 'status' => 'superseded']);
+        $this->postJson($path.'/transition', $transition)->assertAccepted();
+        $third = $this->getJson($api)->assertOk()->json('data.0.pending_approval.id');
+
+        [$foreignUser, $foreign] = $this->workspace('Foreign policy');
+        $this->getJson($api)->assertOk()->assertJsonPath('activation_required', false);
+        $this->postJson($path.'/approvals/'.$third.'/review', $decision)->assertNotFound();
+        $this->getJson($path.'/history')->assertNotFound();
+
+        $this->actingAs($reviewer)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->postJson($path.'/approvals/'.$third.'/review', ['decision' => 'rejected', 'reason' => 'Needs revision'])->assertOk();
+        $this->assertDatabaseHas('procurement_contracts', ['id' => $id, 'status' => 'draft']);
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->postJson($path.'/transition', $transition)->assertAccepted();
+        $fourth = $this->getJson($api)->assertOk()->json('data.0.pending_approval.id');
+        $this->patchJson($api.'/policy', ['activation_required' => false, 'reason' => 'Policy changed'])->assertOk();
+        $this->assertDatabaseHas('procurement_contract_approvals', ['id' => $fourth, 'status' => 'superseded']);
+        $this->patchJson($api.'/policy', ['activation_required' => true, 'reason' => 'Review restored'])->assertOk();
+        $this->postJson($path.'/transition', $transition)->assertAccepted();
+        $fifth = $this->getJson($api)->assertOk()->json('data.0.pending_approval.id');
+        $this->actingAs($reviewer)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->postJson($path.'/approvals/'.$fifth.'/review', $decision)->assertOk();
+        $this->postJson($path.'/approvals/'.$fifth.'/review', $decision)->assertUnprocessable();
+        $this->assertDatabaseHas('procurement_contracts', ['id' => $id, 'status' => 'active', 'status_changed_by' => $reviewer->id]);
+        $this->assertDatabaseHas('procurement_contract_approvals', ['id' => $fifth, 'status' => 'approved', 'reviewed_by' => $reviewer->id]);
+        $this->getJson($path.'/history')->assertOk()->assertJsonPath('data.0.event', 'status_changed')
+            ->assertJsonFragment(['event' => 'draft_updated'])->assertJsonFragment(['event' => 'activation_rejected']);
+        $this->getJson($api.'/policy/history')->assertOk()->assertJsonCount(3, 'data');
+        $this->assertDatabaseCount('financial_documents', 0);
+
+        $employee = User::factory()->create();
+        $organization->users()->attach($employee->id, ['role' => 'employee']);
+        $this->actingAs($employee)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->getJson($path.'/history')->assertForbidden();
+        $this->patchJson($api.'/policy', ['activation_required' => false, 'reason' => 'Unauthorized'])->assertForbidden();
+        $this->postJson($path.'/approvals/'.$fifth.'/review', $decision)->assertForbidden();
+    }
+
     private function workspace(string $name): array
     {
         $user = User::factory()->create();

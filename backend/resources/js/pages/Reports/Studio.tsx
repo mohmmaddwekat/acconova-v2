@@ -44,6 +44,7 @@ type Feature = {
     title: string;
     title_ar: string;
     category: string;
+    runnable: boolean;
 };
 
 type Result = {
@@ -371,8 +372,6 @@ const columnLabels: Record<string, [string, string]> = {
     threshold: ['الحد', 'Threshold'],
     operator: ['المعامل', 'Operator'],
     valuation_method: ['طريقة التقييم', 'Valuation method'],
-    first_purchase_date: ['أول تاريخ شراء', 'First purchase date'],
-    latest_purchase_date: ['آخر تاريخ شراء', 'Latest purchase date'],
 };
 
 const valueLabels: Record<string, [string, string]> = {
@@ -906,6 +905,10 @@ export default function ReportStudio() {
         if (busy) {
             return;
         }
+        if (data.features.find(item => item.key === featureKey)?.runnable === false) {
+            setError(t('هذه أداة وليست تقريرًا مستقلًا؛ اختر تقريرًا فعليًا لتطبيق الأدوات عليه.', 'This is a tool, not a standalone report. Choose a calculated report first.'));
+            return;
+        }
 
         setBusy(true);
         setError('');
@@ -1311,6 +1314,10 @@ export default function ReportStudio() {
             return;
         }
 
+        if (data.features.find(item => item.key === (definition.feature ?? payload.feature))?.runnable === false) {
+            setError(t('هذه لقطة قديمة لملخص عام وليست نتيجة تقرير مستقل. شغّل تقريرًا فعليًا بدلًا منها.', 'This legacy snapshot contains a generic summary, not a standalone report result. Run a calculated report instead.'));
+            return;
+        }
         setResult(payload);
 
         if (definition.feature) {
@@ -2296,8 +2303,8 @@ export default function ReportStudio() {
                                 />
                                 <h2 className="text-xs font-bold text-[var(--ac-text)]">
                                     {t(
-                                        'كل الميزات الـ40',
-                                        'All 40 capabilities',
+                                        'التقارير القابلة للتشغيل',
+                                        'Calculated reports',
                                     )}
                                 </h2>
                             </div>
@@ -2320,7 +2327,7 @@ export default function ReportStudio() {
                             />
 
                             <div className="mt-3 max-h-[620px] space-y-1.5 overflow-auto pe-1">
-                                {filteredFeatures.map(
+                                {filteredFeatures.filter(item => item.runnable).map(
                                     item => {
                                         const Icon =
                                             categoryIcon[
@@ -2389,6 +2396,13 @@ export default function ReportStudio() {
                                     },
                                 )}
                             </div>
+                            {filteredFeatures.some(item => !item.runnable) && <div className="mt-4 border-t border-[var(--ac-line)] pt-3">
+                                <h3 className="text-xs font-bold">{t('أدوات العمل على التقارير', 'Report workspace tools')}</h3>
+                                <p className="my-2 text-xs leading-5 text-[var(--ac-text-muted)]">{t('هذه الأدوات ليست تقارير مستقلة. شغّل تقريرًا فعليًا ثم استخدم الأدوات المخصصة داخل الاستوديو أو منشئ التقارير؛ لا يُعرض ملخص مالي باسم الأداة.', 'These tools are not standalone reports. Run a calculated report first, then use the relevant controls in Studio or Report Builder. A generic financial summary is not presented as a tool result.')}</p>
+                                <ul className="grid gap-1 text-xs text-[var(--ac-text-muted)]">
+                                    {filteredFeatures.filter(item => !item.runnable).map(item => <li key={item.key}>{featureTitle(item, ar)}</li>)}
+                                </ul>
+                            </div>}
                         </section>
 
                         {data.presets.length > 0 && (
@@ -2469,7 +2483,7 @@ export default function ReportStudio() {
                                     className={button}
                                     disabled={
                                         busy
-                                        || ! feature
+                                        || ! feature?.runnable
                                     }
                                     onClick={() =>
                                         void run()

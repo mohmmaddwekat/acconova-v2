@@ -22,6 +22,18 @@ const names: Record<string, [string, string]> = {
     cash: ['الصندوق والسيولة', 'Cash box'], inventory: ['المخزون', 'Inventory'],
     production: ['الإنتاج', 'Production'], procurement: ['المشتريات والمناقصات', 'Procurement'],
     tenders_current: ['وضع المناقصات الحالي', 'Current tenders'], staff: ['الموظفون', 'Workforce'],
+    sales_order_flow: ['تنفيذ وفوترة أوامر البيع', 'Sales order fulfillment and billing'],
+    purchase_order_flow: ['استلام وفوترة أوامر الشراء', 'Purchase order receiving and billing'],
+    order_active_orders: ['الأوامر المعتمدة أو المنفذة', 'Confirmed or fulfilled orders'],
+    order_awaiting: ['أوامر تنتظر التنفيذ', 'Orders awaiting fulfillment'],
+    order_overdue: ['أوامر متأخرة', 'Overdue orders'],
+    order_without_expected_date: ['أوامر بلا موعد متوقع', 'Orders without expected date'],
+    order_uninvoiced: ['أوامر منفذة غير مفوترة بالكامل', 'Orders fulfilled but not fully billed'],
+    order_missing_lines: ['أوامر بلا بنود', 'Orders missing lines'],
+    order_ordered_value: ['قيمة الأوامر', 'Order value'],
+    order_awaiting_value: ['قيمة تنتظر التنفيذ', 'Awaiting fulfillment value'],
+    order_overdue_value: ['قيمة متأخرة', 'Overdue value'],
+    order_uninvoiced_value: ['قيمة منفذة غير مفوترة', 'Fulfilled unbilled value'],
     invoice_count: ['عدد الفواتير', 'Invoice count'], invoiced_total: ['إجمالي الفواتير', 'Invoiced total'],
     overdue_count: ['عدد الفواتير المتأخرة', 'Overdue invoices'], overdue_balance: ['المبلغ المتأخر', 'Overdue balance'],
     cash_opening: ['رصيد افتتاحي', 'Opening balance'], cash_incoming: ['المقبوض', 'Incoming'],
@@ -45,6 +57,10 @@ const signalLabels: Record<string, [string, string, string, string]> = {
     negative_cash_box: ['رصيد الصندوق المسجل سالب', 'Negative recorded cash-box balance', 'طابق السجلات مع النقد الفعلي وأرصدة الافتتاح قبل اتخاذ قرار.', 'Reconcile records to physical cash and opening balances before deciding.'],
     stockouts: ['أصناف نافدة', 'Stockouts', 'راجع الطلب والمخزون المتاح ومواعيد التوريد لتجنب فقد المبيعات.', 'Review demand, available inventory and supplier lead times to avoid lost sales.'],
     low_stock: ['مخزون منخفض', 'Low stock', 'راجع نقطة إعادة الطلب والتوريد والأصناف ذات الأولوية.', 'Review reorder levels, supply and priority items.'],
+    overdue_orders: ['أوامر تجاوزت موعد التنفيذ', 'Orders past expected date', 'راجع الأوامر المتأخرة وموعد التوريد أو التسليم وأسباب التأخير المثبتة.', 'Inspect overdue orders, receipt or delivery dates and documented causes.'],
+    uninvoiced_orders: ['تنفيذ غير مفوتر بالكامل', 'Fulfilled orders not fully billed', 'طابق الكميات المنفذة مع الفواتير وراجع الأوامر قبل إنشاء فاتورة.', 'Reconcile fulfilled quantities to invoices and review orders before creating an invoice.'],
+    orders_missing_date: ['مواعيد تنفيذ ناقصة', 'Missing expected dates', 'حدد مواعيد الاستلام أو التسليم لتقييم خطر التأخير.', 'Record receipt or delivery dates before assessing delay risk.'],
+    orders_missing_lines: ['بيانات بنود ناقصة', 'Missing order lines', 'راجع الأوامر دون بنود؛ قيمها ليست دليلًا على عدم وجود التزام.', 'Review orders without lines; their values do not prove a commitment is absent.'],
     expired_tenders: ['مناقصات تجاوزت موعدها', 'Open tenders past deadline', 'راجع إغلاق المناقصات أو تمديدها حسب سياسة المشتريات.', 'Review closing or extending tenders under purchasing policy.'],
 };
 const scenarioLabels: Record<Scenario['type'], [string, string, string, string]> = {
@@ -64,6 +80,8 @@ const notes: Record<string, string> = {
     staff: 'أعداد الموظفين حاليًا فقط، دون معلومات فردية أو رواتب أو استنتاجات عن الإنتاجية.',
     procurement: 'عدد المناقصات المنشأة؛ لا يشمل محتويات العروض المغلقة أو تفاصيل الموردين.',
     tenders_current: 'المناقصات المفتوحة حاليًا والمفتوحة التي تجاوزت موعدها.',
+    sales_order_flow: 'الحالة الحالية لأوامر البيع الصادرة في الفترة المحددة، لا حالة تاريخية. تستبعد المسودات والملغاة؛ القيم حسب أسعار البنود ولا تعني إيرادًا أو نقدًا أو ربحًا.',
+    purchase_order_flow: 'الحالة الحالية لأوامر الشراء الصادرة في الفترة المحددة، لا حالة تاريخية. تستبعد المسودات والملغاة؛ القيم حسب أسعار البنود ولا تعني تكلفة أو نقدًا أو ربحًا.',
 };
 
 const surface = 'rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)]';

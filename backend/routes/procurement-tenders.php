@@ -41,6 +41,10 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::get('/', [ContractController::class, 'index']);
     Route::post('/', [ContractController::class, 'store']);
     Route::patch('/{contract}', [ContractController::class, 'update'])->whereNumber('contract');
+    Route::patch('/policy', [ContractController::class, 'policy']);
+    Route::get('/policy/history', [ContractController::class, 'policyHistory']);
+    Route::get('/{contract}/history', [ContractController::class, 'history'])->whereNumber('contract');
+    Route::post('/{contract}/approvals/{approval}/review', [ContractController::class, 'review'])->whereNumber(['contract', 'approval']);
     Route::post('/{contract}/transition', [ContractController::class, 'transition'])->whereNumber('contract');
     Route::post('/{contract}/obligations', [ContractController::class, 'addObligation'])->whereNumber('contract');
     Route::patch('/{contract}/obligations/{obligation}', [ContractController::class, 'resolveObligation'])->whereNumber(['contract', 'obligation']);
