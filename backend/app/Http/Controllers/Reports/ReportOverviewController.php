@@ -11,6 +11,7 @@ use App\Services\Reports\CashBoxAuditService;
 use App\Services\Reports\CashBoxReportService;
 use App\Services\Reports\ElectricityExpenseReportService;
 use App\Services\Reports\IncomeStatementService;
+use App\Services\Reports\LegacyReportCurrencyGuard;
 use App\Services\Reports\PhysicalCashService;
 use App\Services\Reports\SalesReportService;
 use App\Tenancy\TenantContext;
@@ -33,6 +34,7 @@ class ReportOverviewController extends Controller
         PartyBalanceSummary $balances,
     ): JsonResponse {
         $this->authorizeReports($request);
+        $this->authorizeLegacyManagementSources($request);
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfMonth());
 
@@ -40,6 +42,11 @@ class ReportOverviewController extends Controller
         $previousTo = $from->subDay();
         $previousFrom = $previousTo->subDays($days - 1);
 
+        return DB::transaction(fn () => $this->overviewSnapshot($from, $to, $previousFrom, $previousTo, $statements, $balances));
+    }
+
+    private function overviewSnapshot(CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $previousFrom, CarbonImmutable $previousTo, IncomeStatementService $statements, PartyBalanceSummary $balances): JsonResponse
+    {
         $current = $statements->forRange($from, $to)['totals'];
         $previous = $statements->forRange($previousFrom, $previousTo)['totals'];
 
@@ -48,6 +55,8 @@ class ReportOverviewController extends Controller
         $cash = fn (CarbonImmutable $start, CarbonImmutable $end): float => (float) DB::table('cash_movements')
             ->where('organization_id', $organizationId)
             ->where('status', 'posted')
+            ->whereNull('reversal_of_id')
+            ->where(fn ($q) => $q->where('method', '!=', 'check')->orWhereIn('check_status', ['pending', 'cleared']))
             ->whereBetween('movement_date', [$start->toDateString(), $end->toDateString()])
             ->selectRaw("coalesce(sum(case when direction = 'incoming' then amount else -amount end), 0) as net")
             ->value('net');
@@ -65,6 +74,7 @@ class ReportOverviewController extends Controller
 
         return response()->json([
             'data' => [
+                'currency' => strtoupper((string) (app(TenantContext::class)->organization()->preferences['currency'] ?? 'ILS')),
                 'from' => $from->toDateString(),
                 'to' => $to->toDateString(),
                 'previous_from' => $previousFrom->toDateString(),
@@ -154,11 +164,17 @@ class ReportOverviewController extends Controller
     public function incomeStatement(Request $request, IncomeStatementService $statements): JsonResponse
     {
         $this->authorizeReports($request);
+        $this->authorizeLegacyManagementSources($request);
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
         abort_if($from->diffInMonths($to) > 36, 422, 'The period is limited to 36 months.');
 
+        return DB::transaction(fn () => $this->incomeSnapshot($request, $from, $to, $statements));
+    }
+
+    private function incomeSnapshot(Request $request, CarbonImmutable $from, CarbonImmutable $to, IncomeStatementService $statements): JsonResponse
+    {
         $data = $statements->forRange($from, $to);
         $organizationId = app(TenantContext::class)->id();
         $invoices = DB::table('financial_documents')
@@ -200,17 +216,18 @@ class ReportOverviewController extends Controller
     public function profitability(Request $request, IncomeStatementService $statements): JsonResponse
     {
         $this->authorizeReports($request);
+        $this->authorizeLegacyManagementSources($request);
 
         $dimension = $request->validate(['dimension' => ['nullable', 'in:product,customer']])['dimension'] ?? 'product';
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
-        return response()->json(['data' => [
+        return DB::transaction(fn () => response()->json(['data' => [
             'dimension' => $dimension,
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             ...$statements->profitBy($dimension, $from, $to),
-        ]]);
+        ]]));
     }
 
     public function sales(Request $request, SalesReportService $sales): JsonResponse
@@ -229,8 +246,15 @@ class ReportOverviewController extends Controller
     public function aging(Request $request, PartyBalanceOverview $overview): JsonResponse
     {
         $this->authorizeReports($request);
+        $this->authorizeLegacyManagementSources($request, false);
 
         $side = $request->validate(['side' => ['nullable', 'in:customer,supplier']])['side'] ?? 'customer';
+        return DB::transaction(fn () => $this->agingSnapshot($side, $overview));
+    }
+
+    private function agingSnapshot(string $side, PartyBalanceOverview $overview): JsonResponse
+    {
+        $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency(false);
         $customers = $side === 'customer';
 
         $rows = collect($overview->agedRows(true, true, true))
@@ -249,6 +273,7 @@ class ReportOverviewController extends Controller
 
         return response()->json(['data' => [
             'side' => $side,
+            'currency' => $currency,
             'as_of' => CarbonImmutable::today()->toDateString(),
             'rows' => $rows,
             'totals' => [

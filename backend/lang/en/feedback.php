@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'legacy_report_currency_unavailable' => 'The legacy management report is unavailable for this organization because different currencies exist without reliable historical cost and balance currency data. Use the currency-specific ledger reports.',
     'unexpected' => 'Something went wrong. Please try again.',
     'server' => 'An internal server error occurred. It has been logged automatically.',
     'session' => 'Your session has expired. Please sign in again.',

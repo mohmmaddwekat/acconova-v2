@@ -1,4 +1,4 @@
-import { apiRequest } from '@/lib/http';
+import { apiRequest, ApiError } from '@/lib/http';
 import { periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
 import { useEffect, useState } from 'react';
 
@@ -30,9 +30,9 @@ export function useReport<T>(path: string, failure: string, firstPeriod: Exclude
 
         apiRequest<{ data: T }>(path + separator + 'from=' + range.from + '&to=' + range.to, { signal: controller.signal })
             .then((response) => { if (!controller.signal.aborted) setData(response.data); })
-            .catch(() => {
+            .catch((error) => {
                 if (! controller.signal.aborted) {
-                    setError(failure);
+                    setError(error instanceof ApiError && error.fieldErrorCodes.currency?.includes('legacy_report_currency_unavailable') ? (error.errors.currency?.[0] ?? failure) : failure);
                 }
             })
             .finally(() => {
