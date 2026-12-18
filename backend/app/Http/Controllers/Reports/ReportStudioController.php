@@ -26,7 +26,7 @@ class ReportStudioController extends Controller
     ];
 
     private const CURRENCY_FEATURES = [
-        'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center',
+        'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center', 'variance-analysis',
     ];
 
     private const STOCK_EVIDENCE_FEATURES = ['inventory-movement', 'inventory-turnover'];
@@ -164,7 +164,7 @@ class ReportStudioController extends Controller
 
         // Older financial calculations have no complete currency provenance.
         // Until individually converted, never sum known mixed-currency records.
-        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement', 'inventory-turnover', 'supplier-delivery-quality'], true)) {
+        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement', 'inventory-turnover', 'supplier-delivery-quality', 'production-material-variance', 'staff-payroll-activity'], true)) {
             $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency(false);
             if (DB::table('financial_documents')->where('organization_id', app(TenantContext::class)->id())
                 ->whereIn('kind', ['sale_credit_note', 'purchase_credit_note'])
@@ -179,7 +179,7 @@ class ReportStudioController extends Controller
 
         $result = match ($feature) {
             'period-comparison' => $this->periodComparison($from, $to, $data['comparison_mode'] ?? 'previous_period', $data['currency'] ?? null),
-            'variance-analysis' => $this->varianceAnalysis($from, $to),
+            'variance-analysis' => $this->varianceAnalysis($from, $to, $data['currency'] ?? null),
             'profitability-explorer' => $this->profitability($from, $to, $data['dimension'] ?? 'customer'),
             'margin-leakage' => $this->marginLeakage($from, $to),
             'customer-profitability' => $this->profitability($from, $to, 'customer'),
@@ -193,6 +193,8 @@ class ReportStudioController extends Controller
             'inventory-movement' => $this->inventoryMovement($from, $to),
             'dead-stock' => $this->deadStock($to),
             'inventory-turnover' => $this->inventoryTurnover($from, $to),
+            'production-material-variance' => $this->productionMaterialVariance($from, $to),
+            'staff-payroll-activity' => $this->staffPayrollActivity($from, $to),
             'stock-valuation' => $this->stockValuation($to),
             'purchase-price-variance' => $this->purchasePriceVariance($from, $to, $data['currency'] ?? null),
             'supplier-performance' => $this->supplierPerformance($from, $to, $data['currency'] ?? null),
@@ -942,69 +944,65 @@ class ReportStudioController extends Controller
         ];
     }
 
-    private function varianceAnalysis(Carbon $from, Carbon $to): array
+    private function varianceAnalysis(Carbon $from, Carbon $to, ?string $currency): array
     {
         $org = app(TenantContext::class)->id();
-        $actualSales = $this->salesTotal($from, $to);
-        $salesTarget = (float) (DB::table('kpi_targets')
-            ->where('organization_id', $org)
-            ->where('metric', 'sales')
-            ->where('active', true)
-            ->value('target_value') ?? 0);
+        $currency = SalesReportCurrency::resolve($currency);
+        $start = $from->copy()->startOfMonth()->toDateString();
+        $until = $to->copy()->addDay()->toDateString();
+        $budgets = DB::table('department_budgets as budget')
+            ->join('departments as department', function ($join): void {
+                $join->on('department.id', '=', 'budget.department_id')->on('department.organization_id', '=', 'budget.organization_id');
+            })
+            ->where('budget.organization_id', $org)->where('budget.currency', $currency)
+            ->where('budget.month', '>=', $start)->where('budget.month', '<', $until)
+            ->orderBy('budget.month')->orderBy('department.name')
+            ->get(['budget.department_id', 'budget.month', 'budget.amount', 'department.name']);
+        // This matches the existing department spending-control basis: the
+        // recorded face value of outgoing vouchers, not cash cleared at bank
+        // or accounting expenses. Include pending commitments but not bounced,
+        // cancelled, reversed, draft or reversal vouchers.
+        $spending = DB::table('cash_movements')
+            ->where('organization_id', $org)->where('currency', $currency)
+            ->where('direction', 'outgoing')->where('status', 'posted')->whereNull('reversal_of_id')
+            ->where('movement_date', '>=', $start)->where('movement_date', '<', $until)
+            ->where(function ($query): void {
+                $query->where('method', '!=', 'check')->orWhereNull('check_status')->orWhereNotIn('check_status', ['bounced', 'cancelled']);
+            })
+            ->selectRaw('department_id, substr(movement_date, 1, 7) as period, SUM(amount) as total')
+            ->groupBy('department_id')->groupByRaw('substr(movement_date, 1, 7)')
+            ->get()->keyBy(fn ($row): string => $row->department_id.':'.$row->period);
+        $rows = $budgets->map(function ($budget) use ($spending, $to, $currency): array {
+            $month = Carbon::parse($budget->month)->startOfMonth();
+            $end = $month->copy()->endOfMonth();
+            $through = $end->lt($to) ? $end : $to;
+            $value = (float) $budget->amount;
+            $actual = (float) ($spending->get($budget->department_id.':'.$month->format('Y-m'))->total ?? 0);
 
-        $actualPurchases = (float) DB::table('financial_documents')
-            ->where('organization_id', $org)
-            ->where('kind', 'purchase_invoice')
-            ->whereNotIn('status', ['draft', 'voided', 'superseded'])
-            ->whereBetween('issue_date', [$from, $to])
-            ->sum('total');
-
-        $budget = (float) DB::table('department_budgets')
-            ->where('organization_id', $org)
-            ->whereBetween('month', [
-                $from->copy()->startOfMonth()->toDateString(),
-                $to->copy()->startOfMonth()->toDateString(),
-            ])
-            ->sum('amount');
-
-        $salesVariance = $actualSales - $salesTarget;
-        $budgetVariance = $budget - $actualPurchases;
+            return [
+                'department' => $budget->name,
+                'period' => $month->format('Y-m'),
+                'period_from' => $month->toDateString(),
+                'period_to' => $through->toDateString(),
+                'currency' => $currency,
+                'monthly_budget' => $value,
+                'recorded_outgoing' => $actual,
+                'unused_budget_before_other_commitments' => $value - $actual,
+                'budget_usage_percent' => $value > 0 ? $actual / $value * 100 : null,
+            ];
+        });
+        $currencies = DB::table('department_budgets')->where('organization_id', $org)->distinct()->pluck('currency')
+            ->push(SalesReportCurrency::resolve(null))->filter(fn ($code): bool => is_string($code) && preg_match('/^[A-Z]{3}$/D', $code) === 1)
+            ->unique()->sort()->values()->all();
 
         return [
-            'columns' => [
-                'metric',
-                'actual',
-                'budget',
-                'target',
-                'variance',
-                'variance_percent',
-            ],
-            'rows' => [
-                [
-                    'metric' => 'Sales',
-                    'actual' => $actualSales,
-                    'budget' => null,
-                    'target' => $salesTarget,
-                    'variance' => $salesVariance,
-                    'variance_percent' => $salesTarget == 0.0
-                        ? null
-                        : ($salesVariance / abs($salesTarget)) * 100,
-                ],
-                [
-                    'metric' => 'Purchases',
-                    'actual' => $actualPurchases,
-                    'budget' => $budget,
-                    'target' => null,
-                    'variance' => $budgetVariance,
-                    'variance_percent' => $budget == 0.0
-                        ? null
-                        : ($budgetVariance / abs($budget)) * 100,
-                ],
-            ],
+            'columns' => ['department', 'period', 'period_from', 'period_to', 'currency', 'monthly_budget', 'recorded_outgoing', 'unused_budget_before_other_commitments', 'budget_usage_percent'],
+            'rows' => $rows,
+            'available_currencies' => $currencies,
             'meta' => [
-                'largest_variance_metric' => abs($salesVariance) >= abs($budgetVariance)
-                    ? 'Sales'
-                    : 'Purchases',
+                'currency' => $currency,
+                'basis' => 'monthly_budget_against_recorded_outgoing_voucher_face_value_not_actual_cash',
+                'coverage' => 'each_selected_month_starts_at_first_day_excludes_unbudgeted_departments_and_open_orders',
             ],
         ];
     }
@@ -1834,6 +1832,147 @@ class ReportStudioController extends Controller
             'columns' => ['product', 'opening_stock', 'closing_stock', 'sold_quantity', 'average_inventory_quantity', 'unit_turnover', 'days_on_hand'],
             'rows' => $rows,
             'meta' => ['basis' => 'gross_stock_sale_units_by_product_over_opening_closing_average_not_monetary_cogs'],
+        ];
+    }
+
+    private function productionMaterialVariance(Carbon $from, Carbon $to): array
+    {
+        $org = app(TenantContext::class)->id();
+        $outputs = DB::table('production_run_outputs as output')
+            ->join('production_runs as run', function ($join): void {
+                $join->on('run.id', '=', 'output.production_run_id')->on('run.organization_id', '=', 'output.organization_id');
+            })
+            ->join('products as product', function ($join): void {
+                $join->on('product.id', '=', 'output.product_id')->on('product.organization_id', '=', 'output.organization_id');
+            })
+            ->where('output.organization_id', $org)
+            ->whereIn('run.status', ['posted', 'partially_reversed'])
+            ->whereNull('run.deleted_at')->whereNull('output.reversed_at')
+            ->whereNotNull('output.posted_movement_id')
+            ->where('run.occurred_on', '>=', $from->toDateString())
+            ->where('run.occurred_on', '<', $to->copy()->addDay()->toDateString())
+            ->orderBy('run.occurred_on')->orderBy('output.id')
+            ->get(['output.id', 'output.quantity', 'output.recipe_snapshot', 'run.run_number', 'run.occurred_on', 'product.name as product', 'product.unit as output_unit']);
+
+        $materials = DB::table('production_run_materials as material')
+            ->join('products as raw', function ($join): void {
+                $join->on('raw.id', '=', 'material.raw_material_id')->on('raw.organization_id', '=', 'material.organization_id');
+            })
+            ->where('material.organization_id', $org)->whereIn('material.production_run_output_id', $outputs->pluck('id'))
+            ->selectRaw('material.production_run_output_id, material.raw_material_id, raw.name, raw.unit, SUM(material.actual_quantity) as actual')
+            ->groupBy('material.production_run_output_id', 'material.raw_material_id', 'raw.name', 'raw.unit')
+            ->get()->groupBy('production_run_output_id');
+        $catalog = DB::table('products')->where('organization_id', $org)->get(['id', 'name', 'unit'])->keyBy('id');
+        $rows = [];
+        $missingRecipe = 0;
+
+        foreach ($outputs as $output) {
+            $snapshot = json_decode((string) $output->recipe_snapshot, true);
+            $components = is_array($snapshot) && is_array($snapshot['components'] ?? null) ? collect($snapshot['components']) : collect();
+            $hasRecipe = ! empty($snapshot['recipe_id']) && $components->isNotEmpty();
+            if (! $hasRecipe) {
+                $missingRecipe++;
+            }
+            $standard = $components->filter(fn ($component): bool => is_array($component) && isset($component['raw_material_id'], $component['required_quantity'], $component['unit']))->groupBy('raw_material_id');
+            $actual = $materials->get($output->id, collect())->keyBy('raw_material_id');
+            $ids = $standard->keys()->merge($actual->keys())->unique();
+            if ($ids->isEmpty()) {
+                $ids = collect([null]);
+            }
+
+            foreach ($ids as $rawId) {
+                $expected = $standard->get($rawId, collect());
+                $material = $actual->get($rawId);
+                $currentUnit = $material?->unit ?? $catalog->get($rawId)?->unit;
+                $snapshotUnit = $expected->first()['unit'] ?? null;
+                $comparable = $hasRecipe && $expected->isNotEmpty() && $currentUnit !== null && $currentUnit !== ''
+                    && $snapshotUnit === $currentUnit && $expected->every(fn (array $component): bool => $component['unit'] === $currentUnit && is_numeric($component['required_quantity']));
+                $suggested = $comparable ? (float) $expected->sum('required_quantity') : null;
+                $used = $rawId === null ? null : (float) ($material?->actual ?? 0);
+                $difference = $suggested !== null && $used !== null ? $used - $suggested : null;
+                $rows[] = [
+                    'run_number' => $output->run_number,
+                    'occurred_on' => $output->occurred_on,
+                    'product' => $output->product,
+                    'output_quantity' => (float) $output->quantity,
+                    'output_unit' => $output->output_unit,
+                    'raw_material' => $material?->name ?? ($expected->first()['raw_material_name'] ?? $catalog->get($rawId)?->name),
+                    'unit' => $currentUnit,
+                    'suggested_quantity' => $suggested,
+                    'actual_quantity' => $used,
+                    'material_variance' => $difference,
+                    'material_variance_percent' => $suggested !== null && $suggested > 0 && $difference !== null ? $difference / $suggested * 100 : null,
+                    'standard_status' => $comparable ? 'comparable_snapshot' : ($hasRecipe ? 'no_comparable_material_standard' : 'missing_recipe_snapshot'),
+                ];
+            }
+        }
+
+        return [
+            'columns' => ['run_number', 'occurred_on', 'product', 'output_quantity', 'output_unit', 'raw_material', 'unit', 'suggested_quantity', 'actual_quantity', 'material_variance', 'material_variance_percent', 'standard_status'],
+            'rows' => $rows,
+            'meta' => [
+                'posted_outputs' => $outputs->count(),
+                'outputs_without_recipe' => $missingRecipe,
+                'basis' => 'recipe_snapshot_against_recorded_consumption_not_verified_waste_or_cost',
+            ],
+        ];
+    }
+
+    private function staffPayrollActivity(Carbon $from, Carbon $to): array
+    {
+        $org = app(TenantContext::class)->id();
+        $entries = DB::table('staff_entries as entry')
+            ->join('staff_members as staff', function ($join): void {
+                $join->on('staff.id', '=', 'entry.staff_member_id')->on('staff.organization_id', '=', 'entry.organization_id');
+            })
+            ->leftJoin('departments as department', function ($join): void {
+                $join->on('department.id', '=', 'staff.department_id')->on('department.organization_id', '=', 'staff.organization_id');
+            })
+            ->where('entry.organization_id', $org)->whereNull('entry.deleted_at')->where('entry.kind', '!=', 'terms')
+            ->where('entry.occurred_on', '>=', $from->toDateString())
+            ->where('entry.occurred_on', '<', $to->copy()->addDay()->toDateString())
+            ->get(['entry.staff_member_id', 'entry.terms', 'entry.kind', 'entry.amount', 'staff.name', 'department.name as department']);
+        $knownKinds = ['work', 'bonus', 'allowance', 'monthly_allowance', 'overtime', 'deduction', 'advance', 'payment'];
+        $classified = $entries->map(function (object $entry): object {
+            $terms = json_decode((string) $entry->terms, true);
+            $currency = is_array($terms) ? ($terms['currency'] ?? null) : null;
+            $entry->recorded_currency = is_string($currency) && preg_match('/^[A-Z]{3}$/D', $currency) === 1 ? $currency : 'unknown';
+
+            return $entry;
+        });
+        $rows = $classified->groupBy(fn ($entry): string => $entry->staff_member_id.':'.$entry->recorded_currency)
+            ->map(function (Collection $group) use ($knownKinds): array {
+                $first = $group->first();
+                $knownCurrency = $first->recorded_currency !== 'unknown';
+                $sums = $group->whereIn('kind', $knownKinds)->groupBy('kind')->map(fn (Collection $items): float => (float) $items->sum('amount'));
+                $gross = (float) $sums->get('work', 0) + (float) $sums->get('bonus', 0)
+                    + (float) $sums->get('allowance', 0) + (float) $sums->get('monthly_allowance', 0) + (float) $sums->get('overtime', 0);
+
+                return [
+                    'employee' => $first->name,
+                    'current_department' => $first->department,
+                    'currency' => $first->recorded_currency,
+                    'entries_count' => $group->count(),
+                    'booked_work' => $knownCurrency ? (float) $sums->get('work', 0) : null,
+                    'booked_bonus' => $knownCurrency ? (float) $sums->get('bonus', 0) : null,
+                    'booked_allowance' => $knownCurrency ? (float) $sums->get('allowance', 0) + (float) $sums->get('monthly_allowance', 0) : null,
+                    'booked_overtime' => $knownCurrency ? (float) $sums->get('overtime', 0) : null,
+                    'booked_gross' => $knownCurrency ? $gross : null,
+                    'booked_deductions' => $knownCurrency ? -(float) $sums->get('deduction', 0) : null,
+                    'booked_advances' => $knownCurrency ? -(float) $sums->get('advance', 0) : null,
+                    'booked_payments' => $knownCurrency ? -(float) $sums->get('payment', 0) : null,
+                    'period_ledger_change' => $knownCurrency && $group->whereNotIn('kind', $knownKinds)->isEmpty() ? (float) $sums->sum() : null,
+                    'unclassified_entries' => $group->whereNotIn('kind', $knownKinds)->count(),
+                ];
+            })->sortBy('employee')->values();
+
+        return [
+            'columns' => ['employee', 'current_department', 'currency', 'entries_count', 'booked_work', 'booked_bonus', 'booked_allowance', 'booked_overtime', 'booked_gross', 'booked_deductions', 'booked_advances', 'booked_payments', 'period_ledger_change', 'unclassified_entries'],
+            'rows' => $rows,
+            'meta' => [
+                'unknown_currency_entries' => $classified->where('recorded_currency', 'unknown')->count(),
+                'basis' => 'recorded_staff_ledger_activity_not_recalculated_salary_or_outstanding_balance',
+            ],
         ];
     }
 
@@ -2707,7 +2846,7 @@ class ReportStudioController extends Controller
         $inventory = 'inventory.view';
         $permissions = match ($feature) {
             'period-comparison', 'sales-performance', 'discount-analysis' => [$sales],
-            'variance-analysis' => [$sales, $purchases, 'controls.budgets.view'],
+            'variance-analysis' => [$cash, 'controls.budgets.view'],
             'profitability-explorer', 'margin-leakage', 'customer-profitability', 'product-profitability', 'scenario-reports' => [$sales, 'products.view', $inventory],
             'cash-conversion-cycle' => [$sales, $purchases, $inventory],
             'receivables-movement' => [$sales, $cash, 'operations.ar_aging.view'],
@@ -2717,6 +2856,8 @@ class ReportStudioController extends Controller
             'cashflow-forecast' => [$sales, $purchases, $cash, 'finance.automation.view'],
             'inventory-movement', 'inventory-turnover', 'dead-stock' => [$inventory, 'products.view'],
             'stock-valuation' => [$inventory, 'products.view', $sales, $purchases],
+            'production-material-variance' => ['production.view', $inventory, 'products.view'],
+            'staff-payroll-activity' => ['staff.view', 'staff.pay'],
             'purchase-price-variance', 'supplier-performance' => [$purchases],
             'supplier-delivery-quality' => [$purchases, 'operations.purchase_orders.view'],
             'returns-analysis' => [$sales, $purchases, 'operations.returns.view'],
@@ -2761,7 +2902,7 @@ class ReportStudioController extends Controller
             ['chart-builder', 'Report Chart Builder', 'منشئ الرسوم البيانية للتقارير', 'builder'],
             ['dashboard-mode', 'Report Dashboard Mode', 'لوحة التقارير التنفيذية', 'collaboration'],
             ['period-comparison', 'Period Comparison Engine', 'محرك مقارنة الفترات', 'analysis'],
-            ['variance-analysis', 'Variance Analysis', 'تحليل الانحرافات', 'analysis'],
+            ['variance-analysis', 'Department Budget vs Recorded Outgoing Vouchers', 'موازنة الأقسام مقابل سندات الدفع المسجلة', 'analysis'],
             ['profitability-explorer', 'Profitability Explorer', 'مستكشف الربحية', 'profitability'],
             ['margin-leakage', 'Margin Leakage Report', 'تقرير تسرب هامش الربح', 'profitability'],
             ['customer-profitability', 'Customer Profitability Report', 'تقرير ربحية العملاء', 'profitability'],
@@ -2775,6 +2916,8 @@ class ReportStudioController extends Controller
             ['inventory-movement', 'Inventory Movement Report', 'تقرير حركة المخزون', 'inventory'],
             ['dead-stock', 'Dead Stock / Slow Moving Report', 'تقرير المخزون الراكد والبطيء', 'inventory'],
             ['inventory-turnover', 'Inventory Unit Turnover', 'دوران كميات المخزون', 'inventory'],
+            ['production-material-variance', 'Production material variance', 'انحراف استهلاك مواد الإنتاج', 'inventory'],
+            ['staff-payroll-activity', 'Recorded payroll activity', 'حركات مستحقات ورواتب الموظفين المسجلة', 'workforce'],
             ['stock-valuation', 'Stock Valuation Report', 'تقرير تقييم المخزون', 'inventory'],
             ['purchase-price-variance', 'Purchase Price Variance Report', 'تقرير انحراف أسعار الشراء', 'purchasing'],
             ['supplier-performance', 'Supplier Invoice Activity', 'نشاط فواتير الموردين', 'purchasing'],

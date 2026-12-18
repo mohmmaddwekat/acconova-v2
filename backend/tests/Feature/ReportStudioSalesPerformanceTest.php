@@ -14,6 +14,7 @@ use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 final class ReportStudioSalesPerformanceTest extends TestCase
@@ -224,6 +225,90 @@ final class ReportStudioSalesPerformanceTest extends TestCase
         $this->assertEqualsWithDelta(20 / 90, $turnoverByProduct['Active item']['unit_turnover'], 0.00001);
         $this->assertEqualsWithDelta(31 / (20 / 90), $turnoverByProduct['Active item']['days_on_hand'], 0.00001);
         $this->assertNull($turnoverByProduct['Idle item']['days_on_hand']);
+    }
+
+    public function test_payroll_activity_separates_recorded_currencies_and_does_not_assume_legacy_currency(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::create(['name' => 'Payroll evidence']);
+        $organization->users()->attach($owner->id, ['role' => 'owner']);
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $staff = DB::table('staff_members')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Synthetic employee',
+            'basis' => 'month', 'rate' => 3000, 'currency' => 'ILS',
+            'started_on' => '2026-05-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach ([
+            ['work', 3000, 'ILS', '2026-05-31'],
+            ['payment', -1000, 'ILS', '2026-05-31'],
+            ['deduction', -200, 'ILS', '2026-05-20'],
+            ['bonus', 100, 'USD', '2026-05-25'],
+            ['work', 500, null, '2026-05-10'],
+            ['work', 3000, 'ILS', '2026-06-01'],
+        ] as [$kind, $amount, $currency, $date]) {
+            DB::table('staff_entries')->insert([
+                'organization_id' => $organization->id, 'staff_member_id' => $staff, 'created_by' => $owner->id,
+                'request_id' => (string) Str::uuid(), 'kind' => $kind, 'amount' => $amount, 'occurred_on' => $date,
+                'terms' => $currency ? json_encode(['currency' => $currency], JSON_THROW_ON_ERROR) : null,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $report = $this->postJson('/api/report-studio/run', [
+            'feature' => 'staff-payroll-activity', 'date_from' => '2026-05-01', 'date_to' => '2026-05-31',
+        ])->assertOk()->assertJsonCount(3, 'data.rows')->assertJsonPath('data.meta.unknown_currency_entries', 1)->json('data.rows');
+        $rows = collect($report)->keyBy('currency');
+        $this->assertEquals(3000, $rows['ILS']['booked_gross']);
+        $this->assertEquals(1000, $rows['ILS']['booked_payments']);
+        $this->assertEquals(1800, $rows['ILS']['period_ledger_change']);
+        $this->assertEquals(100, $rows['USD']['booked_gross']);
+        $this->assertNull($rows['unknown']['booked_gross']);
+        $this->assertNull($rows['unknown']['period_ledger_change']);
+    }
+
+    public function test_monthly_department_budget_uses_recorded_vouchers_in_matching_currency(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::create(['name' => 'Budget evidence']);
+        $organization->forceFill(['preferences' => ['currency' => 'ILS']])->save();
+        $organization->users()->attach($owner->id, ['role' => 'owner']);
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $department = DB::table('departments')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Synthetic department', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach (['ILS' => 1000, 'USD' => 200] as $currency => $amount) {
+            DB::table('department_budgets')->insert([
+                'organization_id' => $organization->id, 'department_id' => $department, 'month' => '2026-05-01',
+                'currency' => $currency, 'amount' => $amount, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        foreach ([
+            ['B-1', 100, 'ILS', 'posted', 'cash', null, '2026-05-01'],
+            ['B-2', 200, 'ILS', 'posted', 'check', 'pending', '2026-05-31'],
+            ['B-3', 300, 'ILS', 'posted', 'check', 'bounced', '2026-05-15'],
+            ['B-4', 500, 'ILS', 'draft', 'cash', null, '2026-05-15'],
+            ['B-5', 50, 'USD', 'posted', 'cash', null, '2026-05-15'],
+            ['B-6', 900, 'ILS', 'posted', 'cash', null, '2026-06-01'],
+        ] as [$number, $amount, $currency, $status, $method, $check, $date]) {
+            DB::table('cash_movements')->insert([
+                'organization_id' => $organization->id, 'department_id' => $department, 'number' => $number,
+                'direction' => 'outgoing', 'category' => 'supplier_payment', 'status' => $status,
+                'amount' => $amount, 'currency' => $currency, 'method' => $method, 'check_status' => $check,
+                'movement_date' => $date, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $api = '/api/report-studio/run';
+        $period = ['feature' => 'variance-analysis', 'date_from' => '2026-05-15', 'date_to' => '2026-05-31'];
+        $row = $this->postJson($api, $period + ['currency' => 'ILS'])
+            ->assertOk()->assertJsonPath('data.meta.currency', 'ILS')->assertJsonCount(1, 'data.rows')->json('data.rows.0');
+        $this->assertEquals(1000, $row['monthly_budget']);
+        $this->assertEquals(300, $row['recorded_outgoing']);
+        $this->assertEquals(700, $row['unused_budget_before_other_commitments']);
+        $this->assertEquals(30, $row['budget_usage_percent']);
+        $this->assertSame('2026-05-01', $row['period_from']);
+        $usd = $this->postJson($api, $period + ['currency' => 'USD'])->assertOk()->json('data.rows.0');
+        $this->assertEquals(50, $usd['recorded_outgoing']);
+        $this->assertEquals(150, $usd['unused_budget_before_other_commitments']);
     }
 
     private function invoice(?int $employee, string $number, int $total, string $currency, string $status = 'issued', string $date = '2026-05-10', int $cost = 20): void

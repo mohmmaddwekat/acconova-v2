@@ -263,6 +263,17 @@ class ProductionRunWorkflowTest extends TestCase
                 'posted',
             );
 
+        $report = $this->postJson('/api/report-studio/run', [
+            'feature' => 'production-material-variance',
+            'date_from' => today()->toDateString(),
+            'date_to' => today()->toDateString(),
+        ])->assertOk()->assertJsonPath('data.meta.posted_outputs', 1)->assertJsonCount(2, 'data.rows')->json('data.rows');
+        $plasticVariance = collect($report)->firstWhere('raw_material', $workspace['plastic']->name);
+        $this->assertEquals(25, $plasticVariance['suggested_quantity']);
+        $this->assertEquals(26.4, $plasticVariance['actual_quantity']);
+        $this->assertEqualsWithDelta(1.4, $plasticVariance['material_variance'], 0.00001);
+        $this->assertEquals('comparable_snapshot', $plasticVariance['standard_status']);
+
         /*
          * Actual 26.4kg is deducted. The 25kg Recipe estimate is not.
          */

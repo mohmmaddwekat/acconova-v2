@@ -198,7 +198,7 @@ type BoardRunState = {
     error?: string;
 };
 
-const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center']);
+const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center', 'variance-analysis']);
 const panel =
     'rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]';
 
@@ -217,6 +217,7 @@ const categoryIcon: Record<string, typeof BarChart3> = {
     purchasing: Calculator,
     sales: BarChart3,
     compliance: FileCheck2,
+    workforce: BarChart3,
     collaboration: MessageSquareText,
 };
 
@@ -341,6 +342,34 @@ const columnLabels: Record<string, [string, string]> = {
     sales_tax: ['ضريبة المبيعات', 'Sales tax'],
     purchase_tax: ['ضريبة المشتريات', 'Purchase tax'],
     net_tax_position: ['صافي المركز الضريبي', 'Net tax position'],
+    monthly_budget: ['الموازنة الشهرية', 'Monthly budget'],
+    recorded_outgoing: ['قيمة سندات الدفع المسجلة', 'Recorded outgoing vouchers'],
+    unused_budget_before_other_commitments: ['المتبقي قبل الالتزامات الأخرى', 'Remaining before other commitments'],
+    budget_usage_percent: ['استخدام الموازنة %', 'Budget usage %'],
+    current_department: ['القسم الحالي', 'Current department'],
+    entries_count: ['عدد الحركات', 'Entry count'],
+    booked_work: ['عمل مستحق مسجل', 'Booked work'],
+    booked_bonus: ['مكافآت مسجلة', 'Booked bonus'],
+    booked_allowance: ['علاوات مسجلة', 'Booked allowances'],
+    booked_overtime: ['إضافي مسجل', 'Booked overtime'],
+    booked_gross: ['إجمالي استحقاق مسجل', 'Booked gross entitlement'],
+    booked_deductions: ['خصومات مسجلة', 'Booked deductions'],
+    booked_advances: ['سلف مسجلة', 'Booked advances'],
+    booked_payments: ['مدفوعات مسجلة', 'Booked payments'],
+    period_ledger_change: ['صافي تغير السجل خلال الفترة', 'Period ledger change'],
+    unclassified_entries: ['حركات غير مصنفة', 'Unclassified entries'],
+    unknown_currency_entries: ['حركات بلا عملة موثقة', 'Entries without recorded currency'],
+    run_number: ['رقم تشغيل الإنتاج', 'Production run'],
+    output_quantity: ['كمية المنتج الناتج', 'Output quantity'],
+    output_unit: ['وحدة المنتج الناتج', 'Output unit'],
+    raw_material: ['المادة الخام', 'Raw material'],
+    suggested_quantity: ['كمية الوصفة المحفوظة', 'Recorded recipe quantity'],
+    actual_quantity: ['كمية الاستهلاك المسجلة', 'Recorded consumption'],
+    material_variance: ['انحراف الكمية', 'Quantity variance'],
+    material_variance_percent: ['انحراف الكمية %', 'Quantity variance %'],
+    standard_status: ['حالة المعيار', 'Standard status'],
+    posted_outputs: ['نواتج إنتاج مرحلة', 'Posted outputs'],
+    outputs_without_recipe: ['نواتج دون وصفة محفوظة', 'Outputs without recipe snapshot'],
     dated_receipts: ['استلامات مؤرخة', 'Dated receipts'],
     receipts_with_deadline: ['استلامات لها موعد متفق عليه', 'Receipts with expected date'],
     on_time_receipts: ['استلامات في الموعد', 'On-time receipts'],
@@ -425,6 +454,13 @@ const valueLabels: Record<string, [string, string]> = {
     Top: ['الأعلى', 'Top'],
     Bottom: ['الأدنى', 'Bottom'],
     Unassigned: ['غير محدد', 'Unassigned'],
+    monthly_budget_against_recorded_outgoing_voucher_face_value_not_actual_cash: ['الموازنة الشهرية مقابل القيمة الاسمية لسندات الدفع، لا النقد الفعلي', 'Monthly budget vs recorded voucher face value, not actual cash'],
+    each_selected_month_starts_at_first_day_excludes_unbudgeted_departments_and_open_orders: ['يبدأ كل شهر من يومه الأول ولا يشمل الأقسام دون موازنة أو أوامر الشراء المفتوحة', 'Each selected month begins on its first day; excludes unbudgeted departments and open orders'],
+    recorded_staff_ledger_activity_not_recalculated_salary_or_outstanding_balance: ['حركات سجل الموظفين المسجلة فقط، ليست إعادة احتساب راتب أو رصيد مستحق', 'Recorded staff ledger activity; not recalculated payroll or outstanding balance'],
+    recipe_snapshot_against_recorded_consumption_not_verified_waste_or_cost: ['مقارنة الوصفة المحفوظة بالاستهلاك المسجل وليست قياس هدر أو تكلفة مؤكدة', 'Saved recipe versus recorded consumption, not verified waste or cost'],
+    comparable_snapshot: ['معيار قابل للمقارنة', 'Comparable snapshot'],
+    no_comparable_material_standard: ['لا معيار قابل للمقارنة للمادة', 'No comparable material standard'],
+    missing_recipe_snapshot: ['لا وصفة تاريخية موثقة', 'No historical recipe snapshot'],
     receipt_event_counts_not_full_order_delivery_or_stock_posting: ['عدد أحداث الاستلام، وليس تسليم كامل الطلب أو ترحيل المخزون', 'Receipt event counts, not full-order delivery or inventory posting'],
     all_receipts_on_corrected_lines_excluded_until_reconciled: ['تستبعد أحداث البنود المصححة من التقييم لعدم تأكيد التاريخ', 'Corrected-line receipts are excluded because their history is uncertain'],
     recorded_stock_ledger_movement_time_and_balance_not_counted_inventory: ['وقت حركة المخزون ورصيد السجل، وليس جرداً فعلياً', 'Recorded stock ledger time and balance, not a physical count'],
@@ -485,6 +521,7 @@ function categoryLabel(category: string, ar: boolean): string {
         sales: ['المبيعات', 'Sales'],
         compliance: ['التدقيق والامتثال', 'Compliance'],
         collaboration: ['التعاون', 'Collaboration'],
+        workforce: ['الموظفون', 'Workforce'],
         report: ['التقارير', 'Reports'],
     };
 
