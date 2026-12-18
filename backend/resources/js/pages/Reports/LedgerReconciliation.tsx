@@ -17,7 +17,7 @@ type Difference = {
 
 type Side = { account: string; ledger: number; parties: number; difference: number; matches: boolean; differences: Difference[] };
 
-type Reconciliation = { as_of: string; currencies: string[]; receivables: Side; payables: Side };
+type Reconciliation = { as_of: string; currencies: string[]; currency: string; unavailable_reason: string|null; receivables: Side|null; payables: Side|null };
 
 export default function LedgerReconciliation() {
     const ar = useLocale() === 'ar';
@@ -32,7 +32,7 @@ export default function LedgerReconciliation() {
         repost: text('تغيّر بعد الترحيل', 'changed after posting'),
     };
 
-    const sections: Array<{ title: string; hint: string; side: Side }> = data
+    const sections: Array<{ title: string; hint: string; side: Side }> = data?.receivables&&data?.payables
         ? [
             { title: text('ذمم العملاء', 'Customer receivables'), hint: text('حساب 1100 مقابل مجموع أرصدة العملاء', 'Account 1100 against the sum of customer balances'), side: data.receivables },
             { title: text('ذمم الموردين', 'Supplier payables'), hint: text('حساب 2000 مقابل مجموع أرصدة الموردين', 'Account 2000 against the sum of supplier balances'), side: data.payables },
@@ -56,9 +56,10 @@ export default function LedgerReconciliation() {
                 <>
                     <p className="mt-5 text-xs text-[var(--ac-text-muted)]">
                         {text('التاريخ المقارَن: ', 'Compared on: ')}<bdi dir="ltr">{data.as_of}</bdi>
-                        {data.currencies.length > 1 && ' · ' + text('القيود بأكثر من عملة وهي مجمّعة بلا تحويل، كما في أرصدة الأطراف.', 'Entries are in more than one currency and added without conversion, like the party balances.')}
+                        {' · '+data.currency}
                     </p>
 
+                    {data.unavailable_reason&&<p className="mt-4 rounded-lg border border-[var(--ac-line)] p-4 text-sm">{data.unavailable_reason==='multiple_currencies'?text('المطابقة غير متاحة لوجود معاملات بعملات أخرى؛ أرصدة الأطراف القديمة لا تفصل العملات. لا يُعرض مجموع خاطئ أو نتيجة تطابق.','Reconciliation unavailable: other currencies are present and legacy party balances do not separate currencies. No mixed total or match is shown.'):text('المطابقة غير متاحة لأن رصيداً افتتاحياً سُجل بتاريخ لاحق للتاريخ المحدد.','Reconciliation unavailable: an opening balance is dated after the selected date.')}</p>}
                     {sections.map(({ title, hint, side }) => (
                         <section key={side.account} className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 shadow-[var(--ac-shadow-soft)]">
                             <div className="flex flex-wrap items-start justify-between gap-3">

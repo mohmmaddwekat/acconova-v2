@@ -37,6 +37,8 @@ class LedgerReportService
      */
     public function trialBalance(CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null): array
     {
+        $currency = $currency ?: $this->baseCurrency();
+
         $rows = $this->lines($currency)
             ->where('e.entry_date', '<', $to->addDay()->toDateString())
             ->groupBy('l.account_code')
@@ -79,6 +81,8 @@ class LedgerReportService
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'currencies' => $this->currencies(),
+            'currency' => $currency,
+            'base_currency' => $this->baseCurrency(),
             'balanced' => abs($totals['opening']) < 0.0001 && abs($totals['debit'] - $totals['credit']) < 0.0001 && abs($totals['closing']) < 0.0001,
             'accounts' => $accounts,
             'totals' => $totals,
@@ -92,8 +96,12 @@ class LedgerReportService
      */
     public function accountLines(string $account, CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null, int $limit = 500, ?string $category = null): array
     {
+        $currency = $currency ?: $this->baseCurrency();
+
         $rows = $this->lines($currency)
-            ->leftJoin('parties as p', 'p.id', '=', 'l.party_id')
+            ->leftJoin('parties as p', function ($join): void {
+                $join->on('p.id', '=', 'l.party_id')->on('p.organization_id', '=', 'e.organization_id');
+            })
             ->where('l.account_code', $account)
             ->when($category !== null, fn ($query) => $category === 'other' ? $query->where(fn ($inner) => $inner->whereNull('l.category')->orWhere('l.category', 'other')) : $query->where('l.category', $category))
             ->where('e.entry_date', '>=', $from->toDateString())
@@ -101,10 +109,10 @@ class LedgerReportService
             ->orderBy('e.entry_date')
             ->orderBy('e.id')
             ->limit($limit)
-            ->get(['e.id as entry_id', 'e.entry_date', 'e.reference', 'e.event', 'e.source_type', 'e.source_id', 'l.party_id', 'p.name as party_name', 'l.debit', 'l.credit']);
+            ->get(['e.id as entry_id', 'e.entry_date', 'e.reference', 'e.event', 'e.source_type', 'e.source_id', 'e.currency', 'l.party_id', 'p.name as party_name', 'l.debit', 'l.credit']);
 
         $documentKinds = FinancialDocument::query()
-            ->whereIn('id', $rows->where('source_type', LedgerPostingService::TYPE_DOCUMENT)->pluck('source_id')->unique())
+            ->whereIn('id', $rows->whereIn('source_type', [LedgerPostingService::TYPE_DOCUMENT, LedgerPostingService::TYPE_COGS])->pluck('source_id')->unique())
             ->pluck('kind', 'id');
 
         return $rows->map(fn ($row): array => [
@@ -114,6 +122,7 @@ class LedgerReportService
             'event' => (string) $row->event,
             'source_type' => (string) $row->source_type,
             'source_id' => (int) $row->source_id,
+            'currency' => (string) $row->currency,
             'source_url' => $this->sourceUrl((string) $row->source_type, (int) $row->source_id, $row->party_id ? (int) $row->party_id : null, $documentKinds->get($row->source_id)),
             'party_id' => $row->party_id ? (int) $row->party_id : null,
             'party_name' => $row->party_name,
@@ -136,6 +145,8 @@ class LedgerReportService
      */
     public function incomeStatement(CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null): array
     {
+        $currency = $currency ?: $this->baseCurrency();
+
         $rows = $this->lines($currency)
             ->where('e.entry_date', '>=', $from->toDateString())
             ->where('e.entry_date', '<', $to->addDay()->toDateString())
@@ -174,6 +185,8 @@ class LedgerReportService
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'currencies' => $this->currencies(),
+            'currency' => $currency,
+            'base_currency' => $this->baseCurrency(),
             'revenue' => round($revenue, 4),
             'sales_discounts' => round($discounts, 4),
             'cost_of_goods' => round($cogs, 4),
@@ -194,11 +207,13 @@ class LedgerReportService
      *     assets: list<array{code: string, name: string, amount: float}>, assets_total: float,
      *     liabilities: list<array{code: string, name: string, amount: float}>, liabilities_total: float,
      *     equity: list<array{code: string, name: string, amount: float}>, equity_total: float,
-     *     stock_check: array{ledger: float, counted: float, difference: float}
+     *     stock_check: array{ledger: float, counted: float, difference: float}|null
      * }
      */
     public function balanceSheet(CarbonImmutable $asOf, ?string $currency = null): array
     {
+        $currency = $currency ?: $this->baseCurrency();
+
         $balances = $this->lines($currency)
             ->where('e.entry_date', '<', $asOf->addDay()->toDateString())
             ->groupBy('l.account_code')
@@ -275,21 +290,29 @@ class LedgerReportService
         $liabilitiesTotal = round(array_sum(array_column($liabilities, 'amount')), 4);
         $equityTotal = round(array_sum(array_column($equity, 'amount')), 4);
 
-        $counted = round((float) DB::table('inventory_balances as b')
-            ->join('products as p', 'p.id', '=', 'b.product_id')
-            ->where('b.organization_id', app(TenantContext::class)->id())
-            ->where('b.on_hand', '>', 0)
-            ->whereNull('p.deleted_at')
-            ->whereIn('p.type', ['product', 'raw_material'])
-            ->where('p.track_inventory', true)
-            ->selectRaw('coalesce(sum(b.on_hand * coalesce(p.cost_price, 0)), 0) as value')
-            ->value('value'), 4);
+        $stockCheck = null;
+        if ($currency === $this->baseCurrency() && $asOf->isSameDay(CarbonImmutable::today())) {
+            $counted = round((float) DB::table('inventory_balances as b')
+                ->join('products as p', function ($join): void {
+                    $join->on('p.id', '=', 'b.product_id')->on('p.organization_id', '=', 'b.organization_id');
+                })
+                ->where('b.organization_id', app(TenantContext::class)->id())
+                ->where('b.on_hand', '>', 0)
+                ->whereNull('p.deleted_at')
+                ->whereIn('p.type', ['product', 'raw_material'])
+                ->where('p.track_inventory', true)
+                ->selectRaw('coalesce(sum(b.on_hand * coalesce(p.cost_price, 0)), 0) as value')
+                ->value('value'), 4);
 
-        $ledgerStock = round((float) ($balances['1200'] ?? 0), 4);
+            $ledgerStock = round((float) ($balances['1200'] ?? 0), 4);
+            $stockCheck = ['ledger' => $ledgerStock, 'counted' => $counted, 'difference' => round($ledgerStock - $counted, 4)];
+        }
 
         return [
             'as_of' => $asOf->toDateString(),
             'currencies' => $this->currencies(),
+            'currency' => $currency,
+            'base_currency' => $this->baseCurrency(),
             'balanced' => abs($assetsTotal - $liabilitiesTotal - $equityTotal) < 0.0001,
             'assets' => $assets,
             'assets_total' => $assetsTotal,
@@ -297,7 +320,7 @@ class LedgerReportService
             'liabilities_total' => $liabilitiesTotal,
             'equity' => $equity,
             'equity_total' => $equityTotal,
-            'stock_check' => ['ledger' => $ledgerStock, 'counted' => $counted, 'difference' => round($ledgerStock - $counted, 4)],
+            'stock_check' => $stockCheck,
         ];
     }
 
@@ -306,17 +329,48 @@ class LedgerReportService
      *
      * @return array{
      *     as_of: string, currencies: list<string>,
-     *     receivables: array<string, mixed>, payables: array<string, mixed>
+     *     receivables: array<string, mixed>|null, payables: array<string, mixed>|null
      * }
      */
     public function reconciliation(CarbonImmutable $asOf): array
     {
+        $currency = $this->baseCurrency();
+        // The legacy party balances have a single, currency-less opening cutoff.
+        // Do not report a matching total for foreign transactions until that
+        // subledger can be reconciled separately by currency.
+        $organization = app(TenantContext::class)->id();
+        $currencies = DB::table('ledger_entries')->where('organization_id', $organization)
+            ->where('entry_date', '<', $asOf->addDay()->toDateString())->distinct()->pluck('currency')->push($currency);
+        foreach ([
+            'financial_documents' => 'issue_date',
+            'cash_movements' => 'movement_date',
+            'party_adjustments' => 'adjustment_date',
+            'party_settlements' => 'settlement_date',
+        ] as $table => $date) {
+            $currencies = $currencies->merge(DB::table($table)->where('organization_id', $organization)
+                ->where($date, '<', $asOf->addDay()->toDateString())
+                ->whereNotIn('status', ['draft', 'pending', 'rejected'])
+                ->distinct()->pluck('currency'));
+        }
+        $currencies = $currencies->filter()->unique()->sort()->values()->all();
+        $futureOpening = DB::table('party_opening_balances')->where('organization_id', $organization)
+            ->where('as_of_date', '>', $asOf->toDateString())->exists();
+        $reason = count(array_diff($currencies, [$currency])) > 0 ? 'multiple_currencies' : ($futureOpening ? 'opening_after_date' : null);
+        $metadata = [
+            'as_of' => $asOf->toDateString(),
+            'currencies' => $currencies,
+            'currency' => $currency,
+            'unavailable_reason' => $reason,
+        ];
+        if ($reason !== null) {
+            return [...$metadata, 'receivables' => null, 'payables' => null];
+        }
+
         $parties = Party::withTrashed()->get(['id', 'name']);
         $positions = $this->balances->forParties($parties, true, true, true, Carbon::instance($asOf)->endOfDay());
 
         return [
-            'as_of' => $asOf->toDateString(),
-            'currencies' => $this->currencies(),
+            ...$metadata,
             'receivables' => $this->reconcileAccount('1100', 'customer_position', 1, $parties, $positions, $asOf),
             'payables' => $this->reconcileAccount('2000', 'supplier_position', -1, $parties, $positions, $asOf),
         ];
@@ -329,7 +383,7 @@ class LedgerReportService
      */
     private function reconcileAccount(string $account, string $position, int $sign, Collection $parties, array $positions, CarbonImmutable $asOf): array
     {
-        $ledger = $this->lines()
+        $ledger = $this->lines($this->baseCurrency())
             ->where('l.account_code', $account)
             ->where('e.entry_date', '<', $asOf->addDay()->toDateString())
             ->groupBy('l.party_id')
@@ -396,7 +450,7 @@ class LedgerReportService
         return DB::table('ledger_lines as l')
             ->join('ledger_entries as e', 'e.id', '=', 'l.entry_id')
             ->where('e.organization_id', app(TenantContext::class)->id())
-            ->when($currency, fn ($query) => $query->where('e.currency', $currency));
+            ->where('e.currency', $currency ?: $this->baseCurrency());
     }
 
     /**
@@ -407,14 +461,18 @@ class LedgerReportService
         return DB::table('ledger_entries')
             ->where('organization_id', app(TenantContext::class)->id())
             ->distinct()
-            ->orderBy('currency')
             ->pluck('currency')
-            ->all();
+            ->push($this->baseCurrency())->unique()->sort()->values()->all();
+    }
+
+    private function baseCurrency(): string
+    {
+        return strtoupper((string) (app(TenantContext::class)->organization()->preferences['currency'] ?? 'ILS'));
     }
 
     private function sourceUrl(string $type, int $id, ?int $partyId, ?string $documentKind): ?string
     {
-        if ($type === LedgerPostingService::TYPE_DOCUMENT && $documentKind !== null) {
+        if (in_array($type, [LedgerPostingService::TYPE_DOCUMENT, LedgerPostingService::TYPE_COGS], true) && $documentKind !== null) {
             return ($documentKind === 'sale_invoice' ? '/app/invoices/sales/' : '/app/invoices/purchases/').$id;
         }
 
