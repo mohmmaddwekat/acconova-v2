@@ -9,9 +9,13 @@ import { ProposalForm, type PortalTender, type Proposal, type TenderItem } from 
 type Weights = { price: number; technical: number; delivery: number; warranty: number };
 type Scores = Omit<Weights,'price'>;
 type Offer = { id: number; supplier_name: string; supplier_id: number; submitted_at: string|null; proposal: Proposal|null; scores: Scores|null; total: string|null; weighted_score: number|null };
-type Tender = PortalTender & { id:number; requisition_id:number|null; budget:string|null; status:string; sealed:boolean; can_close:boolean; weights:Weights; offers:Offer[]; winning_invitation_id:number|null; purchase_order_id:number|null; award_reason:string|null };
+type Approval = {id:number; action:'publish'|'award'; status:string; requested_by:number|null; reviewed_by:number|null; invitation_id:number|null; request_reason:string|null; review_reason:string|null; created_at:string; updated_at:string};
+type Policy = {publish_required:boolean; award_required:boolean};
+type PolicyEvent = Policy & {id:number;actor_id:number|null;previous_publish_required:boolean;previous_award_required:boolean;reason:string;created_at:string};
+type Paginated<T> = {data:T[]; current_page:number; last_page:number};
+type Tender = PortalTender & { pending_approval:Approval|null; id:number; requisition_id:number|null; budget:string|null; status:string; sealed:boolean; can_close:boolean; weights:Weights; offers:Offer[]; winning_invitation_id:number|null; purchase_order_id:number|null; award_reason:string|null };
 type Requisition = {id:number;number:string;description:string;quantity:string;product_id:number|null;note:string|null;expected_unit_cost:string|null};
-type Data = { data:Tender[]; requisitions:Requisition[]; currency:string; can_manage:boolean; can_evaluate:boolean; can_award:boolean; can_convert:boolean; suppliers:{id:number;name:string;company_name:string|null}[]; products:{id:number;name:string;unit:string|null}[] };
+type Data = { approval_policy:Policy; can_configure_policy:boolean; can_review:boolean; viewer_id:number; data:Tender[]; requisitions:Requisition[]; currency:string; can_manage:boolean; can_evaluate:boolean; can_award:boolean; can_convert:boolean; suppliers:{id:number;name:string;company_name:string|null}[]; products:{id:number;name:string;unit:string|null}[] };
 type Draft = { requisition_id:number|null; type:string; title:string; requirements:string; budget:string; deadline:string; sealed:boolean; weights:Weights; items:TenderItem[] };
 
 const api = '/api/procurement/tenders';
@@ -20,6 +24,39 @@ const card = 'rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] 
 const btn = 'rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 py-2 text-sm font-medium disabled:opacity-50';
 const primary = 'rounded-lg bg-[var(--ac-accent-solid)] px-4 py-2 text-sm font-semibold text-[var(--ac-accent-solid-text)] disabled:opacity-50';
 const blank = (): Draft => ({requisition_id:null,type:'rfp',title:'',requirements:'',budget:'',deadline:'',sealed:true,weights:{price:40,technical:30,delivery:20,warranty:10},items:[{description:'',quantity:'1',product_id:null}]});
+
+function ApprovalHistory({path, ar, offers, revision, policy}: {path:string; ar:boolean; offers?:Offer[]; revision:number; policy?:boolean}) {
+    const text = (a:string,e:string)=>ar?a:e;
+    const [page,setPage]=useState(1);
+    const [result,setResult]=useState<Paginated<Approval|PolicyEvent>|null>(null);
+    const [error,setError]=useState('');
+    useEffect(()=>{
+        let cancelled=false;setResult(null);setError('');
+        void apiRequest<Paginated<Approval|PolicyEvent>>(path+'?page='+page).then(r=>{if(!cancelled)setResult(r);}).catch(e=>{if(!cancelled)setError(e.message);});
+        return()=>{cancelled=true;};
+    },[path,page,revision]);
+    const statuses:Record<string,string>={pending:text('معلق','Pending'),approved:text('معتمد','Approved'),rejected:text('مرفوض','Rejected'),superseded:text('مبطل','Superseded')};
+    const yes=(v:boolean)=>v?text('مطلوب','Required'):text('غير مطلوب','Not required');
+    return <div className="space-y-2">
+        {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
+        {!result&&!error&&<p className="text-xs">{text('جار التحميل…','Loading…')}</p>}
+        {result?.data.length===0&&<p className="text-xs text-[var(--ac-text-muted)]">{text('لا توجد أحداث مسجلة بعد.','No history recorded yet.')}</p>}
+        {result?.data.map(row=><div key={row.id} className="rounded-lg border border-[var(--ac-line)] p-3 text-sm">
+            {'action' in row?<><strong>{row.action==='publish'?text('اعتماد النشر','Publication approval'):text('اعتماد الترسية','Award approval')} #{row.id} · {statuses[row.status]}</strong>
+                <p className="text-xs text-[var(--ac-text-muted)]">{row.created_at} · {text('مقدم الطلب','Requester')} #{row.requested_by??'—'} · {text('المراجع','Reviewer')} #{row.reviewed_by??'—'}</p>
+                {row.invitation_id&&<p>{text('العرض','Offer')}: {offers?.find(o=>Number(o.id)===Number(row.invitation_id))?.supplier_name??'#'+row.invitation_id}</p>}
+                {row.request_reason&&<p className="whitespace-pre-wrap">{text('سبب الطلب','Request reason')}: {row.request_reason}</p>}
+                {row.review_reason&&<p className="whitespace-pre-wrap">{text('سبب المراجعة','Review reason')}: {row.review_reason}</p>}
+                <p className="text-xs text-[var(--ac-text-muted)]">{text('آخر تغيير','Last update')}: {row.updated_at}</p></>:
+                <><strong>{text('تغيير السياسة','Policy change')} · {row.created_at}</strong><p>{text('المستخدم','User')} #{row.actor_id??'—'}</p>
+                <p>{text('النشر','Publication')}: {yes(row.previous_publish_required)} → {yes(row.publish_required)}</p>
+                <p>{text('الترسية','Award')}: {yes(row.previous_award_required)} → {yes(row.award_required)}</p>
+                <p className="whitespace-pre-wrap">{row.reason}</p></>}
+        </div>)}
+        {result&&result.last_page>1&&<div className="flex items-center gap-2"><button className={btn} disabled={page<=1} onClick={()=>setPage(p=>p-1)}>{text('السابق','Previous')}</button><span>{page}/{result.last_page}</span><button className={btn} disabled={page>=result.last_page} onClick={()=>setPage(p=>p+1)}>{text('التالي','Next')}</button></div>}
+        {policy&&<p className="text-xs text-[var(--ac-text-muted)]">{text('تغييرات السياسة المسجلة لا تتضمن محتوى العروض.','Policy history does not include bid contents.')}</p>}
+    </div>;
+}
 
 export default function Tenders() {
     const ar = useLocale() === 'ar';
@@ -42,11 +79,18 @@ export default function Tenders() {
     const [scores,setScores]=useState<Record<number,Scores>>({});
     const [winner,setWinner]=useState('');
     const [reason,setReason]=useState('');
+    const [publishReason,setPublishReason]=useState('');
+    const [reviewReason,setReviewReason]=useState('');
+    const [policy,setPolicy]=useState<Policy>({publish_required:false,award_required:false});
+    const [policyReason,setPolicyReason]=useState('');
+    const [showPolicyHistory,setShowPolicyHistory]=useState(false);
+    const [showApprovalHistory,setShowApprovalHistory]=useState(false);
+    const [revision,setRevision]=useState(0);
     const active=data?.data.find(t=>t.id===current);
     const criteria: {key:keyof Weights; label:string}[] = [{key:'price',label:text('السعر','Price')},{key:'technical',label:text('فني','Technical')},{key:'delivery',label:text('التسليم','Delivery')},{key:'warranty',label:text('الضمان','Warranty')}];
     const labels:Record<string,string>={draft:text('مسودة','Draft'),open:text('مفتوح','Open'),closed:text('مغلق للتقييم','Closed for evaluation'),awarded:text('تمت الترسية','Awarded'),converted:text('أمر شراء','Purchase order'),cancelled:text('ملغى','Cancelled')};
     const fromRequisition=(r:Requisition):Draft=>({...blank(),requisition_id:r.id,title:r.description,requirements:r.note||r.description,budget:r.expected_unit_cost?String(Number(r.quantity)*Number(r.expected_unit_cost)):'',items:[{description:r.description,quantity:r.quantity,product_id:r.product_id}]});
-    const reload=async()=>{const result=await apiRequest<Data>(api);setData(result);return result;};
+    const reload=async()=>{const result=await apiRequest<Data>(api);setData(result);setPolicy(result.approval_policy);return result;};
     useEffect(()=>{void reload().then(result=>{
         const source=Number(new URLSearchParams(window.location.search).get('requisition'));
         const r=result.requisitions.find(r=>r.id===source);
@@ -55,13 +99,13 @@ export default function Tenders() {
     const action=async(path:string,method='POST',body?:unknown,success?:string)=>{
         setBusy(true);setError('');setMessage('');
         try{
-            const result=await apiRequest<{data:{id?:number;url?:string;number?:string}}>(api+path,{method,...(body===undefined?{}:{body:JSON.stringify(body)})});
-            await reload();setMessage(success??text('تم الحفظ','Saved'));
+            const result=await apiRequest<{data:{id?:number;url?:string;number?:string};approval_pending?:boolean}>(api+path,{method,...(body===undefined?{}:{body:JSON.stringify(body)})});
+            await reload();setRevision(r=>r+1);setMessage(result.approval_pending?text('تم إرسال الطلب للمراجعة ولم تتغير حالة المناقصة.','Approval requested; tender status is unchanged.'):success??text('تم الحفظ','Saved'));
             return result.data;
         }catch(e){setError(e instanceof Error?e.message:text('تعذرت العملية','Action failed'));return null;}
         finally{setBusy(false);}
     };
-    const select=(id:number)=>{setCurrent(id);setDraft(null);setEditing(null);setSupplier('');setInviteLink('');setWinner('');setReason('');setManual(null);setScores({});setError('');setMessage('');};
+    const select=(id:number)=>{setCurrent(id);setDraft(null);setEditing(null);setSupplier('');setInviteLink('');setWinner('');setReason('');setPublishReason('');setReviewReason('');setShowApprovalHistory(false);setManual(null);setScores({});setError('');setMessage('');};
     const saveDraft=async(event:FormEvent)=>{
         event.preventDefault();if(!draft)return;
         const result=await action(editing?'/'+editing:'',editing?'PATCH':'POST',{...draft,budget:draft.budget||null});
@@ -81,6 +125,17 @@ export default function Tenders() {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[['',text('إجمالي الطلبات','Total tenders')],['open',text('مفتوحة','Open')],['closed',text('بانتظار التقييم','In evaluation')],['awarded',text('تمت الترسية','Awarded')]].map(([key,label])=><button key={key} className={card+' text-start'} onClick={()=>setStatus(key)}><div className="text-sm text-[var(--ac-text-muted)]">{label}</div><div className="mt-2 text-2xl font-semibold">{data?.data.filter(t=>!key||t.status===key).length??'—'}</div></button>)}</div>
             {error&&<div role="alert" className={card+' border-red-400 text-sm text-red-500'}>{error}</div>}
             {message&&<div role="status" className={card+' text-sm text-[var(--ac-accent)]'}>{message}</div>}
+            {data?.can_configure_policy&&<section className={card+' space-y-3'}>
+                <h2 className="font-semibold">{text('سياسة الموافقات الداخلية','Internal approval policy')}</h2>
+                <p className="text-xs text-[var(--ac-text-muted)]">{text('حدد الإجراءات التي تتطلب مراجعة مستخدم آخر مخوّل. تغيير السياسة يبطل الطلبات المعلقة ولا ينشر أو يرسي أي مناقصة تلقائياً.','Choose which actions require independent review. Policy changes supersede pending requests and never publish or award automatically.')}</p>
+                <form onSubmit={async e=>{e.preventDefault();if(await action('/policy','PATCH',{...policy,reason:policyReason}))setPolicyReason('');}} className="space-y-3">
+                    <div className="flex flex-wrap gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={policy.publish_required} onChange={e=>setPolicy({...policy,publish_required:e.target.checked})}/>{text('اعتماد قبل النشر','Approval before publishing')}</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={policy.award_required} onChange={e=>setPolicy({...policy,award_required:e.target.checked})}/>{text('اعتماد قبل الترسية','Approval before award')}</label></div>
+                    <label className="block text-sm">{text('سبب تغيير السياسة','Policy change reason')}<input className={field} maxLength={2000} required value={policyReason} onChange={e=>setPolicyReason(e.target.value)}/></label>
+                    <button type="submit" className={primary} disabled={busy||(policy.publish_required===data.approval_policy.publish_required&&policy.award_required===data.approval_policy.award_required)}>{text('حفظ السياسة','Save policy')}</button>
+                </form>
+                <button className={btn} onClick={()=>setShowPolicyHistory(v=>!v)}>{showPolicyHistory?text('إخفاء سجل السياسة','Hide policy history'):text('سجل السياسة','Policy history')}</button>
+                {showPolicyHistory&&<ApprovalHistory path={api+'/policy/history'} ar={ar} revision={revision} policy/>}
+            </section>}
             {draft&&<section className={card}>
                 <div className="mb-4 flex justify-between"><h2 className="font-semibold">{editing?text('تعديل الطلب','Edit tender'):text('إنشاء طلب عروض','Create tender')}</h2><button className={btn} onClick={()=>setDraft(null)}>{text('إلغاء','Cancel')}</button></div>
                 <form onSubmit={saveDraft} className="space-y-4">
@@ -114,11 +169,27 @@ export default function Tenders() {
             {active&&<section className={card+' space-y-4'} key={active.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-semibold">{active.title}</h2><p className="text-sm text-[var(--ac-text-muted)]">{active.number} · {labels[active.status]} · {active.currency}</p></div>
                 {(data?.can_manage||data?.can_convert)&&<div className="flex flex-wrap gap-2">
-                    {data?.can_manage&&active.status==='draft'&&<><button className={btn} disabled={busy} onClick={()=>{setEditing(active.id);setDraft({requisition_id:active.requisition_id,type:active.type,title:active.title,requirements:active.requirements,budget:active.budget??'',deadline:active.deadline,sealed:active.sealed,items:active.items,weights:active.weights});window.scrollTo({top:0,behavior:'smooth'});}}>{text('تعديل','Edit')}</button><button className={primary} disabled={busy||!active.offers.length} onClick={()=>void action('/'+active.id+'/publish')}>{text('نشر الطلب','Publish')}</button></>}
+                    {data?.can_manage&&active.status==='draft'&&<><button className={btn} disabled={busy} onClick={()=>{setEditing(active.id);setDraft({requisition_id:active.requisition_id,type:active.type,title:active.title,requirements:active.requirements,budget:active.budget??'',deadline:active.deadline,sealed:active.sealed,items:active.items,weights:active.weights});window.scrollTo({top:0,behavior:'smooth'});}}>{text('تعديل','Edit')}</button>{!data.approval_policy.publish_required&&!active.pending_approval&&<button className={primary} disabled={busy||!active.offers.length} onClick={()=>void action('/'+active.id+'/publish')}>{text('نشر الطلب','Publish')}</button>}</>}
                     {data?.can_manage&&active.status==='open'&&<button className={primary} disabled={busy||!closeAllowed} onClick={()=>void action('/'+active.id+'/close')}>{text('إغلاق للتقييم','Close for evaluation')}</button>}
                     {data?.can_manage&&['draft','open','closed'].includes(active.status)&&<button className={btn} disabled={busy} onClick={()=>{if(window.confirm(text('إلغاء هذا الطلب؟','Cancel this tender?')))void action('/'+active.id+'/cancel');}}>{text('إلغاء الطلب','Cancel tender')}</button>}
                     {data?.can_convert&&active.status==='awarded'&&<button className={primary} disabled={busy} onClick={()=>void action('/'+active.id+'/purchase-order','POST',undefined,text('تم إنشاء مسودة أمر شراء','Purchase order draft created'))}>{text('إنشاء أمر شراء','Create purchase order')}</button>}
                 </div>}</div>
+                {data?.can_manage&&active.status==='draft'&&data.approval_policy.publish_required&&!active.pending_approval&&<form className="space-y-2 rounded-lg border border-[var(--ac-line)] p-3" onSubmit={async e=>{e.preventDefault();if(await action('/'+active.id+'/publish','POST',{reason:publishReason}))setPublishReason('');}}>
+                    <h3 className="font-semibold">{text('طلب اعتماد النشر','Request publication approval')}</h3>
+                    <label className="text-sm">{text('سبب النشر','Publication reason')}<input className={field} required maxLength={2000} value={publishReason} onChange={e=>setPublishReason(e.target.value)}/></label>
+                    <button className={primary} disabled={busy||!active.offers.length}>{text('إرسال للمراجعة','Send for review')}</button>
+                </form>}
+                {active.pending_approval&&<section className="space-y-2 rounded-xl border border-[var(--ac-line)] p-3">
+                    <h3 className="font-semibold">{active.pending_approval.action==='publish'?text('النشر بانتظار الاعتماد','Publication awaiting approval'):text('الترسية بانتظار الاعتماد','Award awaiting approval')}</h3>
+                    <p className="text-xs text-[var(--ac-text-muted)]">{text('الطلب','Request')} #{active.pending_approval.id} · {text('المستخدم','User')} #{active.pending_approval.requested_by??'—'}</p>
+                    {active.pending_approval.action==='award'&&<p>{text('المورد المقترح','Proposed supplier')}: {active.offers.find(o=>Number(o.id)===Number(active.pending_approval?.invitation_id))?.supplier_name??'—'}</p>}
+                    <p className="whitespace-pre-wrap text-sm">{active.pending_approval.request_reason}</p>
+                    <p className="text-xs text-[var(--ac-text-muted)]">{text('تعديل الطلب أو الدعوات أو التقييم يبطل الطلب المعلق. لا يجوز للمستخدم مراجعة طلبه.','Changes to the tender, invitations or scoring supersede pending requests. Self-review is prohibited.')}</p>
+                    {data?.can_review&&(active.pending_approval.action==='publish'?data.can_manage:data.can_award)&&active.pending_approval.requested_by!==null&&Number(active.pending_approval.requested_by)!==Number(data.viewer_id)&&<div className="space-y-2">
+                        <label className="text-sm">{text('سبب المراجعة','Review reason')}<input className={field} required maxLength={2000} value={reviewReason} onChange={e=>setReviewReason(e.target.value)}/></label>
+                        <div className="flex gap-2">{['approved','rejected'].map(decision=><button type="button" key={decision} className={decision==='approved'?primary:btn} disabled={busy||!reviewReason.trim()} onClick={async()=>{if(window.confirm(text('تأكيد قرار المراجعة؟','Confirm review decision?'))&&await action('/'+active.id+'/approvals/'+active.pending_approval?.id+'/review','POST',{decision,reason:reviewReason}))setReviewReason('');}}>{decision==='approved'?text('الاعتماد والتنفيذ','Approve and execute'):text('رفض الطلب','Reject request')}</button>)}</div>
+                    </div>}
+                </section>}
                 <p className="whitespace-pre-wrap text-sm">{active.requirements}</p>
                 <div className="grid gap-2 text-sm sm:grid-cols-3"><span>{text('الموعد','Deadline')}: {active.deadline}</span><span>{text('الميزانية','Budget')}: {money(active.budget,active.currency)}</span><span>{active.sealed?text('عروض سرية','Sealed offers'):text('عروض مفتوحة','Unsealed offers')}</span></div>
                 <ul className="list-disc ps-5 text-sm">{active.items.map((item,i)=><li key={i}>{item.description} × {item.quantity}</li>)}</ul>
@@ -134,7 +205,11 @@ export default function Tenders() {
                     </td></tr>)}
                 </tbody></table></div>
                 {manual!==null&&<div className="space-y-3 rounded-xl border border-[var(--ac-line)] p-4"><button className={btn} onClick={()=>setManual(null)}>{text('إغلاق','Close')}</button><ProposalForm key={manual} tender={active} busy={busy} ar={ar} onSubmit={async proposal=>{if(await action('/'+active.id+'/offers/'+manual,'POST',proposal))setManual(null);}}/></div>}
-                {data?.can_award&&active.status==='closed'&&active.type!=='rfi'&&<form className="space-y-3 rounded-xl border border-[var(--ac-line)] p-4" onSubmit={async e=>{e.preventDefault();if(window.confirm(text('تأكيد ترسية العرض؟','Confirm award?')))await action('/'+active.id+'/award','POST',{invitation_id:Number(winner),reason});}}><h3 className="font-semibold">{text('ترسية العرض','Award tender')}</h3><select required aria-label={text('الفائز','Winner')} value={winner} className={field} onChange={e=>setWinner(e.target.value)}><option value="">{text('اختر عرضاً مقيماً','Select evaluated offer')}</option>{active.offers.filter(o=>o.scores).map(o=><option key={o.id} value={o.id}>{o.supplier_name} — {o.weighted_score}%</option>)}</select><textarea required maxLength={2000} className={field} placeholder={text('سبب اختيار المورد','Reason for selection')} value={reason} onChange={e=>setReason(e.target.value)}/><button type="submit" className={primary} disabled={busy||!winner||active.offers.some(o=>o.submitted_at&&!o.scores)}>{text('اعتماد المورد الفائز','Award supplier')}</button></form>}
+                {data?.can_award&&active.status==='closed'&&active.type!=='rfi'&&!active.pending_approval&&<form className="space-y-3 rounded-xl border border-[var(--ac-line)] p-4" onSubmit={async e=>{e.preventDefault();if(window.confirm(data.approval_policy.award_required?text('إرسال طلب الترسية للمراجعة؟','Submit award for review?'):text('تأكيد ترسية العرض؟','Confirm award?')))await action('/'+active.id+'/award','POST',{invitation_id:Number(winner),reason});}}><h3 className="font-semibold">{text('ترسية العرض','Award tender')}</h3><select required aria-label={text('الفائز','Winner')} value={winner} className={field} onChange={e=>setWinner(e.target.value)}><option value="">{text('اختر عرضاً مقيماً','Select evaluated offer')}</option>{active.offers.filter(o=>o.scores).map(o=><option key={o.id} value={o.id}>{o.supplier_name} — {o.weighted_score}%</option>)}</select><textarea required maxLength={2000} className={field} placeholder={text('سبب اختيار المورد','Reason for selection')} value={reason} onChange={e=>setReason(e.target.value)}/><button type="submit" className={primary} disabled={busy||!winner||active.offers.some(o=>o.submitted_at&&!o.scores)}>{data.approval_policy.award_required?text('طلب اعتماد الترسية','Request award approval'):text('اعتماد المورد الفائز','Award supplier')}</button></form>}
+                <div className="space-y-2 border-t border-[var(--ac-line)] pt-3">
+                    <button className={btn} onClick={()=>setShowApprovalHistory(v=>!v)}>{showApprovalHistory?text('إخفاء سجل الاعتمادات','Hide approval history'):text('سجل الاعتمادات','Approval history')}</button>
+                    {showApprovalHistory&&<ApprovalHistory key={active.id} path={api+'/'+active.id+'/approvals'} ar={ar} offers={active.offers} revision={revision}/>}
+                </div>
             </section>}
         </main>
     </AppShell>;
