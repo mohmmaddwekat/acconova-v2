@@ -1020,6 +1020,13 @@ final class WorkspaceFeaturePermissions
                         'depends' => ['finance.tenders.view'],
                     ],
                     [
+                        'key' => 'finance.tenders.email',
+                        'label_ar' => 'إرسال دعوات وتذكيرات المناقصات بالبريد',
+                        'label_en' => 'Send tender invitations and reminders by email',
+                        'legacy' => [],
+                        'depends' => ['finance.tenders.view', 'finance.tenders.manage'],
+                    ],
+                    [
                         'key' => 'finance.tenders.convert',
                         'label_ar' => 'تحويل المناقصة إلى أمر شراء',
                         'label_en' => 'Convert tenders to purchase orders',
@@ -1117,6 +1124,13 @@ final class WorkspaceFeaturePermissions
                         'label_ar' => 'عرض تقرير العقود والتزاماتها',
                         'label_en' => 'View contracts and obligations report',
                         'depends' => ['reports.view', 'finance.contracts.view'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
+                        'key' => 'reports.actual_cash_flow.view',
+                        'label_ar' => 'عرض التدفقات النقدية المثبتة',
+                        'label_en' => 'View evidenced cash flows',
+                        'depends' => ['reports.view', 'finance.cash.view', 'finance.reconciliation.view'],
                         'builtin' => ['owner', 'admin', 'manager', 'accountant'],
                     ],
                     [

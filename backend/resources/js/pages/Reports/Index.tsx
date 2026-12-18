@@ -1,4 +1,4 @@
-import { apiRequest } from '@/lib/http';
+import { apiRequest, ApiError } from '@/lib/http';
 import { AppShell } from '@/layouts/AppShell';
 import { useLocale } from '@/lib/i18n';
 import { changePercent, formatAmount, periodLabels, periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
@@ -28,9 +28,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-type Figure = { value: number; previous: number };
+type Figure = { value: number | null; previous: number | null };
 
 type Overview = {
+    currency: string;
     from: string;
     to: string;
     previous_from: string;
@@ -48,7 +49,7 @@ export default function ReportsIndex() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
     const organization = usePage<AppPageProps>().props.workspace.activeOrganization;
-    const currency = organization?.currency ?? '';
+    const fallbackCurrency = organization?.currency ?? '';
     const permissions = organization?.permissions;
     const builtInAccess = ['owner', 'admin', 'manager', 'accountant'].includes(organization?.role ?? '');
     const allowed = (permission: string): boolean => (permissions ? permissions.includes(permission) : builtInAccess);
@@ -58,6 +59,7 @@ export default function ReportsIndex() {
     const canPurchases = allowed('finance.purchases.view');
     const canCash = allowed('finance.cash.view');
     const canViewLedgerActivity = canViewReports && canCash && canSales && canPurchases && allowed('reports.ledger_activity.view');
+    const canLegacyCombined = canViewReports && canSales && canPurchases && canCash && allowed('inventory.view') && allowed('staff.view');
     const canTenders = allowed('finance.tenders.view');
 
     const [period, setPeriod] = useState<PeriodKey>('this_month');
@@ -65,8 +67,10 @@ export default function ReportsIndex() {
     const [cash, setCash] = useState<{ today: number; closing: number; currency: string } | null>(null);
     const rangeQuery = '?from=' + range.from + '&to=' + range.to;
     const [overview, setOverview] = useState<Overview | null>(null);
+    const currency = overview?.currency ?? fallbackCurrency;
     const [loading, setLoading] = useState(true);
     const [failed, setFailed] = useState(false);
+    const [currencyUnavailable, setCurrencyUnavailable] = useState(false);
 
     useEffect(() => {
         if (! canViewReports) {
@@ -86,13 +90,20 @@ export default function ReportsIndex() {
 
         setLoading(true);
         setFailed(false);
+        setCurrencyUnavailable(false);
         setOverview(null);
+
+        if (!canLegacyCombined) {
+            setLoading(false);
+            return () => controller.abort();
+        }
 
         apiRequest<{ data: Overview }>('/api/reports/overview?from=' + range.from + '&to=' + range.to, { signal: controller.signal })
             .then((response) => { if (!controller.signal.aborted) setOverview(response.data); })
-            .catch(() => {
+            .catch((error) => {
                 if (! controller.signal.aborted) {
                     setFailed(true);
+                    setCurrencyUnavailable(Boolean(error instanceof ApiError && error.fieldErrorCodes.currency?.includes('legacy_report_currency_unavailable')));
                 }
             })
             .finally(() => {
@@ -102,17 +113,17 @@ export default function ReportsIndex() {
             });
 
         return () => controller.abort();
-    }, [rangeQuery, canViewReports, canCash]);
+    }, [rangeQuery, canViewReports, canCash, canLegacyCombined]);
 
     const groups: ReportGroup[] = [
         {
             title: text('الأرباح', 'Profit'),
             icon: TrendingUp,
             links: [
-                { title: text('قائمة الدخل الشهرية', 'Monthly income statement'), question: text('كم ربحت شهراً بشهر؟', 'How much did I make, month by month?'), href: '/app/reports/income-statement', visible: canViewReports },
-                { title: text('ربحية المنتجات والعملاء', 'Profit by product and customer'), question: text('أي منتج وأي عميل يربّحني أكثر؟', 'Which product and customer earn me the most?'), href: '/app/reports/profitability', visible: canViewReports },
-                { title: text('ما أبيعه بخسارة', 'What I sell at a loss'), question: text('أي منتج أو عميل يخسّرني؟', 'Which product or customer loses me money?'), href: '/app/reports/profitability', visible: canViewReports },
-                { title: text('مقارنة الفترات', 'Period comparison'), question: text('هل أنا أحسن من الشهر الماضي أو من السنة الماضية؟', 'Am I doing better than last month or last year?'), href: '/app/reports/comparison', visible: canViewReports },
+                { title: text('قائمة الدخل الشهرية', 'Monthly income statement'), question: text('كم ربحت شهراً بشهر؟', 'How much did I make, month by month?'), href: '/app/reports/income-statement', visible: canLegacyCombined },
+                { title: text('ربحية المنتجات والعملاء', 'Profit by product and customer'), question: text('أي منتج وأي عميل يربّحني أكثر؟', 'Which product and customer earn me the most?'), href: '/app/reports/profitability', visible: canLegacyCombined },
+                { title: text('ما أبيعه بخسارة', 'What I sell at a loss'), question: text('أي منتج أو عميل يخسّرني؟', 'Which product or customer loses me money?'), href: '/app/reports/profitability', visible: canLegacyCombined },
+                { title: text('مقارنة الفترات', 'Period comparison'), question: text('هل أنا أحسن من الشهر الماضي أو من السنة الماضية؟', 'Am I doing better than last month or last year?'), href: '/app/reports/comparison', visible: canLegacyCombined },
             ],
         },
         {
@@ -129,8 +140,8 @@ export default function ReportsIndex() {
             title: text('الذمم والتحصيل', 'Receivables and payables'),
             icon: HandCoins,
             links: [
-                { title: text('من عليه لي؟', 'Who owes me?'), question: text('ديون العملاء مرتبة بعمرها، ومن تأخّر أكثر من 60 يوماً', 'Customer debts by age, and who is over 60 days late'), href: '/app/reports/ar-aging', visible: canSales },
-                { title: text('لمن عليّ؟', 'Whom do I owe?'), question: text('ما عليك للموردين مرتباً بعمره، وما الأولى بالدفع', 'What you owe suppliers by age, and what to pay first'), href: '/app/reports/ap-aging', visible: canPurchases },
+                { title: text('من عليه لي؟', 'Who owes me?'), question: text('ديون العملاء مرتبة بعمرها، ومن تأخّر أكثر من 60 يوماً', 'Customer debts by age, and who is over 60 days late'), href: '/app/reports/ar-aging', visible: canSales && canPurchases && canCash },
+                { title: text('لمن عليّ؟', 'Whom do I owe?'), question: text('ما عليك للموردين مرتباً بعمره، وما الأولى بالدفع', 'What you owe suppliers by age, and what to pay first'), href: '/app/reports/ap-aging', visible: canSales && canPurchases && canCash },
                 { title: text('من يدفع في موعده؟', 'Who pays on time?'), question: text('كم يوماً يستغرق كل عميل ليدفع؟', 'How many days does each customer take to pay?'), href: '/app/reports/payment-behavior', visible: canSales },
                 { title: text('التحصيل ووعود الدفع', 'Collections and promises'), question: text('من وعد بالدفع ومن تأخّر؟', 'Who promised to pay, and who is late?'), href: '/app/finance/collections', visible: canSales },
                 { title: text('إقفال الشهر', 'Month-end close'), question: text('راجع الشهر ثم أقفله، وإعادة فتحه تحتاج صلاحية وسبباً', 'Review the month and close it; reopening needs permission and a reason'), href: '/app/reports/month-close', visible: canViewReports },
@@ -167,6 +178,7 @@ export default function ReportsIndex() {
             icon: Wallet,
             links: [
                 { title: text('كشف الشيكات والاستحقاقات', 'Cheque register and maturities'), question: text('ما الشيكات المعلقة والمصروفة والراجعة حسب الاستحقاق والعملة؟', 'Which cheques are pending, cleared or returned by maturity and currency?'), href: '/app/finance/returned-cheques?report=1', visible: canCash && canViewReports && allowed('reports.cheque_register.view') },
+                { title: text('التدفقات النقدية المثبتة', 'Evidenced cash flows'), question: text('ما النقد المسجل والحركات البنكية المثبتة؟ وما المستبعد؟', 'Which recorded cash and evidenced bank movements occurred, and what is excluded?'), href: '/app/reports/actual-cash-flow', visible: canViewReports && canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view') },
                 { title: text('صندوق النقدية', 'Cash box'), question: text('كم بقي معي فعلياً؟ المقبوضات والمدفوعات والشيكات', 'How much remains? Receipts, payments and cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
                 { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canCash },
                 { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/reports/petty-expenses', visible: canCash },
@@ -195,7 +207,7 @@ export default function ReportsIndex() {
         { label: text('الربح الإجمالي', 'Gross profit'), figure: overview?.period.gross_profit, icon: PieChart, goodWhenUp: true },
         { label: text('المصاريف والأجور', 'Expenses and wages'), figure: overview?.period.expenses, icon: Banknote, goodWhenUp: false },
         { label: text('صافي الربح', 'Net profit'), figure: overview?.period.net_profit, icon: TrendingUp, goodWhenUp: true, href: '/app/reports/income-statement' },
-        { label: text('صافي حركة النقد', 'Net cash movement'), figure: overview?.period.net_cash, icon: Landmark, goodWhenUp: true },
+        { label: text('صافي حركة السندات المسجلة', 'Net recorded voucher movement'), figure: overview?.period.net_cash, icon: Landmark, goodWhenUp: true },
     ];
 
     return (
@@ -228,13 +240,14 @@ export default function ReportsIndex() {
 
                 {canViewReports && (
                     <section className="mt-5">
-                        {failed && <div role="alert" className="rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{text('تعذّر تحميل الأرقام. أعد المحاولة بعد قليل.', 'The numbers could not be loaded. Try again shortly.')}</div>}
+                        {!canLegacyCombined && <p className="mb-3 text-sm text-[var(--ac-text-muted)]">{text('تحتاج الأرقام المجمعة إلى صلاحيات البيع والشراء والنقد والمخزون والموظفين. تبقى التقارير المصرح بها متاحة أدناه.', 'The combined figures require sales, purchases, cash, inventory and staff permissions. Authorized individual reports remain available below.')}</p>}
+                        {failed && <div role="alert" className="rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{currencyUnavailable ? text('الملخص القديم غير متاح بسبب عملات مختلفة أو تكاليف/أرصدة تاريخية بلا تحويل موثوق. استخدم تقارير الأستاذ بحسب العملة.', 'Legacy summary is unavailable because records have different currencies without reliable historical conversion. Use the currency-specific ledger reports.') : text('تعذّر تحميل الأرقام. أعد المحاولة بعد قليل.', 'The numbers could not be loaded. Try again shortly.')}</div>}
 
-                        {canCash && <Link href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('رصيد النقد والسيولة المسجل اليوم', 'Recorded cash and liquidity today')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد نهاية الفترة: ', 'Period closing: ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash ? formatAmount(cash.today) + ' ' + cash.currency : '—'}</b></Link>}
+                        {canCash && <Link href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('رصيد التسويات المسجل اليوم', 'Recorded settlement balance today')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد نهاية الفترة: ', 'Period closing: ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash ? formatAmount(cash.today) + ' ' + cash.currency : '—'}</b></Link>}
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                             {cards.map((card) => {
                                 const Icon = card.icon;
-                                const change = card.figure ? changePercent(card.figure.value, card.figure.previous) : null;
+                                const change = card.figure && card.figure.value !== null && card.figure.previous !== null ? changePercent(card.figure.value, card.figure.previous) : null;
                                 const good = change === null ? null : (card.goodWhenUp ? change >= 0 : change <= 0);
                                 const body = (
                                     <>
@@ -242,10 +255,10 @@ export default function ReportsIndex() {
                                             <span className="text-[11px] font-semibold">{card.label}</span>
                                             <Icon size={15} />
                                         </div>
-                                        {loading || ! card.figure
+                                        {loading
                                             ? <div className="mt-3 h-8 w-28 animate-pulse rounded-lg bg-[var(--ac-surface-soft)]" />
-                                            : <div className={'mt-1 text-2xl font-bold tabular-nums ' + (card.label === text('صافي الربح', 'Net profit') ? (card.figure.value >= 0 ? 'text-emerald-700' : 'text-red-700') : 'text-[var(--ac-text)]')} dir="ltr">{formatAmount(card.figure.value)} <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{currency}</span></div>}
-                                        {card.figure && ! loading && (
+                                            : !card.figure || card.figure.value === null ? <div className="mt-2 text-sm text-[var(--ac-text-muted)]">{text('غير متاح','Unavailable')}</div> : <div className={'mt-1 text-2xl font-bold tabular-nums ' + (card.label === text('صافي الربح', 'Net profit') ? (card.figure.value >= 0 ? 'text-emerald-700' : 'text-red-700') : 'text-[var(--ac-text)]')} dir="ltr">{formatAmount(card.figure.value)} <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{currency}</span></div>}
+                                        {card.figure && card.figure.value !== null && card.figure.previous !== null && ! loading && (
                                             <div className={'mt-2 flex items-center gap-1 text-[11px] font-semibold ' + (change === null ? 'text-[var(--ac-text-muted)]' : good ? 'text-emerald-700' : 'text-red-700')}>
                                                 {change === null ? <Minus size={12} /> : change >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
                                                 {change === null

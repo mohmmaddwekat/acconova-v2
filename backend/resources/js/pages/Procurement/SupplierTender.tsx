@@ -40,7 +40,7 @@ export function ProposalForm({ tender, onSubmit, busy, ar }: { tender: PortalTen
     </form>;
 }
 
-export default function SupplierTender({ tender, submitted, accepting, submitUrl }: { tender: PortalTender; submitted: boolean; accepting: boolean; submitUrl: string }) {
+export default function SupplierTender({ tender, submitted, accepting, submitUrl, documents = [] }: { tender: PortalTender; submitted: boolean; accepting: boolean; submitUrl: string; documents?: {id:number;name:string;size:number;url:string}[] }) {
     const locale = useLocale();
     const [ar,setAr] = useState(locale === 'ar');
     const [done,setDone] = useState(submitted);
@@ -56,6 +56,7 @@ export default function SupplierTender({ tender, submitted, accepting, submitUrl
                 <h1 className="my-2 text-2xl font-semibold">{tender.title}</h1>
                 <p className="text-sm">{text('آخر موعد','Deadline')}: {tender.deadline}</p>
                 <p className="mt-4 whitespace-pre-wrap text-sm">{tender.requirements}</p>
+                {documents.length>0&&<section className="mt-4 space-y-2"><h2 className="font-semibold">{text('مستندات المناقصة للموردين','Tender documents for suppliers')}</h2>{documents.map(d=><a key={d.id} className="block break-all rounded-lg border border-[var(--ac-line)] p-3 text-sm text-[var(--ac-accent)] underline" href={d.url} download rel="noreferrer">{d.name} · {Math.ceil(d.size/1024)} KB</a>)}<p className="text-xs">{text('نزّل المستندات من هذا الرابط الخاص قبل الموعد النهائي.','Download these files through this private invitation before the deadline.')}</p></section>}
                 <ul className="mt-4 list-disc ps-5 text-sm">{tender.items.map((item,i)=><li key={i}>{item.description} × {item.quantity}</li>)}</ul>
             </section>
             <section className="rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-6">

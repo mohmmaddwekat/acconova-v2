@@ -16,6 +16,19 @@ trait ResolvesReportRange
         abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'reports.view'), 403);
     }
 
+    private function authorizeLegacyManagementSources(Request $request, bool $includeCostsAndPayroll = true): void
+    {
+        $sources = ['finance.sales.view', 'finance.purchases.view', 'finance.cash.view'];
+        if ($includeCostsAndPayroll) {
+            $sources[] = 'inventory.view';
+            $sources[] = 'staff.view';
+        }
+
+        foreach ($sources as $source) {
+            WorkspaceFeaturePermissions::authorize($request->user(), $source);
+        }
+    }
+
     /** @return array{0: CarbonImmutable, 1: CarbonImmutable} */
     private function range(Request $request, CarbonImmutable $defaultFrom): array
     {
