@@ -6,6 +6,7 @@ use App\Models\FinancialDocument;
 use App\Models\User;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Reports\CashBoxReportService;
+use App\Services\Reports\ContractReportService;
 use App\Services\Reports\OrderFlowReportService;
 use App\Services\Reports\ProductionReportService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
@@ -20,6 +21,7 @@ final class BusinessAdvisorSnapshot
     public function __construct(
         private readonly AiBusinessToolRegistry $tools,
         private readonly CashBoxReportService $cash,
+        private readonly ContractReportService $contracts,
         private readonly OrderFlowReportService $orderFlow,
         private readonly ProductionReportService $production,
         private readonly TenantContext $tenant,
@@ -96,6 +98,22 @@ final class BusinessAdvisorSnapshot
                 }
             }
             $blocks[] = $this->block($key, $source, 'current', $metrics, 'Current fulfillment and billing status of orders issued in the selected date range, not historical status. Excludes draft and cancelled orders; values use agreed order-line prices, not cash, revenue, expenses or profit.');
+        }
+
+        if ($selected('procurement') && $this->allowsContractReport($user)) {
+            $data = $this->contracts->summarize($this->tenant->id(), [
+                'basis' => 'portfolio', 'status' => 'active', 'from' => $from->toDateString(), 'to' => $to->toDateString(),
+            ], includeRows: false);
+            $metrics = [
+                $this->metric('contract_active', $data['totals']['contracts'], null, 'contracts'),
+                $this->metric('contract_renewal_due', $data['totals']['renewal_due'], null, 'contracts'),
+                $this->metric('contract_expired_active', $data['totals']['expired_active'], null, 'contracts'),
+                $this->metric('contract_overdue_obligations', $data['totals']['overdue_active'], null, 'obligations'),
+            ];
+            foreach ($data['currencies'] as $row) {
+                $metrics[] = $this->metric('contract_face_value', $row['value'], null, $row['currency']);
+            }
+            $blocks[] = $this->block('contracts_current', '/app/reports/procurement-contracts?basis=portfolio&status=active', 'current', $metrics, 'All currently active contracts regardless of selected dates. Renewal counts include expired active contracts. Overdue counts are pending obligations due before today. Face value is not cash, outstanding liability or actual spending.');
         }
 
         if ($selected('inventory') && $this->tools->available($user, 'inventory_status')) {
@@ -175,6 +193,8 @@ final class BusinessAdvisorSnapshot
                 && WorkspaceFeaturePermissions::allows($user, 'operations.sales_orders.view'),
             'purchase_order_flow' => $path === '/app/reports/order-flow/purchases' && $reports
                 && WorkspaceFeaturePermissions::allows($user, 'operations.purchase_orders.view'),
+            'contracts_current' => $path === '/app/reports/procurement-contracts?basis=portfolio&status=active'
+                && $this->allowsContractReport($user),
             'inventory' => $path === '/app/inventory/intelligence' && $this->tools->available($user, 'inventory_status'),
             'staff' => $path === '/app/staff/directory' && $this->tools->available($user, 'staff_summary'),
             'production' => $path === '/app/reports/production' && $reports && WorkspaceFeaturePermissions::allows($user, 'production.runs.view'),
@@ -182,6 +202,13 @@ final class BusinessAdvisorSnapshot
                 && WorkspaceFeaturePermissions::allows($user, 'finance.tenders.view'),
             default => false,
         };
+    }
+
+    private function allowsContractReport(User $user): bool
+    {
+        return WorkspaceFeaturePermissions::allows($user, 'reports.view')
+            && WorkspaceFeaturePermissions::allows($user, 'reports.contracts.view')
+            && WorkspaceFeaturePermissions::allows($user, 'finance.contracts.view');
     }
 
     private function invoices(string $kind, CarbonImmutable $from, CarbonImmutable $to)

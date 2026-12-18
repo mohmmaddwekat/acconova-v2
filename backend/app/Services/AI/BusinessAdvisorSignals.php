@@ -33,6 +33,9 @@ final class BusinessAdvisorSignals
                     $key === 'order_uninvoiced' && $value > 0 => 'uninvoiced_orders',
                     $key === 'order_without_expected_date' && $value > 0 => 'orders_missing_date',
                     $key === 'order_missing_lines' && $value > 0 => 'orders_missing_lines',
+                    $block['key'] === 'contracts_current' && $key === 'contract_expired_active' && $value > 0 => 'expired_contracts',
+                    $block['key'] === 'contracts_current' && $key === 'contract_overdue_obligations' && $value > 0 => 'overdue_contract_obligations',
+                    $block['key'] === 'contracts_current' && $key === 'contract_renewal_due' && $value > 0 => 'contract_renewal',
                     $key === 'expired_open_tenders' && $value > 0 => 'expired_tenders',
                     default => null,
                 };
@@ -44,7 +47,7 @@ final class BusinessAdvisorSignals
                         'metric' => $key,
                         'severity' => match ($type) {
                             'sales_growth' => 'positive',
-                            'negative_cash_box', 'cash_outflow', 'stockouts', 'overdue_orders' => 'attention',
+                            'negative_cash_box', 'cash_outflow', 'stockouts', 'overdue_orders', 'expired_contracts', 'overdue_contract_obligations' => 'attention',
                             default => 'review',
                         },
                         'current' => $value,

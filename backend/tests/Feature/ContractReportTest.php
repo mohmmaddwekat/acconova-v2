@@ -44,6 +44,11 @@ final class ContractReportTest extends TestCase
         $this->assertEquals(900, $amounts->where('status', 'cancelled')->first()['value']);
         $this->getJson($path.$period.'&basis=obligation_due')->assertOk()->assertJsonPath('data.totals.contracts', 3)->assertJsonPath('data.totals.due_in_period', 4);
         $this->getJson($path.$period.'&status=active&currency=USD&supplier_id='.$supplier)->assertOk()->assertJsonPath('data.rows.0.id', $usd)->assertJsonCount(1, 'data.rows');
+        $this->getJson($path.$period.'&basis=portfolio')->assertOk()
+            ->assertJsonPath('data.totals.contracts', 4)
+            ->assertJsonPath('data.totals.overdue_active', 1);
+        $this->getJson($path.$period.'&basis=portfolio&status=active')->assertOk()
+            ->assertJsonPath('data.totals.contracts', 2);
         $this->getJson($path.$period.'&basis=unknown')->assertUnprocessable();
 
         $export = $this->get($path.'/export'.$period)->assertOk()->assertDownload('procurement-contracts-'.$from.'-'.$to.'.csv')->streamedContent();
