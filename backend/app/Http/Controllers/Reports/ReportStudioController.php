@@ -29,6 +29,10 @@ class ReportStudioController extends Controller
         'period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis',
     ];
 
+    private const PROFIT_FEATURES = [
+        'profitability-explorer', 'customer-profitability', 'product-profitability', 'margin-leakage', 'scenario-reports', 'exception-builder', 'top-bottom', 'pareto', 'concentration-risk',
+    ];
+
     public function index(Request $request): JsonResponse
     {
         abort_unless($this->canViewReports($request), 403);
@@ -46,7 +50,8 @@ class ReportStudioController extends Controller
 
                     return is_string($feature) && $feature === ($payload['feature'] ?? null)
                         && $this->canViewFeature($request, $feature)
-                        && (! in_array($feature, self::CURRENCY_FEATURES, true) || ($payload['meta']['currency_schema'] ?? null) === 1);
+                        && (! in_array($feature, self::CURRENCY_FEATURES, true) || ($payload['meta']['currency_schema'] ?? null) === 1)
+                        && (! in_array($feature, self::PROFIT_FEATURES, true) || ($payload['meta']['profit_schema'] ?? null) === 1);
                 })->values(),
             'presets' => DB::table('report_filter_presets')->where('organization_id', $org)->where('user_id', $user->id)->latest('id')->get(),
             'boards' => DB::table('report_boards')->where('organization_id', $org)
@@ -221,6 +226,10 @@ class ReportStudioController extends Controller
             $result['meta']['currency_schema'] = 1;
         } elseif (isset($currency)) {
             $result['meta'] = ['currency' => $currency, ...($result['meta'] ?? [])];
+        }
+
+        if (in_array($feature, self::PROFIT_FEATURES, true)) {
+            $result['meta']['profit_schema'] = 1;
         }
 
         return response()->json(['data' => [
@@ -613,6 +622,10 @@ class ReportStudioController extends Controller
             throw ValidationException::withMessages(['payload' => 'Run the currency-aware report again before saving. / أعد تشغيل التقرير بالعملة قبل الحفظ.']);
         }
 
+        if (in_array($feature, self::PROFIT_FEATURES, true) && ($data['payload']['meta']['profit_schema'] ?? null) !== 1) {
+            throw ValidationException::withMessages(['payload' => 'Run the report again before saving. / أعد تشغيل التقرير قبل الحفظ.']);
+        }
+
         $id = DB::table('report_snapshots')->insertGetId([
             'organization_id' => app(TenantContext::class)->id(),
             'report_id' => $data['report_id'] ?? null,
@@ -987,88 +1000,92 @@ class ReportStudioController extends Controller
     private function profitability(Carbon $from, Carbon $to, string $dimension): array
     {
         $org = app(TenantContext::class)->id();
-
+        $currency = SalesReportCurrency::resolve(null);
         $dimensionSql = match ($dimension) {
             'product' => "COALESCE(product.name, line.description, 'Unassigned')",
-            'supplier' => "COALESCE(party.company_name, party.name, 'Unassigned')",
             'employee' => "COALESCE(employee.name, 'Unassigned')",
             'branch' => "COALESCE(doc.branch_label, 'Unassigned')",
             'warehouse' => "COALESCE(warehouse.name, 'Unassigned')",
             'month' => 'substr(doc.issue_date, 1, 7)',
             default => "COALESCE(party.company_name, party.name, 'Unassigned')",
         };
+        $dimensionId = match ($dimension) {
+            'product' => 'line.product_id',
+            'employee' => 'doc.created_by',
+            'warehouse' => 'line.warehouse_id',
+            'branch', 'month' => $dimensionSql,
+            default => 'doc.party_id',
+        };
 
-        $baseQuery = fn (string $kind) => DB::table('financial_document_lines as line')
-            ->join('financial_documents as doc', 'doc.id', '=', 'line.financial_document_id')
-            ->leftJoin('products as product', 'product.id', '=', 'line.product_id')
-            ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
+        $rows = DB::table('financial_document_lines as line')
+            ->join('financial_documents as doc', function ($join): void {
+                $join->on('doc.id', '=', 'line.financial_document_id')->on('doc.organization_id', '=', 'line.organization_id');
+            })
+            ->leftJoin('products as product', function ($join): void {
+                $join->on('product.id', '=', 'line.product_id')->on('product.organization_id', '=', 'line.organization_id');
+            })
+            ->leftJoin('parties as party', function ($join): void {
+                $join->on('party.id', '=', 'doc.party_id')->on('party.organization_id', '=', 'doc.organization_id');
+            })
             ->leftJoin('users as employee', 'employee.id', '=', 'doc.created_by')
-            ->leftJoin('warehouses as warehouse', 'warehouse.id', '=', 'line.warehouse_id')
-            ->where('doc.organization_id', $org)
-            ->where('doc.kind', $kind)
-            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
-            ->whereBetween('doc.issue_date', [$from, $to]);
-
-        $returns = $baseQuery('sale_credit_note')
-            ->selectRaw("$dimensionSql as dimension")
-            ->selectRaw('SUM(line.line_total) as return_amount')
-            ->selectRaw('SUM(line.quantity) as return_quantity')
-            ->groupByRaw($dimensionSql)
-            ->get()
-            ->keyBy(fn ($row) => (string) $row->dimension);
-
-        $rows = $baseQuery('sale_invoice')
-            ->selectRaw("$dimensionSql as dimension")
-            ->selectRaw('SUM(line.line_subtotal - line.line_discount) as revenue')
-            ->selectRaw('SUM(COALESCE(line.cost_price_snapshot, product.cost_price, 0) * line.quantity) as cost')
-            ->selectRaw('SUM(line.line_discount) as discounts')
-            ->selectRaw('SUM(line.quantity) as quantity')
-            ->groupByRaw($dimensionSql)
+            ->leftJoin('warehouses as warehouse', function ($join): void {
+                $join->on('warehouse.id', '=', 'line.warehouse_id')->on('warehouse.organization_id', '=', 'line.organization_id');
+            })
+            ->where('line.organization_id', $org)
+            ->where('doc.currency', $currency)
+            ->whereIn('doc.kind', ['sale_invoice', 'sale_credit_note'])
+            ->whereIn('doc.status', IncomeStatementService::LIVE_STATUSES)
+            ->where('doc.issue_date', '>=', $from->toDateString())
+            ->where('doc.issue_date', '<', $to->copy()->addDay()->toDateString())
+            ->selectRaw("$dimensionSql as dimension, $dimensionId as dimension_id")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' THEN line.line_subtotal - line.line_discount ELSE 0 END) as revenue")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_credit_note' THEN line.line_subtotal - line.line_discount ELSE 0 END) as return_amount")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' THEN line.line_discount ELSE 0 END) as discounts")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' THEN COALESCE(line.cost_price_snapshot, 0) * line.quantity ELSE 0 END) as cost")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' AND line.quantity <> 0 AND COALESCE(line.cost_price_snapshot, 0) <= 0 THEN 1 ELSE 0 END) as missing_costs")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_credit_note' THEN 1 ELSE 0 END) as return_lines")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' THEN line.quantity ELSE 0 END) as quantity")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_credit_note' THEN line.quantity ELSE 0 END) as return_quantity")
+            ->selectRaw('COUNT(DISTINCT line.product_id) as products, COUNT(DISTINCT line.unit_snapshot) as units')
+            ->selectRaw("SUM(CASE WHEN line.product_id IS NULL OR line.unit_snapshot IS NULL OR line.unit_snapshot = '' THEN 1 ELSE 0 END) as unknown_units")
+            ->selectRaw('MIN(line.unit_snapshot) as unit')
+            ->groupByRaw("$dimensionSql, $dimensionId")
             ->orderByDesc('revenue')
-            ->limit(200)
             ->get()
-            ->map(function ($row) use ($returns): array {
-                $dimension = (string) $row->dimension;
+            ->map(function ($row): array {
                 $revenue = (float) $row->revenue;
-                $cost = (float) $row->cost;
-                $returnAmount = (float) ($returns->get($dimension)?->return_amount ?? 0);
-                $returnQuantity = (float) ($returns->get($dimension)?->return_quantity ?? 0);
+                $returnAmount = (float) $row->return_amount;
                 $netRevenue = $revenue - $returnAmount;
-                $profit = $netRevenue - $cost;
-                $quantity = (float) $row->quantity;
+                // A credit can be a price adjustment rather than a physical return.
+                // Without matching inventory cost evidence, do not infer its margin.
+                $cost = (int) $row->missing_costs === 0 && (int) $row->return_lines === 0 ? (float) $row->cost : null;
+                $profit = $cost === null ? null : $netRevenue - $cost;
+                $comparable = (int) $row->products === 1 && (int) $row->units === 1 && (int) $row->unknown_units === 0;
+                $quantity = $comparable ? (float) $row->quantity : null;
 
                 return [
-                    'dimension' => $dimension,
+                    'dimension' => (string) $row->dimension,
+                    'dimension_id' => $row->dimension_id,
                     'revenue' => $revenue,
                     'discounts' => (float) $row->discounts,
                     'returns' => $returnAmount,
-                    'return_quantity' => $returnQuantity,
+                    'net_revenue' => $netRevenue,
+                    'return_quantity' => $comparable ? (float) $row->return_quantity : null,
                     'cost' => $cost,
                     'gross_profit' => $profit,
-                    'margin_percent' => $netRevenue == 0.0
-                        ? 0
-                        : ($profit / $netRevenue) * 100,
+                    'margin_percent' => $profit !== null && $netRevenue > 0 ? ($profit / $netRevenue) * 100 : null,
+                    'missing_costs' => (int) $row->missing_costs,
+                    'return_lines' => (int) $row->return_lines,
+                    'unit' => $comparable ? $row->unit : null,
                     'quantity' => $quantity,
-                    'average_selling_price' => $quantity == 0.0
-                        ? 0
-                        : $netRevenue / $quantity,
+                    'average_selling_price' => $quantity !== null && $quantity > 0 ? $revenue / $quantity : null,
                 ];
-            })
-            ->values();
+            })->values();
 
         return [
-            'columns' => [
-                'dimension',
-                'revenue',
-                'discounts',
-                'returns',
-                'cost',
-                'gross_profit',
-                'margin_percent',
-                'quantity',
-                'average_selling_price',
-            ],
+            'columns' => ['dimension', 'revenue', 'discounts', 'returns', 'net_revenue', 'cost', 'gross_profit', 'margin_percent', 'missing_costs', 'unit', 'quantity', 'average_selling_price'],
             'rows' => $rows,
+            'meta' => ['profit_basis' => 'posted_line_amounts_before_tax_and_snapshot_costs_only; margin unavailable for unknown cost or returns'],
         ];
     }
 
@@ -1077,13 +1094,16 @@ class ReportStudioController extends Controller
         $base = collect($this->profitability($from, $to, 'product')['rows']);
         $rows = $base->map(function ($row) {
             $reasons = [];
-            if ($row['margin_percent'] < 10) {
+            if ($row['gross_profit'] === null) {
+                $reasons[] = 'Margin evidence unavailable';
+            }
+            if ($row['margin_percent'] !== null && $row['margin_percent'] < 10) {
                 $reasons[] = 'Low margin';
             }
             if ($row['discounts'] > $row['revenue'] * 0.15) {
                 $reasons[] = 'High discounts';
             }
-            if ($row['cost'] > $row['revenue'] * 0.8) {
+            if ($row['cost'] !== null && $row['cost'] > $row['revenue'] * 0.8) {
                 $reasons[] = 'High cost';
             }
 
@@ -2312,7 +2332,7 @@ class ReportStudioController extends Controller
                 ->get()
                 ->map(fn ($row) => [...((array) $row), '_metric' => (float) $row->overdue_days]),
             default => collect($this->profitability($from, $to, 'customer')['rows'])
-                ->map(fn ($row) => [...$row, '_metric' => (float) $row['margin_percent']]),
+                ->map(fn ($row) => [...$row, '_metric' => $row['margin_percent']]),
         };
 
         $passes = fn (float $candidate): bool => match ($operator) {
@@ -2323,7 +2343,7 @@ class ReportStudioController extends Controller
         };
 
         $rows = collect($base)
-            ->filter(fn ($row): bool => $passes((float) $row['_metric']))
+            ->filter(fn ($row): bool => $row['_metric'] !== null && $passes((float) $row['_metric']))
             ->map(function ($row): array {
                 $row = (array) $row;
                 unset($row['_metric']);
@@ -2350,7 +2370,7 @@ class ReportStudioController extends Controller
         string $dimension,
         string $metric,
     ): array {
-        $rows = $this->analysisRows($from, $to, $dimension);
+        $rows = $this->analysisRows($from, $to, $dimension)->filter(fn (array $row): bool => isset($row[$metric]));
         $top = $rows
             ->sortByDesc(fn (array $row): float => (float) ($row[$metric] ?? 0))
             ->take($limit)
@@ -2388,6 +2408,7 @@ class ReportStudioController extends Controller
         string $metric,
     ): array {
         $rows = $this->analysisRows($from, $to, $dimension)
+            ->filter(fn (array $row): bool => isset($row[$metric]))
             ->sortByDesc(fn (array $row): float => (float) ($row[$metric] ?? 0))
             ->values();
 
@@ -2438,7 +2459,7 @@ class ReportStudioController extends Controller
         string $dimension,
         string $metric,
     ): array {
-        $rows = $this->analysisRows($from, $to, $dimension);
+        $rows = $this->analysisRows($from, $to, $dimension)->filter(fn (array $row): bool => isset($row[$metric]));
         $total = (float) $rows->sum(fn (array $row): float => max(0, (float) ($row[$metric] ?? 0)));
 
         $out = $rows
@@ -2480,11 +2501,11 @@ class ReportStudioController extends Controller
                 ->map(fn ($row): array => [
                     'dimension' => $row['supplier'] ?? $row->supplier ?? 'Unassigned',
                     'revenue' => (float) ($row['purchases'] ?? $row->purchases ?? 0),
-                    'gross_profit' => 0.0,
-                    'margin_percent' => 0.0,
-                    'quantity' => (float) ($row['invoices'] ?? $row->invoices ?? 0),
-                    'discounts' => 0.0,
-                    'outstanding' => (float) ($row['outstanding'] ?? $row->outstanding ?? 0),
+                    'gross_profit' => null,
+                    'margin_percent' => null,
+                    'quantity' => null,
+                    'discounts' => null,
+                    'outstanding' => $row['outstanding'] ?? $row->outstanding ?? null,
                 ])
                 ->values();
         }
@@ -2492,7 +2513,7 @@ class ReportStudioController extends Controller
         return collect($this->profitability($from, $to, $dimension)['rows'])
             ->map(fn ($row): array => [
                 ...((array) $row),
-                'outstanding' => (float) (((array) $row)['outstanding'] ?? 0),
+                'outstanding' => null,
             ])
             ->values();
     }
@@ -2500,17 +2521,17 @@ class ReportStudioController extends Controller
     private function scenario(Carbon $from, Carbon $to, array $scenario): array
     {
         $base = collect($this->profitability($from, $to, 'customer')['rows']);
-        $sales = (float) $base->sum('revenue');
-        $cost = (float) $base->sum('cost');
+        $sales = (float) $base->sum('net_revenue');
+        $cost = $base->contains(fn (array $row): bool => $row['cost'] === null) ? null : (float) $base->sum('cost');
         $salesRate = 1 + ((float) ($scenario['sales_percent'] ?? 0) / 100);
         $costRate = 1 + ((float) ($scenario['cost_percent'] ?? 0) / 100);
         $fxRate = 1 + ((float) ($scenario['currency_percent'] ?? 0) / 100);
         $scenarioSales = $sales * $salesRate * $fxRate;
-        $scenarioCost = $cost * $costRate * $fxRate;
+        $scenarioCost = $cost === null ? null : $cost * $costRate * $fxRate;
 
         return ['columns' => ['case', 'sales', 'cost', 'profit', 'margin_percent'], 'rows' => [
-            ['case' => 'Baseline', 'sales' => $sales, 'cost' => $cost, 'profit' => $sales - $cost, 'margin_percent' => $sales == 0 ? 0 : (($sales - $cost) / $sales) * 100],
-            ['case' => 'Scenario', 'sales' => $scenarioSales, 'cost' => $scenarioCost, 'profit' => $scenarioSales - $scenarioCost, 'margin_percent' => $scenarioSales == 0 ? 0 : (($scenarioSales - $scenarioCost) / $scenarioSales) * 100],
+            ['case' => 'Baseline', 'sales' => $sales, 'cost' => $cost, 'profit' => $cost === null ? null : $sales - $cost, 'margin_percent' => $cost === null || $sales <= 0 ? null : (($sales - $cost) / $sales) * 100],
+            ['case' => 'Scenario', 'sales' => $scenarioSales, 'cost' => $scenarioCost, 'profit' => $scenarioCost === null ? null : $scenarioSales - $scenarioCost, 'margin_percent' => $scenarioCost === null || $scenarioSales <= 0 ? null : (($scenarioSales - $scenarioCost) / $scenarioSales) * 100],
         ]];
     }
 

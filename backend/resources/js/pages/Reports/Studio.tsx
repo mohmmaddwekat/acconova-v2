@@ -619,11 +619,11 @@ function evaluateFormula(
         if (token.startsWith('[') && token.endsWith(']')) {
             index++;
             const key = token.slice(1, -1);
-            const value = Number(row[key] ?? 0);
+            const raw = row[key];
+            if (raw === null || raw === undefined || raw === '') return null;
+            const value = Number(raw);
 
-            return Number.isFinite(value)
-                ? value
-                : 0;
+            return Number.isFinite(value) ? value : null;
         }
 
         if (/^\d+(\.\d+)?$/.test(token)) {
@@ -3309,7 +3309,7 @@ export default function ReportStudio() {
                                             && Object.entries(
                                                 result.meta,
                                             )
-                                                .filter(([key]) => key !== 'currency_schema')
+                                                .filter(([key]) => !['currency_schema', 'profit_schema'].includes(key))
                                                 .slice(
                                                     0,
                                                     8,
@@ -3976,8 +3976,7 @@ export default function ReportStudio() {
                                                                                 {displayValue(
                                                                                     row.values[
                                                                                         column
-                                                                                    ]
-                                                                                    ?? 0,
+                                                                                    ],
                                                                                     ar,
                                                                                 )}
                                                                             </td>
@@ -5018,7 +5017,7 @@ function buildPivot(
     columns: string[];
     rows: Array<{
         label: string;
-        values: Record<string, number>;
+        values: Record<string, number | null>;
     }>;
 } | null {
     if (
@@ -5036,6 +5035,7 @@ function buildPivot(
                 {
                     sum: number;
                     count: number;
+                    unknown: boolean;
                 }
             >
         >();
@@ -5070,8 +5070,11 @@ function buildPivot(
             ?? {
                 sum: 0,
                 count: 0,
+                unknown: false,
             };
 
+        const raw = row[config.value];
+        cell.unknown ||= raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw));
         const numeric =
             Number(
                 row[
@@ -5124,6 +5127,7 @@ function buildPivot(
                                                 0,
                                             count:
                                                 0,
+                                            unknown: false,
                                         };
 
                                     const value =
@@ -5131,7 +5135,7 @@ function buildPivot(
                                         ===
                                         'count'
                                             ? cell.count
-                                            : config.aggregation
+                                            : cell.unknown ? null : config.aggregation
                                             ===
                                             'avg'
                                                 ? (
@@ -5381,12 +5385,12 @@ function SimpleChart({
             ),
         );
 
-    if (! numeric) {
+    if (!numeric || rows.some(row => row[numeric] === null || row[numeric] === undefined || row[numeric] === '' || !Number.isFinite(Number(row[numeric])))) {
         return (
             <div className="mt-4 p-8 text-center text-xs text-[var(--ac-text-muted)]">
                 {ar
-                    ? 'لا يوجد حقل رقمي متاح للرسم.'
-                    : 'No numeric field available.'}
+                    ? 'الرسم غير متاح: لا يوجد حقل رقمي مكتمل. القيم المفقودة ليست أصفاراً.'
+                    : 'Chart unavailable: no complete numeric field. Missing values are not zeros.'}
             </div>
         );
     }

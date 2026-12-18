@@ -92,6 +92,36 @@ final class ReportStudioSalesPerformanceTest extends TestCase
         $this->getJson($api)->assertOk()->assertJsonCount(0, 'snapshots')->assertJsonCount(0, 'targets');
     }
 
+    public function test_profitability_and_scenario_do_not_turn_missing_snapshot_cost_into_zero(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::create(['name' => 'Profit evidence']);
+        $organization->forceFill(['preferences' => ['currency' => 'ILS']])->save();
+        $organization->users()->attach($owner->id, ['role' => 'owner']);
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $this->invoice($owner->id, 'P-1', 100, 'ILS');
+        $this->invoice($owner->id, 'P-2', 100, 'ILS', date: '2026-05-31', cost: 0);
+        $this->invoice($owner->id, 'P-DRAFT', 1000, 'ILS', 'draft');
+        $period = ['date_from' => '2026-05-01', 'date_to' => '2026-05-31'];
+        $api = '/api/report-studio/run';
+
+        $data = $this->postJson($api, $period + ['feature' => 'customer-profitability'])
+            ->assertOk()->assertJsonPath('data.meta.profit_schema', 1)->json('data.rows.0');
+        $this->assertEquals(200, $data['net_revenue']);
+        $this->assertEquals(2, $data['missing_costs']);
+        $this->assertNull($data['cost']);
+        $this->assertNull($data['gross_profit']);
+        $this->assertNull($data['quantity']);
+
+        $scenario = $this->postJson($api, $period + ['feature' => 'scenario-reports'])
+            ->assertOk()->json('data.rows');
+        $this->assertNull($scenario[0]['profit']);
+        $this->assertNull($scenario[1]['profit']);
+        $this->postJson($api, $period + ['feature' => 'top-bottom', 'metric' => 'gross_profit'])
+            ->assertOk()->assertJsonCount(0, 'data.rows');
+    }
+
     private function invoice(?int $employee, string $number, int $total, string $currency, string $status = 'issued', string $date = '2026-05-10', int $cost = 20): void
     {
         $doc = FinancialDocument::create([
