@@ -137,6 +137,54 @@ class LedgerStatementsTest extends TestCase
         $this->putJson('/api/reports/ledger/account-opening', ['date' => '2026-01-01', 'balances' => ['1000' => 10]])->assertForbidden();
     }
 
+    public function test_ledger_reports_and_drill_down_never_add_different_currencies(): void
+    {
+        $this->issuedInvoice('2026-09-20', '100');
+        // New invoices use the workspace currency; older posted records retain their currency.
+        $this->patchJson('/api/workspace-settings', ['currency' => 'USD', 'reminder_days' => 3])->assertOk();
+        $this->issuedInvoice('2026-09-30', '25', 'USD');
+        $this->patchJson('/api/workspace-settings', ['currency' => 'ILS', 'reminder_days' => 3])->assertOk();
+        $period = 'from=2026-09-01&to=2026-09-30';
+        $api = '/api/reports/ledger/';
+        $base = $this->getJson($api.'income-statement?'.$period)->assertOk()->json('data');
+        $this->assertSame('ILS', $base['currency']);
+        $this->assertEqualsWithDelta(100, $base['revenue'], 0.0001);
+        $this->assertNull($base['compare']);
+        $usd = $this->getJson($api.'income-statement?'.$period.'&currency=usd')->assertOk()->json('data');
+        $this->assertSame('USD', $usd['currency']);
+        $this->assertEqualsWithDelta(25, $usd['revenue'], 0.0001);
+        $balance = $this->getJson($api.'trial-balance?'.$period.'&currency=USD')->assertOk()->json('data');
+        $this->assertEqualsWithDelta(25, collect($balance['accounts'])->firstWhere('code', '1100')['closing'], 0.0001);
+        $this->assertTrue($balance['balanced']);
+        $lines = $this->getJson($api.'entries?'.$period.'&account=4000&currency=USD')->assertOk()->json('data');
+        $this->assertCount(1, $lines);
+        $this->assertSame('USD', $lines[0]['currency']);
+        $this->assertEqualsWithDelta(25, $lines[0]['credit'], 0.0001);
+        $sheet = $this->getJson($api.'balance-sheet?'.$period.'&currency=USD')->assertOk()->json('data');
+        $this->assertSame('USD', $sheet['currency']);
+        $this->assertEqualsWithDelta(25, $sheet['assets_total'], 0.0001);
+        $this->assertNull($sheet['stock_check']);
+        $this->getJson($api.'balance-sheet?to='.today()->subDay()->toDateString())->assertOk()->assertJsonPath('data.stock_check', null);
+        $this->getJson($api.'reconciliation?'.$period)->assertOk()
+            ->assertJsonPath('data.unavailable_reason', 'multiple_currencies')
+            ->assertJsonPath('data.receivables', null)->assertJsonPath('data.payables', null);
+        $this->getJson($api.'trial-balance?'.$period.'&currency=12!')->assertUnprocessable();
+
+        $employee = User::factory()->create();
+        $this->organization->users()->attach($employee->id, ['role' => 'employee']);
+        $this->actingAs($employee)->withSession([OrganizationAccess::SESSION_KEY => $this->organization->id]);
+        $this->getJson($api.'trial-balance?'.$period)->assertForbidden();
+        $this->getJson($api.'entries?'.$period.'&account=4000')->assertForbidden();
+
+        $other = Organization::create(['name' => 'Foreign statements workspace']);
+        $foreignOwner = User::factory()->create();
+        $other->users()->attach($foreignOwner->id, ['role' => 'owner']);
+        $this->actingAs($foreignOwner)->withSession([OrganizationAccess::SESSION_KEY => $other->id]);
+        $this->getJson($api.'income-statement?'.$period.'&currency=USD')->assertOk()
+            ->assertJsonPath('data.revenue', 0);
+        $this->getJson($api.'entries?'.$period.'&account=4000&currency=USD')->assertOk()->assertJsonCount(0, 'data');
+    }
+
     private function useTenant(): void
     {
         app(TenantContext::class)->set($this->organization, OrganizationRole::Owner);
@@ -156,7 +204,7 @@ class LedgerStatementsTest extends TestCase
         $this->postJson("/api/finance/cash-movements/{$id}/post", ['acknowledge_duplicate' => true])->assertOk();
     }
 
-    private function issuedInvoice(string $date, string $price): int
+    private function issuedInvoice(string $date, string $price, string $currency = 'ILS'): int
     {
         $id = (int) $this->postJson('/api/finance/documents', [
             'kind' => 'sale_invoice',
@@ -165,7 +213,7 @@ class LedgerStatementsTest extends TestCase
             'due_date' => $date,
             'activity_type' => 'services',
             'market_type' => 'local',
-            'currency' => 'ILS',
+            'currency' => $currency,
             'exchange_rate' => '1',
             'shipping_total' => '0',
             'lines' => [[
@@ -177,7 +225,7 @@ class LedgerStatementsTest extends TestCase
                 'tax_rate' => '0',
                 'affects_inventory' => false,
             ]],
-        ])->assertCreated()->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.currency', $currency)->json('data.id');
 
         $this->postJson("/api/finance/documents/{$id}/issue", ['acknowledge_warnings' => true])->assertOk();
 

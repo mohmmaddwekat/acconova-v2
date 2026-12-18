@@ -153,6 +153,37 @@ final class BusinessAdvisorSnapshot
         ];
     }
 
+    /**
+     * Fail closed for unknown or newly introduced sources. Saved reviews must
+     * re-authorize every source using the same gates as a live snapshot.
+     */
+    public function allowsSavedSource(User $user, array $source): bool
+    {
+        $reports = WorkspaceFeaturePermissions::allows($user, 'reports.view');
+        $key = $source['key'] ?? null;
+        $path = $source['source'] ?? null;
+
+        return match ($key) {
+            'sales' => $path === '/app/invoices' && FinanceAuthorization::allows($user, 'finance.sales.view'),
+            'sales_overdue' => FinanceAuthorization::allows($user, 'finance.sales.view')
+                && ($path === '/app/invoices' || ($reports && $path === '/app/reports/ar-aging')),
+            'purchases' => $path === '/app/invoices/purchases' && FinanceAuthorization::allows($user, 'finance.purchases.view'),
+            'purchases_overdue' => FinanceAuthorization::allows($user, 'finance.purchases.view')
+                && ($path === '/app/invoices/purchases' || ($reports && $path === '/app/reports/ap-aging')),
+            'cash' => $path === '/app/reports/cash-box' && $reports && FinanceAuthorization::allows($user, 'finance.cash.view'),
+            'sales_order_flow' => $path === '/app/reports/order-flow/sales' && $reports
+                && WorkspaceFeaturePermissions::allows($user, 'operations.sales_orders.view'),
+            'purchase_order_flow' => $path === '/app/reports/order-flow/purchases' && $reports
+                && WorkspaceFeaturePermissions::allows($user, 'operations.purchase_orders.view'),
+            'inventory' => $path === '/app/inventory/intelligence' && $this->tools->available($user, 'inventory_status'),
+            'staff' => $path === '/app/staff/directory' && $this->tools->available($user, 'staff_summary'),
+            'production' => $path === '/app/reports/production' && $reports && WorkspaceFeaturePermissions::allows($user, 'production.runs.view'),
+            'procurement', 'tenders_current' => $path === '/app/purchases/tenders'
+                && WorkspaceFeaturePermissions::allows($user, 'finance.tenders.view'),
+            default => false,
+        };
+    }
+
     private function invoices(string $kind, CarbonImmutable $from, CarbonImmutable $to)
     {
         return FinancialDocument::query()

@@ -17,8 +17,9 @@ type Review = {
     closed: boolean;
     unposted: Array<{ source_type: string; source_id: number; number: string; action: 'post' | 'reverse' | 'repost' }>;
     unposted_count: number;
-    receivables: { matches: boolean; difference: number; parties: number };
-    payables: { matches: boolean; difference: number; parties: number };
+    receivables: { matches: boolean; difference: number|null; parties: number|null };
+    payables: { matches: boolean; difference: number|null; parties: number|null };
+    reconciliation_unavailable_reason: string|null;
     bank_unmatched: number;
     ready: boolean;
 };
@@ -137,8 +138,10 @@ export default function MonthClose() {
 
                             <ul className="mt-4 space-y-3 text-sm leading-6">
                                 {check(review.unposted_count === 0, text('كل مستندات الشهر مرحَّلة للأستاذ.', 'Every document of the month is posted to the ledger.'), text(review.unposted_count + ' مستند غير مرحَّل أو تغيّر بعد الترحيل.', review.unposted_count + ' documents are not posted or changed after posting.'))}
-                                {check(review.receivables.matches, text('ذمم العملاء تطابق الأستاذ.', 'Customer balances match the ledger.'), text('فرق في ذمم العملاء: ' + formatAmount(review.receivables.difference) + ' (' + review.receivables.parties + ' طرف).', 'Customer balance difference: ' + formatAmount(review.receivables.difference) + ' (' + review.receivables.parties + ' parties).'), '/app/reports/ledger-reconciliation')}
-                                {check(review.payables.matches, text('ذمم الموردين تطابق الأستاذ.', 'Supplier balances match the ledger.'), text('فرق في ذمم الموردين: ' + formatAmount(review.payables.difference) + ' (' + review.payables.parties + ' طرف).', 'Supplier balance difference: ' + formatAmount(review.payables.difference) + ' (' + review.payables.parties + ' parties).'), '/app/reports/ledger-reconciliation')}
+                                {review.reconciliation_unavailable_reason ? check(false, '', review.reconciliation_unavailable_reason==='multiple_currencies'?text('مطابقة الذمم غير متاحة لوجود عملات متعددة؛ لا يعتبر الشهر جاهزاً تلقائياً.','Party reconciliation unavailable for multiple currencies; the month is not automatically ready.') : text('مطابقة الذمم غير متاحة بسبب تاريخ رصيد افتتاحي لاحق.','Party reconciliation unavailable because an opening balance is dated later.'), '/app/reports/ledger-reconciliation') : <>
+                                {check(review.receivables.matches, text('ذمم العملاء تطابق الأستاذ.', 'Customer balances match the ledger.'), text('فرق في ذمم العملاء: ' + formatAmount(review.receivables.difference??0) + ' (' + review.receivables.parties + ' طرف).', 'Customer balance difference: ' + formatAmount(review.receivables.difference) + ' (' + review.receivables.parties + ' parties).'), '/app/reports/ledger-reconciliation')}
+                                {check(review.payables.matches, text('ذمم الموردين تطابق الأستاذ.', 'Supplier balances match the ledger.'), text('فرق في ذمم الموردين: ' + formatAmount(review.payables.difference??0) + ' (' + review.payables.parties + ' طرف).', 'Supplier balance difference: ' + formatAmount(review.payables.difference) + ' (' + review.payables.parties + ' parties).'), '/app/reports/ledger-reconciliation')}
+                                </>}
                                 {check(review.bank_unmatched === 0, text('كل بنود كشف البنك مطابَقة.', 'Every bank statement line is matched.'), text(review.bank_unmatched + ' بند بنكي لم يُطابَق بعد.', review.bank_unmatched + ' bank lines are still unmatched.'), '/app/finance/bank-reconciliation')}
                             </ul>
 

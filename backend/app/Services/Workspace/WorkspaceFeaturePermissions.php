@@ -60,6 +60,13 @@ final class WorkspaceFeaturePermissions
                         'builtin' => ['owner', 'admin', 'manager', 'accountant', 'employee'],
                     ],
                     [
+                        'key' => 'ai.business_advisor.history',
+                        'label_ar' => 'حفظ ومراجعة سجل مستشار الأعمال الشخصي',
+                        'label_en' => 'Save and review personal Business Advisor history',
+                        'depends' => ['ai.assistant.use', 'ai.business_data.use'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
                         'key' => 'ai.business_data.write',
                         'label_ar' => 'السماح للذكاء الاصطناعي بكتابة بيانات العمل المصرح بها',
                         'label_en' => 'Allow AI to write permitted business data',
@@ -1103,6 +1110,20 @@ final class WorkspaceFeaturePermissions
                         'label_ar' => 'عرض كشف الشيكات وتصديره',
                         'label_en' => 'View and export the cheque register',
                         'depends' => ['reports.view', 'finance.cash.view'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
+                        'key' => 'reports.contracts.view',
+                        'label_ar' => 'عرض تقرير العقود والتزاماتها',
+                        'label_en' => 'View contracts and obligations report',
+                        'depends' => ['reports.view', 'finance.contracts.view'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
+                        'key' => 'reports.actual_cash_flow.view',
+                        'label_ar' => 'عرض التدفقات النقدية المثبتة',
+                        'label_en' => 'View evidenced cash flows',
+                        'depends' => ['reports.view', 'finance.cash.view', 'finance.reconciliation.view'],
                         'builtin' => ['owner', 'admin', 'manager', 'accountant'],
                     ],
                     [
