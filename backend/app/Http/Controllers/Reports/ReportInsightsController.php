@@ -9,6 +9,7 @@ use App\Services\Reports\PaymentBehaviorService;
 use App\Services\Reports\PeriodComparisonService;
 use App\Services\Reports\ProductionReportService;
 use App\Services\Reports\PurchaseReportService;
+use App\Services\Workspace\WorkspaceFeaturePermissions;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,10 +36,12 @@ class ReportInsightsController extends Controller
     public function purchasePrices(Request $request, PurchaseReportService $purchases): JsonResponse
     {
         $this->authorizeReports($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.purchases.view');
+        $currency = $request->validate(['currency' => ['nullable', 'regex:/^[A-Z]{3}$/']])['currency'] ?? null;
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
-        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->priceChanges($from, $to)]]);
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->priceChanges($from, $to, $currency)]]);
     }
 
     public function production(Request $request, ProductionReportService $production): JsonResponse
@@ -53,10 +56,12 @@ class ReportInsightsController extends Controller
     public function suppliers(Request $request, PurchaseReportService $purchases): JsonResponse
     {
         $this->authorizeReports($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.purchases.view');
+        $currency = $request->validate(['currency' => ['nullable', 'regex:/^[A-Z]{3}$/']])['currency'] ?? null;
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
-        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->suppliers($from, $to)]]);
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->suppliers($from, $to, $currency)]]);
     }
 
     public function paymentBehavior(Request $request, PaymentBehaviorService $behavior): JsonResponse
@@ -80,9 +85,11 @@ class ReportInsightsController extends Controller
     public function discounts(Request $request, DiscountReportService $discounts): JsonResponse
     {
         $this->authorizeReports($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.sales.view');
+        $currency = $request->validate(['currency' => ['nullable', 'regex:/^[A-Z]{3}$/']])['currency'] ?? null;
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
-        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$discounts->forRange($from, $to)]]);
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$discounts->forRange($from, $to, $currency)]]);
     }
 }

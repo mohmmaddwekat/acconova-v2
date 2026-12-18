@@ -5,6 +5,7 @@ namespace App\Services\AI;
 use App\Models\FinancialDocument;
 use App\Models\User;
 use App\Services\Finance\FinanceAuthorization;
+use App\Services\Reports\ActualCashFlowService;
 use App\Services\Reports\CashBoxReportService;
 use App\Services\Reports\ContractReportService;
 use App\Services\Reports\OrderFlowReportService;
@@ -22,6 +23,7 @@ final class BusinessAdvisorSnapshot
         private readonly AiBusinessToolRegistry $tools,
         private readonly CashBoxReportService $cash,
         private readonly ContractReportService $contracts,
+        private readonly ActualCashFlowService $actualCashFlow,
         private readonly OrderFlowReportService $orderFlow,
         private readonly ProductionReportService $production,
         private readonly TenantContext $tenant,
@@ -77,6 +79,23 @@ final class BusinessAdvisorSnapshot
                 $metrics[] = $this->metric('cash_'.$key, $current[$key], $previous[$key], $current['currency']);
             }
             $blocks[] = $this->block('cash', '/app/reports/cash-box', 'period', $metrics, 'Recorded cash-box balance in organization currency; not bank balance. Pending cheque positions use current cheque status rather than historical clearing dates.');
+        }
+
+        if ($selected('cash') && $this->allowsActualCashFlow($user)) {
+            $current = $this->actualCashMetrics($from, $to);
+            $previous = $this->actualCashMetrics($previousFrom, $previousTo);
+            $metrics = [];
+            foreach (array_unique([...array_keys($current), ...array_keys($previous)]) as $currency) {
+                foreach (['incoming', 'outgoing', 'net', 'operating_net', 'investing_net', 'financing_net', 'unclassified_net', 'excluded_incoming', 'excluded_outgoing', 'excluded_count', 'bank_issue_count'] as $key) {
+                    $unit = match ($key) {
+                        'excluded_count' => $currency.' vouchers',
+                        'bank_issue_count' => $currency.' bank lines',
+                        default => $currency,
+                    };
+                    $metrics[] = $this->metric('actual_cash_'.$key, $current[$currency][$key] ?? 0, $previous[$currency][$key] ?? 0, $unit);
+                }
+            }
+            $blocks[] = $this->block('actual_cash_flow', '/app/reports/actual-cash-flow', 'period', $metrics, 'Recorded cash plus evidenced bank/settlement movements, once per voucher, by evidence date and currency. Current evidence state, not an immutable historical statement. Unverified, conflicting and noncash instruments are excluded; excluded voucher and bank-line metrics are separate and may overlap, never add them as cash. This is not the complete cash-flow statement, balance or profit and may omit independently recorded payroll, partner, savings and other flows.');
         }
 
         foreach ([
@@ -166,7 +185,7 @@ final class BusinessAdvisorSnapshot
             'limitations' => [
                 'Only selected sources the current user may access are included. Missing blocks are not zero.',
                 'Empty invoice groups mean no matching records, not proof of a complete ledger.',
-                'No cross-currency summing, net profit, bank reconciliation, full general ledger, forecasts or historical inventory/workforce positions in this review.',
+                'No cross-currency summing, net profit, complete reconciliation or cash-flow statements, full general ledger, forecasts or historical inventory/workforce positions in this review.',
             ],
         ];
     }
@@ -188,6 +207,7 @@ final class BusinessAdvisorSnapshot
             'purchases' => $path === '/app/invoices/purchases' && FinanceAuthorization::allows($user, 'finance.purchases.view'),
             'purchases_overdue' => FinanceAuthorization::allows($user, 'finance.purchases.view')
                 && ($path === '/app/invoices/purchases' || ($reports && $path === '/app/reports/ap-aging')),
+            'actual_cash_flow' => $path === '/app/reports/actual-cash-flow' && $this->allowsActualCashFlow($user),
             'cash' => $path === '/app/reports/cash-box' && $reports && FinanceAuthorization::allows($user, 'finance.cash.view'),
             'sales_order_flow' => $path === '/app/reports/order-flow/sales' && $reports
                 && WorkspaceFeaturePermissions::allows($user, 'operations.sales_orders.view'),
@@ -209,6 +229,56 @@ final class BusinessAdvisorSnapshot
         return WorkspaceFeaturePermissions::allows($user, 'reports.view')
             && WorkspaceFeaturePermissions::allows($user, 'reports.contracts.view')
             && WorkspaceFeaturePermissions::allows($user, 'finance.contracts.view');
+    }
+
+    private function allowsActualCashFlow(User $user): bool
+    {
+        foreach (['reports.actual_cash_flow.view', 'reports.view', 'finance.cash.view', 'finance.reconciliation.view'] as $permission) {
+            if (! WorkspaceFeaturePermissions::allows($user, $permission)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Only numeric aggregates enter the snapshot, never voucher IDs, names, branch labels or bank descriptions. */
+    private function actualCashMetrics(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $data = $this->actualCashFlow->summarize($this->tenant->id(), ['from' => $from->toDateString(), 'to' => $to->toDateString()], includeRows: false);
+        $result = [];
+        foreach ($data['totals'] as $row) {
+            if (! preg_match('/^[A-Z]{3}$/D', $row['currency'])) {
+                continue;
+            }
+            foreach (['incoming', 'outgoing', 'net'] as $key) {
+                $result[$row['currency']][$key] = $row[$key];
+            }
+        }
+        foreach ($data['groups'] as $row) {
+            if (! preg_match('/^[A-Z]{3}$/D', $row['currency'])) {
+                continue;
+            }
+            $key = $row['class'].'_net';
+            $result[$row['currency']][$key] = round(($result[$row['currency']][$key] ?? 0) + $row['net'], 4);
+        }
+        foreach ($data['excluded'] as $row) {
+            if (! preg_match('/^[A-Z]{3}$/D', $row['currency'])) {
+                continue;
+            }
+            $key = 'excluded_'.$row['direction'];
+            $result[$row['currency']][$key] = round(($result[$row['currency']][$key] ?? 0) + $row['amount'], 4);
+            $result[$row['currency']]['excluded_count'] = ($result[$row['currency']]['excluded_count'] ?? 0) + $row['count'];
+        }
+        foreach ($data['bank_issues'] as $row) {
+            if (! preg_match('/^[A-Z]{3}$/D', $row->currency)) {
+                continue;
+            }
+            $result[$row->currency]['bank_issue_count'] = ($result[$row->currency]['bank_issue_count'] ?? 0) + $row->count;
+        }
+        ksort($result);
+
+        return $result;
     }
 
     private function invoices(string $kind, CarbonImmutable $from, CarbonImmutable $to)

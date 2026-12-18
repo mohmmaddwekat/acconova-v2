@@ -49,17 +49,35 @@ class ProductCostRefresherTest extends TestCase
         $this->assertSame(0, $refresher->refresh($today)['materials']);
     }
 
-    private function purchase(Product $product, string $date, float $quantity, float $price): void
+    public function test_material_cost_refresh_refuses_unknown_units_estimates_and_other_currencies(): void
+    {
+        $organization = Organization::create(['name' => 'Evidence costs workspace']);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $resin = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Resin', 'unit' => 'kg', 'unit_price' => 0, 'cost_price' => 5, 'tax_rate' => 0]);
+        $today = CarbonImmutable::parse('2026-06-15');
+        $this->purchase($resin, $today->toDateString(), 10, 80, unit: 'box');
+        $this->purchase($resin, $today->toDateString(), 10, 90, currency: 'USD');
+        $refresher = app(ProductCostRefresher::class);
+        $this->assertSame(0, $refresher->refresh($today)['materials']);
+        $this->assertEquals(5, $resin->fresh()->cost_price);
+
+        $this->purchase($resin, $today->toDateString(), 10, 10, unit: null);
+        $this->purchase($resin, $today->toDateString(), 10, 11, priceStatus: 'estimated');
+        $this->assertSame(0, $refresher->refresh($today)['materials']);
+        $this->assertEquals(5, $resin->fresh()->cost_price);
+    }
+
+    private function purchase(Product $product, string $date, float $quantity, float $price, ?string $unit = 'kg', string $currency = 'ILS', string $priceStatus = 'final'): void
     {
         $partyId = DB::table('parties')->insertGetId(['organization_id' => app(TenantContext::class)->id(), 'type' => 'company', 'company_name' => 'Supplier', 'created_at' => now(), 'updated_at' => now()]);
         $document = FinancialDocument::create([
             'party_id' => $partyId, 'kind' => 'purchase_invoice', 'number' => 'P-'.uniqid(), 'status' => 'issued', 'issue_date' => $date,
-            'currency' => 'ILS', 'total' => (string) ($quantity * $price), 'paid_total' => '0', 'balance_due' => (string) ($quantity * $price), 'credit_total' => '0',
+            'currency' => $currency, 'total' => (string) ($quantity * $price), 'paid_total' => '0', 'balance_due' => (string) ($quantity * $price), 'credit_total' => '0',
         ]);
 
         FinancialDocumentLine::create([
             'financial_document_id' => $document->id, 'product_id' => $product->id, 'description' => $product->name,
-            'quantity' => (string) $quantity, 'unit_price' => (string) $price,
+            'unit_snapshot' => $unit, 'price_status' => $priceStatus, 'quantity' => (string) $quantity, 'unit_price' => (string) $price,
             'line_subtotal' => (string) ($quantity * $price), 'line_discount' => '0',
         ]);
     }

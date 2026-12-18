@@ -22,7 +22,7 @@ import { useEffect, useState } from 'react';
 type Notice = {
     id: number;
     kind: string;
-    category: 'stock' | 'payments' | 'activity' | 'messages';
+    category: 'stock' | 'payments' | 'activity' | 'messages' | 'procurement' | 'product';
     data: {
         name: string;
         detail?: string;
@@ -68,6 +68,8 @@ function categoryTitle(
         payments: ['المدفوعات', 'Payments'],
         activity: ['النشاط والقرارات', 'Activity & decisions'],
         messages: ['الرسائل', 'Messages'],
+        procurement: ['عقود المشتريات', 'Procurement contracts'],
+        product: ['تحديثات المنتج', 'Product updates'],
     };
 
     return ar
@@ -603,6 +605,7 @@ function NotificationWorkspace() {
                                 'stock',
                                 'payments',
                                 'activity',
+                                'procurement',
                                 'messages',
                             ] as const).map(
                                 value => {

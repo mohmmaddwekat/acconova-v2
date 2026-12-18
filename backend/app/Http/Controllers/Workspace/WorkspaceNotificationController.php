@@ -6,7 +6,9 @@ use App\Enums\OrganizationRole;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\WorkspaceNotificationResource;
 use App\Models\WorkspaceNotification;
+use App\Services\Notifications\ContractReminders;
 use App\Services\Notifications\NotificationCenter;
+use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,8 +23,28 @@ class WorkspaceNotificationController extends Controller
     {
         $query = WorkspaceNotification::query()->where('user_id', $request->user()->id);
         $custom = WorkspacePermissions::custom($request->user()->id, app(TenantContext::class)->id());
+        $preference = WorkspaceFeaturePermissions::allows($request->user(), 'finance.contracts.view')
+            ? app(ContractReminders::class)->preference(app(TenantContext::class)->id(), $request->user()->id) : null;
+        $procurement = (bool) ($preference?->enabled ?? false);
+        if (! $procurement) {
+            $query->where('category', '!=', ContractReminders::CATEGORY);
+        } else {
+            $query->where(function (Builder $query) use ($preference): void {
+                $query->where('category', '!=', ContractReminders::CATEGORY)
+                    ->orWhere(function (Builder $query) use ($preference): void {
+                        $query->where('category', ContractReminders::CATEGORY)
+                            ->where(function (Builder $query) use ($preference): void {
+                                $query->where('event_key', 'like', 'proc-contract:'.$preference->membership_id.':%')
+                                    ->orWhere('event_key', 'like', 'proc-obligation:'.$preference->membership_id.':%');
+                            });
+                    });
+            });
+        }
         if ($custom) {
             $categories = ['messages', 'product'];
+            if ($procurement) {
+                $categories[] = ContractReminders::CATEGORY;
+            }
             $permissions = $custom->permissions;
 
             if (in_array('inventory.view', $permissions, true)) {
@@ -51,7 +73,11 @@ class WorkspaceNotificationController extends Controller
                 array_values(array_unique($categories)),
             );
         } elseif (app(TenantContext::class)->role() === OrganizationRole::Employee) {
-            $query->whereIn('category', ['stock', 'messages', 'product']);
+            $categories = ['stock', 'messages', 'product'];
+            if ($procurement) {
+                $categories[] = ContractReminders::CATEGORY;
+            }
+            $query->whereIn('category', $categories);
         }
 
         return $query;
@@ -60,7 +86,7 @@ class WorkspaceNotificationController extends Controller
     public function index(Request $request, NotificationCenter $center): AnonymousResourceCollection
     {
         $data = $request->validate(['page' => ['sometimes', 'integer', 'min:1'], 'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'], 'unread' => ['sometimes', 'boolean'],
-            'category' => ['nullable', Rule::in(['stock', 'payments', 'activity', 'messages', 'product'])]]);
+            'category' => ['nullable', Rule::in(['stock', 'payments', 'activity', 'messages', 'product', ContractReminders::CATEGORY])]]);
         $center->syncDue(app(TenantContext::class)->id());
 
         return WorkspaceNotificationResource::collection($this->query($request)

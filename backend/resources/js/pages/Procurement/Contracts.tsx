@@ -94,6 +94,47 @@ function AttachmentsPanel({id, editable, revision, ar, busy, action}: {id:number
     </section>;
 }
 
+function ReminderSettings({ar}: {ar: boolean}) {
+    const t = (a:string,e:string)=>ar?a:e;
+    const [settings,setSettings] = useState<{enabled:boolean;obligation_days:number}|null>(null);
+    const [enabled,setEnabled] = useState(false);
+    const [days,setDays] = useState('7');
+    const [busy,setBusy] = useState(false);
+    const [error,setError] = useState('');
+    const [notice,setNotice] = useState('');
+    const path=api+'/reminders/settings';
+    useEffect(()=>{
+        let alive=true;
+        void apiRequest<{enabled:boolean;obligation_days:number}>(path).then(result=>{
+            if(alive){setSettings(result);setEnabled(result.enabled);setDays(String(result.obligation_days));}
+        }).catch(e=>{if(alive)setError(e.message);});
+        return()=>{alive=false;};
+    },[path]);
+    async function save(e:FormEvent) {
+        e.preventDefault();
+        if(busy||!settings)return;
+        setBusy(true);setError('');setNotice('');
+        try {
+            const result=await apiRequest<{enabled:boolean;obligation_days:number}>(path,{method:'PATCH',body:JSON.stringify({enabled,obligation_days:Number(days)})});
+            setSettings(result);setEnabled(result.enabled);setDays(String(result.obligation_days));
+            setNotice(t('تم حفظ تفضيلات التنبيهات.','Reminder preferences saved.'));
+            window.dispatchEvent(new Event('notifications-changed'));
+        } catch(e) {setError(e instanceof Error?e.message:t('تعذر الحفظ','Could not save'));}
+        finally{setBusy(false);}
+    }
+    return <section className={card+' space-y-3'}>
+        <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{t('تذكيراتي بالعقود والالتزامات','My contract and obligation reminders')}</h2><Link href="/app/notifications" className="text-sm text-[var(--ac-accent)] underline">{t('مركز التنبيهات','Notification center')}</Link></div>
+        <p className="text-xs leading-5 text-[var(--ac-text-muted)]">{t('اختياري لهذا المستخدم في المؤسسة الحالية فقط. تنبيهات داخلية للعقود النشطة حسب مهلة التجديد المسجلة، وللالتزامات المعلقة قبل الاستحقاق وعنده وبعده. لا بريد أو رسائل للموردين.','Opt-in for this user in this workspace only. Internal reminders for active contracts based on recorded renewal notice days, and pending obligations before, on and after the due date. No supplier emails or messages.')}</p>
+        {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
+        {!settings&&!error&&<p className="text-xs">{t('جار التحميل…','Loading…')}</p>}
+        {settings&&<form onSubmit={save} className="flex flex-wrap items-end gap-3">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)} disabled={busy}/>{t('فعّل تذكيراتي الداخلية','Enable my internal reminders')}</label>
+            <label className="text-xs">{t('التزام: عدد الأيام قبل الموعد','Obligation: days before due')}<input className={input+' !w-28'} type="number" required min={0} max={30} step={1} value={days} onChange={e=>setDays(e.target.value)} disabled={busy}/></label>
+            <button type="submit" className={primary} disabled={busy||(settings.enabled===enabled&&String(settings.obligation_days)===days)}>{t('حفظ تفضيلاتي','Save preferences')}</button>
+        </form>}
+    </section>;
+}
+
 export default function Contracts() {
     const ar = useLocale() === 'ar';
     const t = (a: string, e: string) => ar ? a : e;
@@ -160,6 +201,7 @@ export default function Contracts() {
             {data && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[['all',t('العقود المعروضة','Listed contracts'),data.data.length],['active',t('نشطة','Active'),data.data.filter(r=>r.status==='active').length],['expiring',t('قريبة الانتهاء أو منتهية','Expiring or expired'),data.data.filter(r=>r.expiring).length],['draft',t('مسودات','Drafts'),data.data.filter(r=>r.status==='draft').length]].map(([key,label,value])=><button disabled={busy} key={String(key)} onClick={()=>setFilter(String(key))} className={card+' text-start'}><div className="text-xs text-[var(--ac-text-muted)]">{label}</div><div className="mt-1 text-2xl font-semibold">{value}</div></button>)}
             </div>}
+            {data && <ReminderSettings ar={ar}/>}
             {data?.can_configure_policy&&<section className={card+' space-y-3'}>
                 <h2 className="font-semibold">{t('سياسة الاعتماد الداخلي','Internal approval policy')}</h2>
                 <p className="text-sm">{data.activation_required?t('التفعيل يتطلب مراجعة من مستخدم آخر مخوّل.','Activation requires independent review by an authorized user.'):t('التفعيل المباشر مسموح للمخوّلين.','Authorized users can activate directly.')}</p>

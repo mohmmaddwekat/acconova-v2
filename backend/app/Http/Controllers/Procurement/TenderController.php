@@ -8,6 +8,7 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\Warehouse;
 use App\Services\Finance\FinanceNumberService;
+use App\Services\Procurement\TenderOfferDocuments;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Query\Builder;
@@ -45,6 +46,12 @@ class TenderController extends Controller
         $pending = $this->approvals()->whereIn('tender_id', $tenders->pluck('id'))
             ->where('status', 'pending')->get()->keyBy('tender_id');
 
+        $attachmentIds = WorkspaceFeaturePermissions::allows($request->user(), TenderOfferDocuments::VIEW_PERMISSION)
+            ? DB::table('procurement_tender_offer_documents')->where('organization_id', $organizationId)
+                ->whereIn('tender_id', $tenders->filter(fn ($tender): bool => TenderOfferDocuments::visible($tender))->pluck('id'))
+                ->get(['tender_id', 'invitation_id'])->groupBy('tender_id')
+            : collect();
+
         foreach ($tenders as $tender) {
             $tender->items = json_decode($tender->items, true);
             $tender->weights = json_decode($tender->weights, true);
@@ -59,6 +66,8 @@ class TenderController extends Controller
                 $offer->proposal = $hidden ? null : json_decode($offer->proposal ?? 'null', true);
                 $offer->scores = $hidden ? null : json_decode($offer->scores ?? 'null', true);
                 $offer->total = $hidden ? null : $offer->total;
+                $offer->attachment_available = TenderOfferDocuments::visible($tender) && $offer->submitted_at !== null
+                    && $attachmentIds->get($tender->id, collect())->contains('invitation_id', $offer->id);
                 $offer->weighted_score = $hidden || ! $offer->scores || $offer->total === null
                     ? null : $this->weightedScore($tender->weights, $offer, (float) $lowest);
             }
@@ -87,7 +96,7 @@ class TenderController extends Controller
             'suppliers' => Party::query()->usableForNewBusiness()->whereHas('roles', fn ($q) => $q->where('role', 'supplier'))
                 ->orderBy('name')->limit(1000)->get(['id', 'name', 'company_name']),
             'products' => Product::query()->usableForNewBusiness()->orderBy('name')->limit(2000)->get(['id', 'name', 'unit']),
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function store(Request $request, FinanceNumberService $numbers): JsonResponse
@@ -239,11 +248,48 @@ class TenderController extends Controller
 
     public function submit(Request $request, string $token): JsonResponse
     {
-        return DB::transaction(function () use ($request, $token): JsonResponse {
+        [$candidate] = $this->portalRecords($token);
+        $request->validate(['attachment' => ['nullable', 'file', 'mimetypes:application/pdf', 'max:2048']]);
+
+        return DB::transaction(function () use ($request, $token, $candidate): JsonResponse {
+            DB::table('organizations')->where('id', $candidate->organization_id)->lockForUpdate()->first();
             [$tender, $invitation] = $this->portalRecords($token, true);
             $this->saveOffer($request, $tender, $invitation);
+            if ($request->hasFile('attachment')) {
+                app(TenderOfferDocuments::class)->store($tender, $invitation, $request->file('attachment'));
+            }
 
             return response()->json(['data' => ['submitted' => true]], 201)->header('Cache-Control', 'no-store');
+        });
+    }
+
+    public function downloadOfferAttachment(Request $request, string $tender, int $invitation): HttpResponse
+    {
+        $this->authorizeView($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), TenderOfferDocuments::VIEW_PERMISSION);
+
+        return DB::transaction(function () use ($request, $tender, $invitation): HttpResponse {
+            $this->lockPolicy();
+            $row = $this->find($tender, true);
+            abort_unless(TenderOfferDocuments::visible($row), 404);
+            abort_unless($this->invitations($row)->where('id', $invitation)->whereNotNull('submitted_at')->exists(), 404);
+            $document = DB::table('procurement_tender_offer_documents')->where('organization_id', $row->organization_id)
+                ->where('tender_id', $row->id)->where('invitation_id', $invitation)->first();
+            abort_unless($document, 404);
+            $bytes = app(TenderOfferDocuments::class)->bytes($document);
+            DB::table('procurement_tender_offer_document_accesses')->insert([
+                'organization_id' => $row->organization_id, 'document_id' => $document->id,
+                'actor_id' => $request->user()->id, 'created_at' => now(),
+            ]);
+
+            return response($bytes, 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="supplier-offer-'.$invitation.'.pdf"',
+                'Cache-Control' => 'private, no-store, max-age=0',
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Security-Policy' => "default-src 'none'; sandbox",
+                'Referrer-Policy' => 'no-referrer',
+            ]);
         });
     }
 

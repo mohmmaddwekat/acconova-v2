@@ -999,6 +999,13 @@ final class WorkspaceFeaturePermissions
                         'depends' => ['finance.tenders.view'],
                     ],
                     [
+                        'key' => 'finance.tenders.offer_documents.view',
+                        'label_ar' => 'تنزيل مرفقات عروض الموردين بعد الإغلاق',
+                        'label_en' => 'Download supplier offer attachments after closing',
+                        'legacy' => [],
+                        'depends' => ['finance.tenders.view'],
+                    ],
+                    [
                         'key' => 'finance.tenders.award',
                         'label_ar' => 'ترسية المناقصات',
                         'label_en' => 'Award tenders',
