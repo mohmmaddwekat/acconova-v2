@@ -1104,6 +1104,14 @@ export default function OperationsWorkspace({
                 },
             );
 
+            if (payload.line_id) {
+                const key = String(record) + ':' + String(payload.line_id);
+                setFulfillment((current) => {
+                    const next = { ...current };
+                    for (const suffix of ['', ':date', ':quality', ':note']) delete next[key + suffix];
+                    return next;
+                });
+            }
             await load();
         } catch (failure) {
             setError(
@@ -3576,6 +3584,14 @@ function RowActions({
                                     ?? '',
                                 );
 
+                            const purchase = feature === 'purchase-orders';
+                            const increasing = Number(value) > Number(line.fulfilled_quantity ?? 0);
+                            const correcting = Number(value) < Number(line.fulfilled_quantity ?? 0);
+                            const receiptOn = fulfillments[key + ':date'] ?? '';
+                            const receiptQuality = fulfillments[key + ':quality'] ?? 'not_checked';
+                            const receiptNote = fulfillments[key + ':note'] ?? '';
+                            const readOnly = ['cancelled', 'invoiced'].includes(row.status);
+
                             return (
                                 <div
                                     key={line.id}
@@ -3608,6 +3624,8 @@ function RowActions({
 
                                     <input
                                         type="number"
+                                        aria-label={ar ? 'إجمالي الكمية التراكمية المستلمة أو المسلمة' : 'Cumulative fulfilled quantity'}
+                                        disabled={readOnly || busy}
                                         min="0"
                                         max={line.quantity}
                                         step="0.0001"
@@ -3626,10 +3644,33 @@ function RowActions({
                                         className="h-9 w-32 rounded-[11px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-2 text-xs text-[var(--ac-text)] outline-none focus:border-[var(--ac-accent)]"
                                     />
 
+                                    {purchase && increasing && !readOnly && (
+                                        <div className="flex flex-wrap items-end gap-2">
+                                            <label className="grid gap-1 text-xs text-[var(--ac-text-muted)]">
+                                                {ar ? 'تاريخ الاستلام الفعلي' : 'Actual receipt date'}
+                                                <input type="date" value={receiptOn} min={row.issue_date?.slice(0, 10)} onChange={(event) => onFulfillmentChange(key + ':date', event.target.value)} className="h-9 rounded-[11px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-2 text-xs text-[var(--ac-text)]" />
+                                            </label>
+                                            <label className="grid gap-1 text-xs text-[var(--ac-text-muted)]">
+                                                {ar ? 'نتيجة فحص الدفعة' : 'Batch inspection result'}
+                                                <select value={receiptQuality} onChange={(event) => onFulfillmentChange(key + ':quality', event.target.value)} className="h-9 rounded-[11px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-2 text-xs text-[var(--ac-text)]">
+                                                    <option value="not_checked">{ar ? 'لم تفحص' : 'Not checked'}</option>
+                                                    <option value="accepted">{ar ? 'مطابقة' : 'Accepted'}</option>
+                                                    <option value="issue">{ar ? 'مشكلة جودة' : 'Quality issue'}</option>
+                                                </select>
+                                            </label>
+                                        </div>
+                                    )}
+                                    {purchase && (correcting || increasing) && !readOnly && (
+                                        <label className="grid gap-1 text-xs text-[var(--ac-text-muted)]">
+                                            {correcting ? (ar ? 'سبب التصحيح' : 'Correction reason') : (ar ? 'ملاحظة الاستلام (اختياري)' : 'Receipt note (optional)')}
+                                            <input value={receiptNote} maxLength={500} onChange={(event) => onFulfillmentChange(key + ':note', event.target.value)} className="h-9 rounded-[11px] border border-[var(--ac-line)] bg-[var(--ac-bg)] px-2 text-xs text-[var(--ac-text)]" />
+                                        </label>
+                                    )}
+
                                     <button
                                         type="button"
                                         disabled={
-                                            busy
+                                            busy || readOnly || (purchase && increasing && !receiptOn) || (purchase && correcting && !receiptNote.trim())
                                             || value === ''
                                             || Number(value)
                                                 === Number(
@@ -3640,8 +3681,10 @@ function RowActions({
                                             onPatch({
                                                 line_id:
                                                     Number(line.id),
-                                                fulfilled_quantity:
-                                                    value,
+                                                fulfilled_quantity: value,
+                                                ...(purchase ? { previous_fulfilled_quantity: line.fulfilled_quantity } : {}),
+                                                ...(purchase && increasing ? { actual_receipt_on: receiptOn, quality_result: receiptQuality, receipt_note: receiptNote || null } : {}),
+                                                ...(purchase && correcting ? { receipt_note: receiptNote } : {}),
                                             })
                                         }
                                         className="h-9 rounded-[11px] border border-[var(--ac-line)] px-3 text-[10px] font-semibold text-[var(--ac-text-soft)] hover:border-[var(--ac-accent)] hover:text-[var(--ac-accent)] disabled:opacity-40"
@@ -3653,11 +3696,24 @@ function RowActions({
                                                     : 'Record delivery'
                                             )
                                             : (
-                                                ar
-                                                    ? 'تسجيل الاستلام'
-                                                    : 'Record receipt'
+                                                correcting ? (ar ? 'تصحيح الكمية' : 'Correct quantity') : (ar ? 'تسجيل الاستلام' : 'Record receipt')
                                             )}
                                     </button>
+                                    {purchase && (
+                                        <details className="w-full text-xs text-[var(--ac-text-muted)]">
+                                            <summary className="cursor-pointer">{ar ? 'سجل الاستلام والجودة' : 'Receipt and quality history'} ({line.receipt_events?.length ?? 0})</summary>
+                                            {Array.isArray(line.receipt_events) && line.receipt_events.map((event: Row) => (
+                                                <div key={event.id} className="mt-2 flex flex-wrap gap-2 border-t border-[var(--ac-line)] pt-2">
+                                                    <span>{event.event_kind === 'receipt' ? (ar ? 'استلام' : 'Receipt') : event.event_kind === 'correction' ? (ar ? 'تصحيح' : 'Correction') : (ar ? 'تحديث بلا تاريخ استلام' : 'Undated update')}</span>
+                                                    <span>{event.received_on || (ar ? 'غير مثبت' : 'Not evidenced')}</span>
+                                                    <span>{ar ? 'التغير:' : 'Change:'} {formatValue(event.quantity_delta, ar)}</span>
+                                                    {event.quality_result && <span>{event.quality_result === 'accepted' ? (ar ? 'مطابقة' : 'Accepted') : event.quality_result === 'issue' ? (ar ? 'مشكلة جودة' : 'Quality issue') : (ar ? 'لم تفحص' : 'Not checked')}</span>}
+                                                    {event.note && <span className="break-all">{event.note}</span>}
+                                                </div>
+                                            ))}
+                                            {(!line.receipt_events?.length) && <p className="mt-1">{ar ? 'لا يوجد سجل استلام مؤرخ؛ الكمية السابقة ليست إثباتاً لتاريخ التسليم.' : 'No dated receipt history; an existing quantity is not proof of delivery date.'}</p>}
+                                        </details>
+                                    )}
                                 </div>
                             );
                         })}

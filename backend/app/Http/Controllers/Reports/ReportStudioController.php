@@ -164,7 +164,7 @@ class ReportStudioController extends Controller
 
         // Older financial calculations have no complete currency provenance.
         // Until individually converted, never sum known mixed-currency records.
-        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement', 'inventory-turnover'], true)) {
+        if (! in_array($feature, [...self::CURRENCY_FEATURES, 'audit-report', 'inventory-movement', 'inventory-turnover', 'supplier-delivery-quality'], true)) {
             $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency(false);
             if (DB::table('financial_documents')->where('organization_id', app(TenantContext::class)->id())
                 ->whereIn('kind', ['sale_credit_note', 'purchase_credit_note'])
@@ -196,6 +196,7 @@ class ReportStudioController extends Controller
             'stock-valuation' => $this->stockValuation($to),
             'purchase-price-variance' => $this->purchasePriceVariance($from, $to, $data['currency'] ?? null),
             'supplier-performance' => $this->supplierPerformance($from, $to, $data['currency'] ?? null),
+            'supplier-delivery-quality' => $this->supplierDeliveryQuality($from, $to),
             'sales-performance' => $this->salesPerformance($from, $to, $data['currency'] ?? null),
             'discount-analysis' => $this->discountAnalysis($from, $to, $data['currency'] ?? null),
             'returns-analysis' => $this->returnsAnalysis($from, $to, $data['currency'] ?? null),
@@ -2004,6 +2005,82 @@ class ReportStudioController extends Controller
         ];
     }
 
+    private function supplierDeliveryQuality(Carbon $from, Carbon $to): array
+    {
+        $org = app(TenantContext::class)->id();
+        $until = $to->copy()->addDay()->toDateString();
+        $correctedLines = DB::table('purchase_receipt_events')
+            ->where('organization_id', $org)->where('event_kind', 'correction')
+            ->distinct()->pluck('trade_document_line_id');
+        $events = DB::table('purchase_receipt_events as event')
+            ->join('trade_document_lines as line', function ($join): void {
+                $join->on('line.id', '=', 'event.trade_document_line_id')->on('line.organization_id', '=', 'event.organization_id');
+            })
+            ->join('trade_documents as document', function ($join): void {
+                $join->on('document.id', '=', 'line.trade_document_id')->on('document.organization_id', '=', 'line.organization_id');
+            })
+            ->join('parties as party', function ($join): void {
+                $join->on('party.id', '=', 'document.party_id')->on('party.organization_id', '=', 'document.organization_id');
+            })
+            ->where('event.organization_id', $org)->where('document.kind', 'purchase_order')
+            ->where(function ($query) use ($from, $until): void {
+                $query->where(function ($dated) use ($from, $until): void {
+                    $dated->where('event.event_kind', 'receipt')->where('event.received_on', '>=', $from->toDateString())->where('event.received_on', '<', $until);
+                })->orWhere(function ($undated) use ($from, $until): void {
+                    $undated->where('event.event_kind', '!=', 'receipt')->where('event.created_at', '>=', $from->toDateString())->where('event.created_at', '<', $until);
+                });
+            })
+            ->get([
+                'event.trade_document_line_id', 'event.event_kind', 'event.received_on', 'event.expected_on_snapshot',
+                'event.quality_result', 'document.party_id', 'party.company_name', 'party.name',
+            ]);
+        $corrected = $correctedLines->mapWithKeys(fn ($id): array => [(int) $id => true]);
+
+        $rows = $events->groupBy('party_id')->map(function (Collection $group) use ($corrected): array {
+            $receipts = $group->filter(fn ($event): bool => $event->event_kind === 'receipt' && ! $corrected->has((int) $event->trade_document_line_id));
+            $withDeadline = $receipts->filter(fn ($event): bool => $event->received_on !== null && $event->expected_on_snapshot !== null);
+            $onTime = $withDeadline->filter(fn ($event): bool => Carbon::parse($event->received_on)->toDateString() <= Carbon::parse($event->expected_on_snapshot)->toDateString())->count();
+            $checked = $receipts->whereIn('quality_result', ['accepted', 'issue']);
+            $accepted = $checked->where('quality_result', 'accepted')->count();
+
+            return [
+                'supplier' => $group->first()->company_name ?: $group->first()->name,
+                'dated_receipts' => $receipts->count(),
+                'receipts_with_deadline' => $withDeadline->count(),
+                'on_time_receipts' => $onTime,
+                'late_receipts' => $withDeadline->count() - $onTime,
+                'on_time_percent' => $withDeadline->isNotEmpty() ? $onTime / $withDeadline->count() * 100 : null,
+                'quality_checked' => $checked->count(),
+                'quality_accepted' => $accepted,
+                'quality_issues' => $checked->count() - $accepted,
+                'quality_acceptance_percent' => $checked->isNotEmpty() ? $accepted / $checked->count() * 100 : null,
+                'excluded_updates' => $group->count() - $receipts->count(),
+            ];
+        })->sortByDesc('dated_receipts')->values();
+
+        $withoutHistory = DB::table('trade_document_lines as line')
+            ->join('trade_documents as document', function ($join): void {
+                $join->on('document.id', '=', 'line.trade_document_id')->on('document.organization_id', '=', 'line.organization_id');
+            })
+            ->where('line.organization_id', $org)->where('document.kind', 'purchase_order')
+            ->where('line.fulfilled_quantity', '>', 0)
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('purchase_receipt_events as event')
+                    ->whereColumn('event.organization_id', 'line.organization_id')
+                    ->whereColumn('event.trade_document_line_id', 'line.id');
+            })->count();
+
+        return [
+            'columns' => ['supplier', 'dated_receipts', 'receipts_with_deadline', 'on_time_receipts', 'late_receipts', 'on_time_percent', 'quality_checked', 'quality_accepted', 'quality_issues', 'quality_acceptance_percent', 'excluded_updates'],
+            'rows' => $rows,
+            'meta' => [
+                'basis' => 'receipt_event_counts_not_full_order_delivery_or_stock_posting',
+                'correction_basis' => 'all_receipts_on_corrected_lines_excluded_until_reconciled',
+                'current_lines_without_receipt_history' => $withoutHistory,
+            ],
+        ];
+    }
+
     private function salesPerformance(Carbon $from, Carbon $to, ?string $currency): array
     {
         $org = app(TenantContext::class)->id();
@@ -2641,6 +2718,7 @@ class ReportStudioController extends Controller
             'inventory-movement', 'inventory-turnover', 'dead-stock' => [$inventory, 'products.view'],
             'stock-valuation' => [$inventory, 'products.view', $sales, $purchases],
             'purchase-price-variance', 'supplier-performance' => [$purchases],
+            'supplier-delivery-quality' => [$purchases, 'operations.purchase_orders.view'],
             'returns-analysis' => [$sales, $purchases, 'operations.returns.view'],
             'tax-center' => [$sales, $purchases, 'finance.taxes.view'],
             'audit-report' => ['audit.center.view'],
@@ -2700,6 +2778,7 @@ class ReportStudioController extends Controller
             ['stock-valuation', 'Stock Valuation Report', 'تقرير تقييم المخزون', 'inventory'],
             ['purchase-price-variance', 'Purchase Price Variance Report', 'تقرير انحراف أسعار الشراء', 'purchasing'],
             ['supplier-performance', 'Supplier Invoice Activity', 'نشاط فواتير الموردين', 'purchasing'],
+            ['supplier-delivery-quality', 'Supplier Receipt Timeliness & Quality', 'التزام الموردين بمواعيد الاستلام والجودة', 'purchasing'],
             ['sales-performance', 'Sales Performance Report', 'تقرير أداء المبيعات', 'sales'],
             ['discount-analysis', 'Discount Analysis Report', 'تقرير تحليل الخصومات', 'sales'],
             ['returns-analysis', 'Returns & Credit Notes Analysis', 'تحليل المرتجعات والإشعارات الدائنة', 'sales'],

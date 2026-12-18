@@ -129,12 +129,12 @@ class CommercialOperationsController extends Controller
                 $organizationId,
                 (int) $record,
             ),
-            'quotations', 'proformas', 'sales-orders', 'purchase-orders' => $this->updateTradeDocument(
+            'quotations', 'proformas', 'sales-orders', 'purchase-orders' => DB::transaction(fn () => $this->updateTradeDocument(
                 $request,
                 $organizationId,
                 (int) $record,
                 self::TRADE_KINDS[$feature],
-            ),
+            )),
             default => abort(404),
         };
 
@@ -1240,6 +1240,12 @@ class CommercialOperationsController extends Controller
             ->where('organization_id', $organizationId)
             ->groupBy('trade_document_id');
 
+        $receiptEvents = $kind === 'purchase_order' ? DB::table('purchase_receipt_events')
+            ->where('organization_id', $organizationId)
+            ->orderByDesc('id')
+            ->get(['id', 'trade_document_line_id', 'event_kind', 'quantity_delta', 'new_quantity', 'received_on', 'expected_on_snapshot', 'quality_result', 'note', 'created_at'])
+            ->groupBy('trade_document_line_id') : collect();
+
         $linesByDocument = DB::table(
             'trade_document_lines as line',
         )
@@ -1324,6 +1330,7 @@ class CommercialOperationsController extends Controller
             ->map(function ($row) use (
                 $linesByDocument,
                 $conversionsByDocument,
+                $receiptEvents,
             ): array {
                 $invoices = $conversionsByDocument
                     ->get($row->id, collect())
@@ -1378,6 +1385,7 @@ class CommercialOperationsController extends Controller
                             '',
                         ),
                         'affects_inventory' => (bool) $line->affects_inventory,
+                        'receipt_events' => $receiptEvents->get($line->id, collect())->values()->all(),
                     ])
                     ->values()
                     ->all();
@@ -2681,7 +2689,7 @@ class CommercialOperationsController extends Controller
             ->where('organization_id', $organizationId)
             ->where('id', $record)
             ->where('kind', $kind)
-            ->first();
+            ->lockForUpdate()->first();
 
         abort_unless($document, 404);
 
@@ -2713,14 +2721,19 @@ class CommercialOperationsController extends Controller
                     'required',
                     'numeric',
                     'min:0',
+                    'decimal:0,4',
                 ],
+                'previous_fulfilled_quantity' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+                'actual_receipt_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today', 'after_or_equal:'.CarbonImmutable::parse($document->issue_date)->toDateString()],
+                'quality_result' => ['nullable', Rule::in(['accepted', 'issue', 'not_checked'])],
+                'receipt_note' => ['nullable', 'string', 'max:500'],
             ]);
 
             $line = DB::table('trade_document_lines')
                 ->where('organization_id', $organizationId)
                 ->where('trade_document_id', $record)
                 ->where('id', (int) $data['line_id'])
-                ->first();
+                ->lockForUpdate()->first();
 
             abort_unless($line, 404);
 
@@ -2745,6 +2758,41 @@ class CommercialOperationsController extends Controller
                         'Fulfilled quantity cannot be lower than the quantity already invoiced.',
                     ],
                 ]);
+            }
+
+            if ($kind === 'purchase_order') {
+                $before = (float) $line->fulfilled_quantity;
+                $after = (float) $data['fulfilled_quantity'];
+                $delta = round($after - $before, 4);
+                if (isset($data['previous_fulfilled_quantity']) && abs((float) $data['previous_fulfilled_quantity'] - $before) > 0.00005) {
+                    throw ValidationException::withMessages(['fulfilled_quantity' => 'The receipt quantity changed. Reload this order before recording another receipt.']);
+                }
+                if ($delta < 0 && trim((string) ($data['receipt_note'] ?? '')) === '') {
+                    throw ValidationException::withMessages(['receipt_note' => 'A receipt quantity correction needs a reason.']);
+                }
+                if (abs($delta) > 0.00005) {
+                    if ($delta < 0 && (! empty($data['actual_receipt_on']) || ! empty($data['quality_result']))) {
+                        throw ValidationException::withMessages(['actual_receipt_on' => 'A correction is not a new physical receipt.']);
+                    }
+                    if (empty($data['actual_receipt_on']) && ! empty($data['quality_result']) && $data['quality_result'] !== 'not_checked') {
+                        throw ValidationException::withMessages(['quality_result' => 'Record the actual receipt date before recording quality.']);
+                    }
+
+                    DB::table('purchase_receipt_events')->insert([
+                        'organization_id' => $organizationId,
+                        'trade_document_line_id' => $line->id,
+                        'created_by' => $request->user()->id,
+                        'event_kind' => $delta < 0 ? 'correction' : (empty($data['actual_receipt_on']) ? 'undated_increase' : 'receipt'),
+                        'previous_quantity' => $before,
+                        'new_quantity' => $after,
+                        'quantity_delta' => $delta,
+                        'received_on' => $data['actual_receipt_on'] ?? null,
+                        'expected_on_snapshot' => $document->expected_on,
+                        'quality_result' => ! empty($data['actual_receipt_on']) ? ($data['quality_result'] ?? 'not_checked') : null,
+                        'note' => $data['receipt_note'] ?? null,
+                        'created_at' => now(),
+                    ]);
+                }
             }
 
             DB::table('trade_document_lines')
