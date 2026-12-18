@@ -303,7 +303,7 @@ class ReportStudioController extends Controller
             } elseif ($dimension === 'branch') {
                 $q->whereRaw("COALESCE(doc.branch_label, 'Unassigned') = ?", [$value]);
             } elseif ($dimension === 'month') {
-                $q->whereRaw("substr(doc.issue_date, 1, 7) = ?", [$value]);
+                $q->whereRaw('substr(doc.issue_date, 1, 7) = ?', [$value]);
             } elseif ($dimension === 'employee') {
                 $q->leftJoin('users as employee', 'employee.id', '=', 'doc.created_by')
                     ->whereRaw("COALESCE(employee.name, 'Unassigned') = ?", [$value]);
@@ -311,8 +311,8 @@ class ReportStudioController extends Controller
         }
 
         $months = (clone $q)
-            ->selectRaw("substr(doc.issue_date, 1, 7) as label, COUNT(*) as documents, SUM(doc.total) as total, SUM(doc.balance_due) as balance_due")
-            ->groupByRaw("substr(doc.issue_date, 1, 7)")
+            ->selectRaw('substr(doc.issue_date, 1, 7) as label, COUNT(*) as documents, SUM(doc.total) as total, SUM(doc.balance_due) as balance_due')
+            ->groupByRaw('substr(doc.issue_date, 1, 7)')
             ->orderBy('label')
             ->get();
 
@@ -994,7 +994,7 @@ class ReportStudioController extends Controller
             'employee' => "COALESCE(employee.name, 'Unassigned')",
             'branch' => "COALESCE(doc.branch_label, 'Unassigned')",
             'warehouse' => "COALESCE(warehouse.name, 'Unassigned')",
-            'month' => "substr(doc.issue_date, 1, 7)",
+            'month' => 'substr(doc.issue_date, 1, 7)',
             default => "COALESCE(party.company_name, party.name, 'Unassigned')",
         };
 
