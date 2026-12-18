@@ -57,7 +57,8 @@ class ReportOverviewController extends Controller
             ->where('status', 'posted')
             ->whereNull('reversal_of_id')
             ->where(fn ($q) => $q->where('method', '!=', 'check')->orWhereIn('check_status', ['pending', 'cleared']))
-            ->whereBetween('movement_date', [$start->toDateString(), $end->toDateString()])
+            ->where('movement_date', '>=', $start->toDateString())
+            ->where('movement_date', '<', $end->addDay()->toDateString())
             ->selectRaw("coalesce(sum(case when direction = 'incoming' then amount else -amount end), 0) as net")
             ->value('net');
 
@@ -181,7 +182,8 @@ class ReportOverviewController extends Controller
             ->where('organization_id', $organizationId)
             ->where('kind', 'sale_invoice')
             ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
-            ->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()]);
+            ->where('issue_date', '>=', $from->toDateString())
+            ->where('issue_date', '<', $to->addDay()->toDateString());
         $data['sales_position'] = [
             'as_of' => CarbonImmutable::today()->toDateString(),
             'invoice_total' => round((float) (clone $invoices)->sum('total'), 2),

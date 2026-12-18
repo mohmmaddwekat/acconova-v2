@@ -69,7 +69,8 @@ class PeriodComparisonService
             ->where('organization_id', $this->tenant->id())
             ->where('kind', 'purchase_invoice')
             ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
-            ->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()])
+            ->where('issue_date', '>=', $from->toDateString())
+            ->where('issue_date', '<', $to->addDay()->toDateString())
             ->sum('total');
 
         $cash = DB::table('cash_movements')
@@ -77,7 +78,8 @@ class PeriodComparisonService
             ->where('status', 'posted')
             ->whereNull('reversal_of_id')
             ->where(fn ($q) => $q->where('method', '!=', 'check')->orWhereIn('check_status', ['pending', 'cleared']))
-            ->whereBetween('movement_date', [$from->toDateString(), $to->toDateString()])
+            ->where('movement_date', '>=', $from->toDateString())
+            ->where('movement_date', '<', $to->addDay()->toDateString())
             ->selectRaw("coalesce(sum(case when direction = 'incoming' then amount else 0 end), 0) as money_in, coalesce(sum(case when direction = 'outgoing' then amount else 0 end), 0) as money_out")
             ->first();
 
@@ -146,7 +148,8 @@ class PeriodComparisonService
             ->where('d.organization_id', $this->tenant->id())
             ->where('d.kind', 'sale_invoice')
             ->whereIn('d.status', IncomeStatementService::LIVE_STATUSES)
-            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()])
+            ->where('d.issue_date', '>=', $from->toDateString())
+            ->where('d.issue_date', '<', $to->addDay()->toDateString())
             ->selectRaw("coalesce($column, 0) as entity_id, sum(l.line_subtotal - l.line_discount) as revenue")
             ->groupBy('entity_id')
             ->get()

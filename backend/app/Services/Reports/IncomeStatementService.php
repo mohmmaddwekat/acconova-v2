@@ -169,7 +169,8 @@ class IncomeStatementService
             ->where('d.organization_id', $this->tenant->id())
             ->where('d.kind', 'sale_invoice')
             ->whereIn('d.status', self::LIVE_STATUSES)
-            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()]);
+            ->where('d.issue_date', '>=', $from->toDateString())
+            ->where('d.issue_date', '<', $to->addDay()->toDateString());
 
         $rows = $query
             ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, coalesce(d.party_id, 0) as party_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost, l.unit_snapshot as unit_snapshot, sum(case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then 1 else 0 end) as missing_cost_count')
@@ -214,7 +215,8 @@ class IncomeStatementService
                 ->whereNull('offset_group')
                 ->where('side', 'customer')
                 ->where('direction', 'we_owe')
-                ->whereBetween('adjustment_date', [$from->toDateString(), $to->toDateString()])
+                ->where('adjustment_date', '>=', $from->toDateString())
+                ->where('adjustment_date', '<', $to->addDay()->toDateString())
                 ->selectRaw('party_id, sum(amount) as total')
                 ->groupBy('party_id')
                 ->pluck('total', 'party_id');
@@ -308,7 +310,8 @@ class IncomeStatementService
             ->where('d.organization_id', $this->tenant->id())
             ->where('d.kind', 'sale_invoice')
             ->whereIn('d.status', self::LIVE_STATUSES)
-            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()])
+            ->where('d.issue_date', '>=', $from->toDateString())
+            ->where('d.issue_date', '<', $to->addDay()->toDateString())
             ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost, l.unit_snapshot as unit_snapshot, sum(case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then 1 else 0 end) as missing_cost_count')
             ->groupBy('month', 'product_id', 'unit_snapshot')
             ->get()
@@ -390,7 +393,8 @@ class IncomeStatementService
             ->whereNull('reversal_of_id')
             ->where(fn ($q) => $q->where('method', '!=', 'check')->orWhere('check_status', 'cleared'))
             ->whereIn('category', self::EXPENSE_CATEGORIES)
-            ->whereBetween('movement_date', [$from->toDateString(), $to->toDateString()])
+            ->where('movement_date', '>=', $from->toDateString())
+            ->where('movement_date', '<', $to->addDay()->toDateString())
             ->selectRaw('substr(movement_date, 1, 7) as month, category, sum(amount) as total')
             ->groupBy('month', 'category')
             ->get();
@@ -408,7 +412,8 @@ class IncomeStatementService
             ->where('organization_id', $this->tenant->id())
             ->where('status', 'posted')
             ->whereNull('offset_group')
-            ->whereBetween('adjustment_date', [$from->toDateString(), $to->toDateString()])
+            ->where('adjustment_date', '>=', $from->toDateString())
+            ->where('adjustment_date', '<', $to->addDay()->toDateString())
             ->selectRaw('substr(adjustment_date, 1, 7) as month, side, direction, sum(amount) as total')
             ->groupBy('month', 'side', 'direction')
             ->get();
@@ -421,7 +426,8 @@ class IncomeStatementService
             ->where('organization_id', $this->tenant->id())
             ->whereNull('deleted_at')
             ->whereIn('kind', self::WAGE_KINDS)
-            ->whereBetween('occurred_on', [$from->toDateString(), $to->toDateString()])
+            ->where('occurred_on', '>=', $from->toDateString())
+            ->where('occurred_on', '<', $to->addDay()->toDateString())
             ->selectRaw('substr(occurred_on, 1, 7) as month, sum(amount) as total')
             ->groupBy('month')
             ->get();
