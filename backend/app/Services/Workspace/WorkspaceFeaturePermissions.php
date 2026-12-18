@@ -1106,6 +1106,13 @@ final class WorkspaceFeaturePermissions
                         'builtin' => ['owner', 'admin', 'manager', 'accountant'],
                     ],
                     [
+                        'key' => 'reports.actual_cash_flow.view',
+                        'label_ar' => 'عرض التدفقات النقدية المثبتة',
+                        'label_en' => 'View evidenced cash flows',
+                        'depends' => ['reports.view', 'finance.cash.view', 'finance.reconciliation.view'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
                         'key' => 'reports.ledger_activity.view',
                         'label_ar' => 'عرض حقوق الملكية وحركة حسابات الأستاذ',
                         'label_en' => 'View equity and ledger account activity',
