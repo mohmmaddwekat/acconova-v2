@@ -34,7 +34,7 @@ final class ContractReportService
             ->when($filters['supplier_id'] ?? null, fn ($q, $supplier) => $q->where('c.supplier_id', $supplier));
         if ($filters['basis'] === 'obligation_due') {
             $query->where('o.due_count', '>', 0);
-        } else {
+        } elseif ($filters['basis'] !== 'portfolio') {
             $date = match ($filters['basis']) {
                 'start' => 'c.starts_on',
                 'created' => 'c.created_at',
@@ -52,8 +52,6 @@ final class ContractReportService
 
     public function row(object $row): array
     {
-        $active = $row->status === 'active';
-
         return [
             'id' => (int) $row->id,
             'number' => $row->number,
@@ -66,10 +64,19 @@ final class ContractReportService
             'value' => (float) $row->value,
             'starts_on' => $row->starts_on,
             'ends_on' => $row->ends_on,
-            'renewal_due' => $active && $row->ends_on <= CarbonImmutable::today()->addDays((int) $row->notice_days)->toDateString(),
-            'expired_active' => $active && $row->ends_on < today()->toDateString(),
             'obligations' => (int) $row->obligation_count,
             'pending' => (int) $row->pending_count,
+            ...$this->indicators($row),
+        ];
+    }
+
+    private function indicators(object $row): array
+    {
+        $active = $row->status === 'active';
+
+        return [
+            'renewal_due' => $active && $row->ends_on <= CarbonImmutable::today()->addDays((int) $row->notice_days)->toDateString(),
+            'expired_active' => $active && $row->ends_on < today()->toDateString(),
             'overdue_active' => $active ? (int) $row->overdue_count : 0,
             'due_in_period' => (int) $row->due_count,
             'completed_due' => (int) $row->completed_due,
@@ -78,13 +85,27 @@ final class ContractReportService
     }
 
     /** Aggregate all matching contracts once; never multiply values by obligation count. */
-    public function summarize(int $organization, array $filters): array
+    public function summarize(int $organization, array $filters, bool $includeRows = true): array
     {
         $totals = ['contracts' => 0, 'by_status' => [], 'renewal_due' => 0, 'expired_active' => 0, 'overdue_active' => 0,
             'due_in_period' => 0, 'completed_due' => 0, 'waived_due' => 0];
         $rows = $currencies = [];
-        foreach ($this->query($organization, $filters)->cursor() as $record) {
-            $row = $this->row($record);
+        $query = $this->query($organization, $filters);
+        if (! $includeRows) {
+            // The advisor does not need titles, supplier names, document IDs or any other row details.
+            $query->select([
+                'c.status', 'c.currency', 'c.value', 'c.ends_on', 'c.notice_days',
+                'o.overdue_count', 'o.due_count', 'o.completed_due', 'o.waived_due',
+            ]);
+        }
+
+        foreach ($query->cursor() as $record) {
+            $row = $includeRows ? $this->row($record) : [
+                'status' => $record->status,
+                'currency' => $record->currency,
+                'value' => (float) $record->value,
+                ...$this->indicators($record),
+            ];
             $totals['contracts']++;
             $status = $row['status'];
             $totals['by_status'][$status] = ($totals['by_status'][$status] ?? 0) + 1;
@@ -95,7 +116,7 @@ final class ContractReportService
             $currencies[$currency][$status] ??= ['currency' => $currency, 'status' => $status, 'count' => 0, 'value' => 0.0];
             $currencies[$currency][$status]['count']++;
             $currencies[$currency][$status]['value'] += $row['value'];
-            if (count($rows) < 500) {
+            if ($includeRows && count($rows) < 500) {
                 $rows[] = $row;
             }
         }
@@ -106,7 +127,7 @@ final class ContractReportService
         })->sortBy([['currency', 'asc'], ['status', 'asc']])->values();
 
         return ['as_of' => now()->toDateTimeString(), 'totals' => $totals, 'currencies' => $amounts,
-            'rows' => $rows, 'truncated' => $totals['contracts'] > count($rows)];
+            'rows' => $rows, 'truncated' => $includeRows && $totals['contracts'] > count($rows)];
     }
 
     public function suppliers(int $organization): Collection

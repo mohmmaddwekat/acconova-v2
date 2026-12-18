@@ -171,6 +171,93 @@ class BusinessAdvisorTest extends TestCase
         $this->assertDatabaseCount('financial_documents', 1);
     }
 
+    public function test_contract_portfolio_evidence_is_current_aggregate_and_saved_access_is_rechecked(): void
+    {
+        [$foreign, $other] = $this->workspace('owner', 'Other contract organization');
+        $this->actingInWorkspace($foreign, $other);
+        $this->contract($other, 'FOREIGN-CONTRACT', 'ILS', 99999, 'active', today()->subDay()->toDateString());
+
+        [$owner, $organization] = $this->workspace('owner', 'Contract workspace');
+        $this->actingInWorkspace($owner, $organization);
+        $ils = $this->contract($organization, 'PRIVATE-CONTRACT-ILS', 'ILS', 120, 'active', today()->addDays(4)->toDateString());
+        $this->contract($organization, 'PRIVATE-CONTRACT-USD', 'USD', 50, 'active', today()->subDay()->toDateString());
+        $cancelled = $this->contract($organization, 'PRIVATE-CANCELLED', 'ILS', 900, 'cancelled', today()->subDay()->toDateString());
+        foreach ([[$ils, 'pending'], [$ils, 'completed'], [$cancelled, 'pending']] as [$contract, $status]) {
+            DB::table('procurement_contract_obligations')->insert([
+                'organization_id' => $organization->id, 'contract_id' => $contract, 'title' => 'PRIVATE obligation',
+                'due_on' => today()->subDay()->toDateString(), 'status' => $status, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $author = User::factory()->create();
+        $organization->users()->attach($author->id, ['role' => 'admin']);
+        $this->actingInWorkspace($author, $organization);
+        // Even a past period does not change the current active portfolio.
+        $period = ['from' => today()->subDays(30)->toDateString(), 'to' => today()->subDays(20)->toDateString(), 'focus' => 'procurement'];
+        $api = '/api/ai/business-advisor';
+        Http::preventStrayRequests();
+        $evidence = $this->getJson($api.'?'.http_build_query($period))->assertOk()->json('data');
+        $block = collect($evidence['blocks'])->firstWhere('key', 'contracts_current');
+        $this->assertSame('current', $block['timing']);
+        $this->assertSame('/app/reports/procurement-contracts?basis=portfolio&status=active', $block['source']);
+        $this->assertEquals([2, 2, 1, 1, 120, 50], array_column($block['metrics'], 'current'));
+        $this->assertSame(['contracts', 'contracts', 'contracts', 'obligations', 'ILS', 'USD'], array_column($block['metrics'], 'unit'));
+        $this->assertSame([null, null, null, null, null, null], array_column($block['metrics'], 'previous'));
+        $this->assertContains('overdue_contract_obligations', array_column($evidence['signals'], 'type'));
+        $this->assertStringNotContainsString('PRIVATE', json_encode($evidence, JSON_THROW_ON_ERROR));
+        Http::assertNothingSent();
+
+        $report = $this->getJson('/api/reports/procurement-contracts?basis=portfolio&status=active&'.http_build_query($period))
+            ->assertOk()->assertJsonPath('data.totals.contracts', 2)->assertJsonPath('data.totals.overdue_active', 1)->json('data');
+        $this->assertEquals([120, 50], array_column($report['currencies'], 'value'));
+        $this->configureProvider();
+        Http::fake(['https://ai.example.test/*' => Http::response([
+            'model' => 'advisor-test-model',
+            'choices' => [['message' => ['content' => 'Inspect renewal and overdue obligations.']]],
+            'usage' => ['prompt_tokens' => 40, 'completion_tokens' => 12, 'total_tokens' => 52],
+        ])]);
+        $id = (int) $this->postJson($api, $period + ['language' => 'en', 'save_review' => true])->assertOk()->json('data.review_id');
+        $this->assertGreaterThan(0, $id);
+        Http::assertSent(function ($request): bool {
+            $body = json_encode($request['messages'], JSON_THROW_ON_ERROR);
+
+            return str_contains($body, 'contract_overdue_obligations')
+                && ! str_contains($body, 'PRIVATE')
+                && ! str_contains($body, 'FOREIGN-CONTRACT')
+                && ! str_contains($body, '99999');
+        });
+        $this->getJson($api.'/history/'.$id)->assertOk();
+
+        $permissions = ['ai.assistant.use', 'ai.business_data.use', 'ai.business_advisor.history', 'reports.view',
+            'finance.contracts.view', 'finance.purchases.view', 'finance.tenders.view', 'operations.purchase_orders.view'];
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'No contract report', 'base_role' => 'employee', 'is_custom' => true,
+            'permissions' => json_encode($permissions, JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $author->id)
+            ->update(['role' => 'employee', 'workspace_role_id' => $role]);
+        WorkspacePermissions::flushCustomCache();
+        $this->actingInWorkspace($author, $organization);
+        $limited = $this->getJson($api.'?'.http_build_query($period))->assertOk()->json('data.blocks');
+        $this->assertNotContains('contracts_current', array_column($limited, 'key'));
+        $this->getJson($api.'/history/'.$id)->assertForbidden();
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('procurement_contracts', 4);
+    }
+
+    private function contract(Organization $organization, string $title, string $currency, int $value, string $status, string $end): int
+    {
+        $supplier = (int) $this->postJson('/api/parties', [
+            'type' => 'company', 'company_name' => $title.' supplier', 'roles' => ['supplier'],
+        ])->assertCreated()->json('data.id');
+
+        return DB::table('procurement_contracts')->insertGetId([
+            'organization_id' => $organization->id, 'supplier_id' => $supplier, 'title' => $title, 'number' => $title,
+            'currency' => $currency, 'value' => $value, 'status' => $status, 'notice_days' => 10,
+            'starts_on' => today()->subDays(10)->toDateString(), 'ends_on' => $end,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     private function order(Organization $organization, string $number, int $price, string $currency): void
     {
         $party = (int) $this->postJson('/api/parties', [
