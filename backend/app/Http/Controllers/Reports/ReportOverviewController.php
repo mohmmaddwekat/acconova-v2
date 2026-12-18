@@ -14,6 +14,7 @@ use App\Services\Reports\IncomeStatementService;
 use App\Services\Reports\PhysicalCashService;
 use App\Services\Reports\SalesReportService;
 use App\Tenancy\TenantContext;
+use App\Services\Workspace\WorkspaceFeaturePermissions;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -216,10 +217,12 @@ class ReportOverviewController extends Controller
     public function sales(Request $request, SalesReportService $sales): JsonResponse
     {
         $this->authorizeReports($request);
+        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.sales.view');
+        $currency = $request->validate(['currency' => ['nullable', 'regex:/^[A-Z]{3}$/']])['currency'] ?? null;
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
-        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$sales->forRange($from, $to)]]);
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$sales->forRange($from, $to, $currency)]]);
     }
 
     /**

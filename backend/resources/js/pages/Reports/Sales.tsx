@@ -5,20 +5,27 @@ import { ReportShell } from '@/pages/Reports/ReportShell';
 import { useReport } from '@/pages/Reports/useReport';
 import type { AppPageProps } from '@/types/app';
 import { Link, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 
 type Sales = {
+    currency: string;
+    available_currencies: string[];
     totals: { revenue: number; gross: number; line_discounts: number; after_sale_discounts: number; invoices: number; average_invoice: number };
     months: Array<{ month: string; revenue: number; invoices: number }>;
     customers: Array<{ id: number; name: string; revenue: number; invoices: number }>;
-    products: Array<{ id: number; name: string; revenue: number; quantity: number }>;
+    products: Array<{ id: number; name: string; revenue: number; quantity: number | null; unit: string | null }>;
 };
 
 export default function SalesReport() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
-    const currency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
-    const report = useReport<Sales>('/api/reports/sales', text('تعذّر تحميل التقرير.', 'The report could not be loaded.'));
+    const defaultCurrency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? 'ILS';
+    const [selectedCurrency, setSelectedCurrency] = useState(defaultCurrency);
+    const report = useReport<Sales>('/api/reports/sales?currency=' + encodeURIComponent(selectedCurrency), text('تعذّر تحميل التقرير.', 'The report could not be loaded.'));
     const data = report.data;
+    const currency = data?.currency ?? selectedCurrency;
+    const currencies = Array.from(new Set([defaultCurrency, selectedCurrency, ...(data?.available_currencies ?? [])])).sort();
+    const csvName = (value: string) => /^[\s\x00-\x20]*[=+\-@]/u.test(value) ? "'" + value : value;
 
     const monthName = (key: string): string => new Intl.DateTimeFormat(ar ? 'ar' : 'en', { month: 'short', year: '2-digit' }).format(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1));
     const highestMonth = Math.max(1, ...(data?.months ?? []).map((month) => month.revenue));
@@ -26,19 +33,21 @@ export default function SalesReport() {
     const discountPercent = data && data.totals.gross > 0 ? ((data.totals.line_discounts + data.totals.after_sale_discounts) / data.totals.gross) * 100 : null;
 
     function exportCsv(): void {
-        if (! data) {
+        if (! data || report.loading || data.currency !== selectedCurrency) {
             return;
         }
 
-        downloadCsv('sales-' + report.range.from + '-' + report.range.to + '.csv', [
+        downloadCsv('sales-' + currency + '-' + report.range.from + '-' + report.range.to + '.csv', [
+            [text('العملة', 'Currency'), currency],
+            [text('من', 'From'), report.range.from, text('إلى', 'To'), report.range.to],
             [text('الشهر', 'Month'), text('المبيعات', 'Sales'), text('عدد الفواتير', 'Invoices')],
             ...data.months.map((month) => [month.month, month.revenue, month.invoices]),
             [],
             [text('أكبر العملاء', 'Top customers'), text('المبيعات', 'Sales'), text('عدد الفواتير', 'Invoices')],
-            ...data.customers.map((customer) => [customer.name, customer.revenue, customer.invoices]),
+            ...data.customers.map((customer) => [csvName(customer.name), customer.revenue, customer.invoices]),
             [],
-            [text('أكثر المنتجات مبيعاً', 'Top products'), text('المبيعات', 'Sales'), text('الكمية', 'Quantity')],
-            ...data.products.map((product) => [product.name, product.revenue, product.quantity]),
+            [text('أكثر المنتجات مبيعاً', 'Top products'), text('المبيعات', 'Sales'), text('الكمية', 'Quantity'), text('الوحدة', 'Unit')],
+            ...data.products.map((product) => [csvName(product.name), product.revenue, product.quantity, product.unit]),
         ]);
     }
 
@@ -51,11 +60,18 @@ export default function SalesReport() {
             range={report.range}
             onChange={report.change}
             onExport={exportCsv}
-            exportDisabled={! data}
+            exportDisabled={! data || report.loading || data.currency !== selectedCurrency}
             error={report.error}
             loading={report.loading}
             hasData={data !== null}
         >
+            <div className="mt-4 flex items-center gap-3 print:hidden">
+                <label htmlFor="sales-currency" className="text-sm font-semibold">{text('العملة','Currency')}</label>
+                <select id="sales-currency" className="rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-3 py-2 text-sm" value={selectedCurrency} onChange={event=>setSelectedCurrency(event.target.value)}>
+                    {currencies.map(code=><option key={code} value={code}>{code}</option>)}
+                </select>
+            </div>
+            <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('كل القيم المالية بعملة واحدة: ','All monetary values in one currency: ')}{currency}. {text('لا تحويل بين العملات.','No currency conversion.')}</p>
             {data && (
                 <>
                     <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -63,7 +79,7 @@ export default function SalesReport() {
                             { label: text('المبيعات', 'Sales'), value: formatAmount(data.totals.revenue) },
                             { label: text('عدد الفواتير', 'Invoices'), value: String(data.totals.invoices) },
                             { label: text('متوسط الفاتورة', 'Average invoice'), value: formatAmount(data.totals.average_invoice) },
-                            { label: text('الخصومات الممنوحة', 'Discounts given'), value: formatAmount(data.totals.line_discounts + data.totals.after_sale_discounts), hint: discountPercent === null ? '' : text('من المبيعات قبل الخصم: ', 'Of sales before discount: ') + formatAmount(discountPercent) + '%' },
+                            { label: text('خصومات وتخفيضات العميل', 'Discounts and customer reductions'), value: formatAmount(data.totals.line_discounts + data.totals.after_sale_discounts), hint: discountPercent === null ? '' : text('من المبيعات قبل الخصم: ', 'Of sales before discount: ') + formatAmount(discountPercent) + '%' },
                         ].map((card) => (
                             <div key={card.label} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">
                                 <div className="text-[11px] font-semibold text-[var(--ac-text-muted)]">{card.label}</div>
@@ -124,7 +140,7 @@ export default function SalesReport() {
                                         <tr key={product.id} className="border-t border-[var(--ac-line)] first:border-t-0">
                                             <td className="px-4 py-2.5 text-start font-semibold">{product.name || text('بند حر', 'Free line')}</td>
                                             <td dir="ltr" className="px-3 py-2.5 text-end tabular-nums">{formatAmount(product.revenue)}</td>
-                                            <td dir="ltr" className="px-4 py-2.5 text-end text-[var(--ac-text-muted)] tabular-nums">{formatAmount(product.quantity)} {text('وحدة', 'units')}</td>
+                                            <td dir="ltr" className="px-4 py-2.5 text-end text-[var(--ac-text-muted)] tabular-nums">{product.quantity === null ? '—' : formatAmount(product.quantity) + ' ' + (product.unit ?? '')}</td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -133,7 +149,7 @@ export default function SalesReport() {
                     </section>
 
                     <p className="mt-4 rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-xs leading-6 text-[var(--ac-text-muted)]">
-                        {text('المبيعات هنا فواتير البيع المصدرة بعد الخصم وقبل الضريبة. المسودات والفواتير الملغاة أو المصحَّحة لا تُحسب.', 'Sales here are issued sales invoices after discount and before tax. Drafts and voided or corrected invoices are left out.')}
+                        {text('المبيعات هنا فواتير البيع المصدرة بعد الخصم وقبل الضريبة. المسودات والفواتير الملغاة أو المصحَّحة لا تُحسب. الكمية غير متاحة ما لم تُسجل وحدة واحدة صريحة للصنف.', 'Sales here are issued sales invoices after discount and before tax. Drafts and voided or corrected invoices are left out. Quantity is unavailable without a single explicit recorded unit for a product.')}
                     </p>
                 </>
             )}

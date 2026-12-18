@@ -16,24 +16,31 @@ class DiscountReportService
     /**
      * @return array<string, mixed>
      */
-    public function forRange(CarbonImmutable $from, CarbonImmutable $to): array
+    public function forRange(CarbonImmutable $from, CarbonImmutable $to, ?string $currency = null): array
     {
+        $currency = SalesReportCurrency::resolve($currency);
         $lines = fn () => DB::table('financial_document_lines as l')
-            ->join('financial_documents as d', 'd.id', '=', 'l.financial_document_id')
+            ->join('financial_documents as d', function ($join): void {
+                $join->on('d.id', '=', 'l.financial_document_id')->on('d.organization_id', '=', 'l.organization_id');
+            })
             ->where('d.organization_id', $this->tenant->id())
             ->where('d.kind', 'sale_invoice')
+            ->where('d.currency', $currency)
             ->whereIn('d.status', IncomeStatementService::LIVE_STATUSES)
-            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()]);
+            ->where('d.issue_date', '>=', $from->toDateString())
+            ->where('d.issue_date', '<', $to->addDay()->toDateString());
 
         $overall = $lines()->selectRaw('coalesce(sum(l.line_subtotal), 0) as gross, coalesce(sum(l.line_discount), 0) as discount')->first();
 
         $afterSale = DB::table('party_adjustments')
             ->where('organization_id', $this->tenant->id())
             ->where('status', 'posted')
+            ->where('currency', $currency)
             ->whereNull('offset_group')
             ->where('side', 'customer')
             ->where('direction', 'we_owe')
-            ->whereBetween('adjustment_date', [$from->toDateString(), $to->toDateString()])
+            ->where('adjustment_date', '>=', $from->toDateString())
+            ->where('adjustment_date', '<', $to->addDay()->toDateString())
             ->selectRaw('party_id, sum(amount) as total')
             ->groupBy('party_id')
             ->pluck('total', 'party_id');
@@ -44,7 +51,9 @@ class DiscountReportService
         $average = $gross > 0 ? ($onInvoices + $afterSaleTotal) / $gross * 100 : 0.0;
 
         $customers = $lines()
-            ->leftJoin('parties as p', 'p.id', '=', 'd.party_id')
+            ->leftJoin('parties as p', function ($join): void {
+                $join->on('p.id', '=', 'd.party_id')->on('p.organization_id', '=', 'd.organization_id');
+            })
             ->selectRaw("coalesce(d.party_id, 0) as entity_id, max(coalesce(nullif(p.company_name, ''), p.name)) as name, sum(l.line_subtotal) as gross, sum(l.line_discount) as discount")
             ->groupBy('entity_id')
             ->get()
@@ -68,8 +77,10 @@ class DiscountReportService
             ->all();
 
         $products = $lines()
-            ->leftJoin('products as pr', 'pr.id', '=', 'l.product_id')
-            ->selectRaw('coalesce(l.product_id, 0) as entity_id, max(coalesce(pr.name, l.description)) as name, sum(l.line_subtotal) as gross, sum(l.line_discount) as discount')
+            ->leftJoin('products as pr', function ($join): void {
+                $join->on('pr.id', '=', 'l.product_id')->on('pr.organization_id', '=', 'd.organization_id');
+            })
+            ->selectRaw('coalesce(l.product_id, 0) as entity_id, max(case when l.product_id is not null then coalesce(pr.name, l.description) else '' end) as name, sum(l.line_subtotal) as gross, sum(l.line_discount) as discount')
             ->groupBy('entity_id')
             ->havingRaw('sum(l.line_discount) > 0')
             ->orderByDesc('discount')
@@ -98,6 +109,8 @@ class DiscountReportService
             ->all();
 
         return [
+            'currency' => $currency,
+            'available_currencies' => SalesReportCurrency::available(),
             'totals' => [
                 'gross' => round($gross, 2),
                 'on_invoices' => round($onInvoices, 2),

@@ -130,6 +130,68 @@ class ReportOverviewTest extends TestCase
         $this->assertSame('Poor Customer', $customers['rows'][1]['name']);
     }
 
+    public function test_sales_and_discount_reports_filter_currency_units_and_tenant(): void
+    {
+        $other = $this->signIn();
+        $foreignProduct = Product::create(['type' => ProductType::Product, 'name' => 'Foreign product', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+        $this->sale($foreignProduct, 'OTHER-1', 'issued', '2026-05-31', 99999, 1, 6);
+        DB::table('financial_documents')->where('organization_id', $other->id)->where('number', 'OTHER-1')->update(['currency' => 'EUR']);
+
+        $organization = $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Synthetic bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+        $party = DB::table('parties')->insertGetId([
+            'organization_id' => $organization->id, 'type' => 'company', 'company_name' => 'Synthetic customer',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach ([
+            ['ILS-1', 'ILS', 'issued', '2026-05-01', 100, 10, 'piece', 10],
+            ['ILS-2', 'ILS', 'paid', '2026-05-31', 200, 2, 'box', 20],
+            ['USD-1', 'USD', 'issued', '2026-05-31', 50, 5, 'piece', 5],
+            ['USD-DRAFT', 'USD', 'draft', '2026-05-10', 999, 1, 'piece', 99],
+            ['USD-AFTER', 'USD', 'issued', '2026-06-01', 900, 1, 'piece', 90],
+        ] as [$number, $currency, $status, $date, $gross, $quantity, $unit, $discount]) {
+            $this->sale($product, $number, $status, $date, $gross, $quantity, 6, $party);
+            $id = DB::table('financial_documents')->where('organization_id', $organization->id)->where('number', $number)->value('id');
+            DB::table('financial_documents')->where('id', $id)->update(['currency' => $currency, 'total' => $gross - $discount]);
+            DB::table('financial_document_lines')->where('financial_document_id', $id)->update(['line_discount' => $discount, 'unit_snapshot' => $unit]);
+        }
+        foreach (['ILS' => 7, 'USD' => 3] as $currency => $amount) {
+            DB::table('party_adjustments')->insert([
+                'organization_id' => $organization->id, 'party_id' => $party, 'number' => 'ADJ-'.$currency,
+                'side' => 'customer', 'direction' => 'we_owe', 'amount' => $amount, 'currency' => $currency,
+                'adjustment_date' => '2026-05-31', 'reason' => 'Synthetic reduction', 'status' => 'posted',
+                'created_by' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $period = '?from=2026-05-01&to=2026-05-31';
+        $this->getJson('/api/reports/sales'.$period)->assertOk()
+            ->assertJsonPath('data.currency', 'ILS')->assertJsonPath('data.available_currencies', ['ILS', 'USD'])
+            ->assertJsonPath('data.totals.revenue', 270)->assertJsonPath('data.totals.invoices', 2)
+            ->assertJsonPath('data.totals.after_sale_discounts', 7)
+            ->assertJsonPath('data.products.0.quantity', null);
+        $this->getJson('/api/reports/sales'.$period.'&currency=USD')->assertOk()
+            ->assertJsonPath('data.currency', 'USD')->assertJsonPath('data.totals.revenue', 45)
+            ->assertJsonPath('data.totals.invoices', 1)->assertJsonPath('data.totals.after_sale_discounts', 3)
+            ->assertJsonPath('data.products.0.quantity', 5)->assertJsonPath('data.products.0.unit', 'piece');
+        $this->getJson('/api/reports/discounts'.$period)->assertOk()
+            ->assertJsonPath('data.currency', 'ILS')->assertJsonPath('data.totals.total', 37);
+        $this->getJson('/api/reports/discounts'.$period.'&currency=USD')->assertOk()
+            ->assertJsonPath('data.currency', 'USD')->assertJsonPath('data.totals.total', 8)
+            ->assertJsonPath('data.totals.on_invoices', 5)->assertJsonPath('data.totals.after_sale', 3);
+        $this->getJson('/api/reports/sales'.$period.'&currency=INVALID')->assertUnprocessable();
+
+        $limited = User::factory()->create();
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Purchases reports only', 'base_role' => 'employee',
+            'is_custom' => true, 'permissions' => json_encode(['reports.view', 'finance.purchases.view'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $organization->users()->attach($limited->id, ['role' => 'employee', 'workspace_role_id' => $role]);
+        $this->actingAs($limited)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->getJson('/api/reports/sales'.$period)->assertForbidden();
+        $this->getJson('/api/reports/discounts'.$period)->assertForbidden();
+    }
+
     public function test_the_sales_report_gives_months_customers_products_and_discounts(): void
     {
         $organization = $this->signIn();
