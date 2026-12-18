@@ -1099,6 +1099,13 @@ final class WorkspaceFeaturePermissions
                         'legacy' => ['finance.sales.view', 'finance.purchases.view', 'finance.cash.view'],
                     ],
                     [
+                        'key' => 'reports.cheque_register.view',
+                        'label_ar' => 'عرض كشف الشيكات وتصديره',
+                        'label_en' => 'View and export the cheque register',
+                        'depends' => ['reports.view', 'finance.cash.view'],
+                        'builtin' => ['owner', 'admin', 'manager', 'accountant'],
+                    ],
+                    [
                         'key' => 'reports.contracts.view',
                         'label_ar' => 'عرض تقرير العقود والتزاماتها',
                         'label_en' => 'View contracts and obligations report',
