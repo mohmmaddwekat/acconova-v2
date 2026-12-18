@@ -1,7 +1,8 @@
 import { AppShell } from '@/layouts/AppShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import type { AppPageProps } from '@/types/app';
 import { BarChart3, ExternalLink, LoaderCircle, ShieldCheck, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 
@@ -13,7 +14,8 @@ type Evidence = {
     from: string; to: string; previous_from: string; previous_to: string;
     as_of: string; focus: string; blocks: Block[]; limitations: string[]; signals: Signal[]; scenarios: Scenario[];
 };
-type Result = { evidence: Evidence; analysis: string; total_tokens: number };
+type Result = { evidence: Evidence; analysis: string; total_tokens: number; review_id?: number | null; review_save_failed?: boolean };
+type SavedReview = { id: number; period_from: string; period_to: string; focus: string; language: string; created_at: string };
 
 const names: Record<string, [string, string]> = {
     all: ['كل الشركة', 'Whole business'], sales: ['المبيعات', 'Sales'],
@@ -97,6 +99,16 @@ export default function BusinessAdvisor() {
     const t = (arabic: string, english: string) => ar ? arabic : english;
     const label = (key: string) => names[key]?.[ar ? 0 : 1] ?? key;
     const today = dateValue(new Date());
+    const organization=usePage<AppPageProps>().props.workspace.activeOrganization;
+    const canHistory=organization?.permissions?.includes('ai.business_advisor.history')??['owner','admin','manager','accountant'].includes(organization?.role??'');
+    const [saveReview,setSaveReview]=useState(false);
+    const [history,setHistory]=useState<{data:SavedReview[];truncated:boolean}|null>(null);
+    const [historyOpen,setHistoryOpen]=useState(false);
+    const [historyBusy,setHistoryBusy]=useState(false);
+    const [historyError,setHistoryError]=useState('');
+    const [firstReview,setFirstReview]=useState('');
+    const [secondReview,setSecondReview]=useState('');
+    const [compare,setCompare]=useState<[Result,Result]|null>(null);
     const [from, setFrom] = useState(today.slice(0, 7) + '-01');
     const [to, setTo] = useState(today);
     const [focus, setFocus] = useState('all');
@@ -112,10 +124,61 @@ export default function BusinessAdvisor() {
     const scenarioImpact = scenario ? scenario.base * scenarioPercent / 100 : 0;
     const valid = Boolean(from && to && from <= to && to <= today);
     const format = (number: number | null) => number === null ? '—' : new Intl.NumberFormat(ar ? 'ar' : 'en', { maximumFractionDigits: 4 }).format(number);
+    const textSaved=(id:number)=>t('مراجعة محفوظة','Saved review')+' #'+id+' · ';
     const reset = () => { setEvidence(null); setAnalysis(null); setError(''); setBilling(false); setScenarioIndex(0); };
 
+    async function loadHistory() {
+        setHistoryBusy(true);setHistoryError('');setHistory(null);setCompare(null);
+        try {const response=await apiRequest<{data:SavedReview[];truncated:boolean}>(endpoint+'/history');setHistory(response);}
+        catch(err){setHistoryError(err instanceof Error?err.message:t('تعذر تحميل السجل','Could not load history'));}
+        finally{setHistoryBusy(false);}
+    }
+
+    async function openReview(id:number) {
+        setHistoryBusy(true);setHistoryError('');setEvidence(null);setAnalysis(null);setCompare(null);setScenarioIndex(0);
+        try {
+            const response=await apiRequest<{data:Result}>(endpoint+'/history/'+id);
+            setFrom(response.data.evidence.from);setTo(response.data.evidence.to);setFocus(response.data.evidence.focus);
+            setGoal('');setEvidence(response.data.evidence);setAnalysis(response.data);
+        }catch(err){setHistoryError(err instanceof Error?err.message:t('تعذر فتح المراجعة','Could not open review'));}
+        finally{setHistoryBusy(false);}
+    }
+
+    async function compareReviews(){
+        if(!firstReview||!secondReview||firstReview===secondReview)return;
+        setHistoryBusy(true);setHistoryError('');setCompare(null);
+        try{
+            const [a,b]=await Promise.all([firstReview,secondReview].map(id=>apiRequest<{data:Result}>(endpoint+'/history/'+id)));
+            setCompare([a.data,b.data]);
+        }catch(err){setHistoryError(err instanceof Error?err.message:t('تعذرت المقارنة','Could not compare reviews'));}
+        finally{setHistoryBusy(false);}
+    }
+
+    async function deleteReview(id:number){
+        if(!window.confirm(t('حذف هذه المراجعة المحفوظة؟ سيبقى سجل حدث الحذف دون محتوى التحليل.','Delete this saved review? A deletion audit event will remain without the review content.')))return;
+        setHistoryBusy(true);setHistoryError('');setCompare(null);
+        try{
+            await apiRequest(endpoint+'/history/'+id,{method:'DELETE'});
+            if(analysis?.review_id===id){setAnalysis(null);setEvidence(null);}
+            setFirstReview('');setSecondReview('');await loadHistory();
+        }catch(err){setHistoryError(err instanceof Error?err.message:t('تعذر حذف المراجعة','Could not delete review'));}
+        finally{setHistoryBusy(false);}
+    }
+
+    const duration=(e:Evidence)=>Math.round((Date.parse(e.to)-Date.parse(e.from))/86400000)+1;
+    const compareRows=compare?compare[0].evidence.blocks.flatMap(block=>{
+        const other=compare[1].evidence.blocks.find(b=>b.key===block.key&&b.timing===block.timing);
+        if(!other)return [];
+        const samePeriod=compare[0].evidence.from===compare[1].evidence.from&&compare[0].evidence.to===compare[1].evidence.to;
+        const compatible=block.timing==='period'?duration(compare[0].evidence)===duration(compare[1].evidence):!block.key.endsWith('_order_flow')||samePeriod;
+        return block.metrics.flatMap(metric=>{
+            const next=other.metrics.find(m=>m.key===metric.key&&m.unit===metric.unit);
+            return next?[{block:block.key,key:metric.key,unit:metric.unit,a:metric.current,b:next.current,change:compatible?next.current-metric.current:null}]:[];
+        });
+    }):[];
+
     async function review(generate: boolean) {
-        if (!valid || loading) return;
+        if (!valid || loading || historyBusy) return;
         setLoading(generate ? 'analysis' : 'evidence');
         setError('');
         setBilling(false);
@@ -125,10 +188,12 @@ export default function BusinessAdvisor() {
             const period = { from, to, focus };
             if (generate) {
                 const response = await apiRequest<{ data: Result }>(endpoint, {
-                    method: 'POST', body: JSON.stringify({ ...period, goal, language: ar ? 'ar' : 'en' }),
+                    method: 'POST', body: JSON.stringify({ ...period, goal, language: ar ? 'ar' : 'en', save_review: canHistory && saveReview }),
                 });
                 setEvidence(response.data.evidence);
                 setAnalysis(response.data);
+                if(response.data.review_save_failed)setError(t('تم إنشاء التحليل لكن تعذر حفظه في السجل. لا تعِد التحليل لمجرد الحفظ.','Analysis generated, but saving failed. Do not regenerate just to save it.'));
+                if(response.data.review_id){setSaveReview(false);if(historyOpen)await loadHistory();}
             } else {
                 const response = await apiRequest<{ data: Evidence }>(endpoint + '?' + new URLSearchParams(period));
                 setEvidence(response.data);
@@ -172,9 +237,11 @@ export default function BusinessAdvisor() {
                     <label className="block space-y-1 text-sm font-semibold">{t('هدف أو سؤال محدد (اختياري)', 'Specific goal or question (optional)')}
                         <textarea maxLength={1000} rows={2} value={goal} disabled={!!loading} onChange={e => {setGoal(e.target.value); setAnalysis(null);}} className={field} placeholder={t('مثلاً: كيف أحسن التحصيل وأقلل المخزون النافد؟', 'For example: how can we improve collections and reduce stockouts?')}/>
                     </label>
+                    <p className="text-xs text-[var(--ac-text-muted)]">{t('لا تدخل أسماء شخصية أو أسراراً أو أرقام حسابات في السؤال.','Do not enter personal names, secrets or account numbers in your question.')}</p>
+                    {canHistory&&<label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={saveReview} disabled={!!loading||historyBusy} onChange={e=>setSaveReview(e.target.checked)} className="mt-1"/><span>{t('حفظ هذه المراجعة المدفوعة في سجلي الشخصي المشفر (اختياري).','Save this paid review in my encrypted personal history (optional).')} <span className="block text-xs text-[var(--ac-text-muted)]">{t('يمكن فتحها لاحقاً فقط عندما تبقى صلاحيات جميع مصادرها متاحة.','Available later only while all source permissions remain authorized.')}</span></span></label>}
                     <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" disabled={!valid || !!loading} className={button} onClick={() => review(false)}>{loading === 'evidence' ? <LoaderCircle className="animate-spin" size={17}/> : <BarChart3 size={17}/>} {t('عرض البيانات والمقارنة', 'Preview evidence')}</button>
-                        <button type="button" disabled={!valid || !!loading} className={button + ' bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'} onClick={() => review(true)}>{loading === 'analysis' ? <LoaderCircle className="animate-spin" size={17}/> : <Sparkles size={17}/>} {t('إنشاء تحليل بالذكاء الاصطناعي', 'Generate AI review')}</button>
+                        <button type="button" disabled={!valid || !!loading || historyBusy} className={button} onClick={() => review(false)}>{loading === 'evidence' ? <LoaderCircle className="animate-spin" size={17}/> : <BarChart3 size={17}/>} {t('عرض البيانات والمقارنة', 'Preview evidence')}</button>
+                        <button type="button" disabled={!valid || !!loading || historyBusy} className={button + ' bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'} onClick={() => review(true)}>{loading === 'analysis' ? <LoaderCircle className="animate-spin" size={17}/> : <Sparkles size={17}/>} {t('إنشاء تحليل بالذكاء الاصطناعي', 'Generate AI review')}</button>
                     </div>
                     <p className="flex gap-2 text-xs text-[var(--ac-text-muted)]"><ShieldCheck size={16} className="shrink-0"/>{t('المعاينة لا تستهلك رصيد الذكاء الاصطناعي. إنشاء التحليل يرسل المؤشرات المصرح بها إلى مزود الذكاء الاصطناعي ويستهلك الرصيد. لا يعدّل أي سجلات، ولا يحفظ نص التحليل في سجل المحادثات.', 'Preview does not use AI credits. Generation sends authorized aggregate metrics to the AI provider and uses credits. It never changes business records or saves the review text in chat history.')}</p>
                     {error && <div role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-[var(--ac-text)]">{error} {billing && <Link className="underline" href="/app/billing">{t('إدارة الرصيد', 'Manage credits')}</Link>}</div>}
@@ -223,10 +290,28 @@ export default function BusinessAdvisor() {
                     </div>
                     <Link href={scenario.source} className="text-xs font-semibold text-[var(--ac-accent)]">{t('مصدر القيمة المستخدمة', 'Source of base value')} ↗</Link>
                 </section>}
+                {canHistory&&<section className={surface+' space-y-3'}>
+                    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{t('سجل مراجعاتي ومقارنتها','My review history & comparison')}</h2><button className={button} disabled={historyBusy||!!loading} onClick={()=>{if(historyOpen){setHistoryOpen(false);setCompare(null);setHistory(null);}else{setHistoryOpen(true);void loadHistory();}}}>{historyOpen?t('إخفاء السجل','Hide history'):t('فتح السجل مجاناً','Open history (no AI credits)')}</button></div>
+                    {historyOpen&&<>
+                        <p className="text-xs text-[var(--ac-text-muted)]">{t('المراجعات التي اخترت حفظها بنفسك، دون إعادة تحليل أو استخدام رصيد AI. تُراجع صلاحيات كل مصدر عند الفتح والمقارنة.','Only reviews you explicitly saved, with no new AI analysis or credits. Every source is re-authorized when opened or compared.')}</p>
+                        {historyError&&<p role="alert" className="text-sm text-red-500">{historyError}</p>}
+                        {historyBusy&&<p className="text-xs">{t('جاري التحميل…','Loading…')}</p>}
+                        {history&&!history.data.length&&<p className="text-sm text-[var(--ac-text-muted)]">{t('لا توجد مراجعات محفوظة ومصرح بها.','No authorized saved reviews.')}</p>}
+                        {history?.truncated&&<p className="text-xs">{t('يعرض السجل المراجعات المصرح بها ضمن أحدث 100 مراجعة.','Shows authorized reviews among the latest 100 saved.')}</p>}
+                        {history&&history.data.length>0&&<><div className="space-y-2">{history.data.map(row=><div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ac-line)] p-3 text-sm" key={row.id}><div><strong>#{row.id} · {label(row.focus)}</strong><p className="text-xs text-[var(--ac-text-muted)]">{row.period_from} — {row.period_to} · {row.created_at}</p></div><div className="flex gap-2"><button className={button} disabled={historyBusy||!!loading} onClick={()=>void openReview(row.id)}>{t('عرض','Open')}</button><button className={button+' text-red-500'} disabled={historyBusy||!!loading} onClick={()=>void deleteReview(row.id)}>{t('حذف','Delete')}</button></div></div>)}</div>
+                        {history.data.length>1&&<div className="grid gap-2 md:grid-cols-3"><label className="text-sm">{t('المراجعة الأولى','First review')}<select className={field} value={firstReview} onChange={e=>{setFirstReview(e.target.value);setCompare(null);}}><option value="">{t('اختر مراجعة','Select review')}</option>{history.data.map(row=><option key={row.id} value={row.id}>#{row.id} · {label(row.focus)} · {row.period_from}–{row.period_to}</option>)}</select></label><label className="text-sm">{t('المراجعة الثانية','Second review')}<select className={field} value={secondReview} onChange={e=>{setSecondReview(e.target.value);setCompare(null);}}><option value="">{t('اختر مراجعة','Select review')}</option>{history.data.map(row=><option key={row.id} value={row.id}>#{row.id} · {label(row.focus)} · {row.period_from}–{row.period_to}</option>)}</select></label><button className={button} disabled={historyBusy||!!loading||!firstReview||!secondReview||firstReview===secondReview} onClick={()=>void compareReviews()}>{t('مقارنة المراجعتين','Compare both reviews')}</button></div>}</>}
+                        {compare&&<div className="space-y-3">
+                            <p className="text-xs">{t('الأرقام من اللقطتين المحفوظتين. لا تُحسب فروق الفترات متفاوتة الطول أو مجموعات أوامر مختلفة؛ لا تُجمع العملات.','Values come from the saved snapshots. Unequal-length period or different order-cohort deltas are omitted; currencies are not combined.')}</p>
+                            <div className="grid gap-3 lg:grid-cols-2">{compare.map((r,i)=><article key={r.review_id??i} className="rounded-lg border border-[var(--ac-line)] p-3"><h3 className="font-semibold">#{r.review_id} · {r.evidence.from} — {r.evidence.to}</h3><p className="text-xs text-[var(--ac-text-muted)]">{t('تاريخ القراءة','Read at')}: {new Date(r.evidence.as_of).toLocaleString(ar?'ar':'en')}</p><div className="mt-2 whitespace-pre-wrap break-words text-sm">{r.analysis}</div></article>)}</div>
+                            <h3 className="font-semibold">{t('المؤشرات المشتركة والوحدات المطابقة','Common metrics with matching units')}</h3>
+                            {compareRows.length===0?<p className="text-xs">{t('لا مؤشرات مشتركة؛ لا يمكن حساب فروق.','No common metrics; differences are unavailable.')}</p>:<div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{[t('المصدر والمؤشر','Source and metric'),t('الوحدة','Unit'),t('الأولى','First'),t('الثانية','Second'),t('الثانية ناقص الأولى','Second minus first')].map(h=><th className="p-2 text-start" key={h}>{h}</th>)}</tr></thead><tbody>{compareRows.map(r=><tr key={[r.block,r.key,r.unit].join('|')} className="border-t border-[var(--ac-line)]"><td className="p-2">{label(r.block)} · {label(r.key)}</td><td className="p-2">{r.unit}</td><td className="p-2">{format(r.a)}</td><td className="p-2">{format(r.b)}</td><td className="p-2">{format(r.change)}</td></tr>)}</tbody></table></div>}
+                        </div>}
+                    </>}
+                </section>}
                 {analysis && <section className={surface + ' space-y-4'} aria-live="polite">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-lg font-bold">{t('رؤية المستشار وخطة العمل', 'Advisor insights and action plan')}</h2>
-                        <span className="text-xs text-[var(--ac-text-muted)]">{format(analysis.total_tokens)} {t('رمز مستخدم', 'tokens used')}</span>
+                        <span className="text-xs text-[var(--ac-text-muted)]">{analysis.review_id?textSaved(analysis.review_id):''}{format(analysis.total_tokens)} {t('رمز مستخدم', 'tokens used')}</span>
                     </div>
                     <div className="whitespace-pre-wrap break-words text-sm leading-7">{analysis.analysis}</div>
                     <p className="text-xs text-[var(--ac-text-muted)]">{t('النتائج توصيات تحتاج مراجعة بشرية. تحقق من المصادر أدناه قبل اتخاذ قرار.', 'Recommendations need human review. Check the evidence below before making decisions.')}</p>
