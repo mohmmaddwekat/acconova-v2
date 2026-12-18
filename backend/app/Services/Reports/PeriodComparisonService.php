@@ -32,16 +32,22 @@ class PeriodComparisonService
             $previousFrom = $previousTo->subDays($days - 1);
         }
 
+        return DB::transaction(fn () => $this->compareConsistently($from, $to, $against, $previousFrom, $previousTo));
+    }
+
+    private function compareConsistently(CarbonImmutable $from, CarbonImmutable $to, string $against, CarbonImmutable $previousFrom, CarbonImmutable $previousTo): array
+    {
         $current = $this->figures($from, $to);
         $previous = $this->figures($previousFrom, $previousTo);
 
         $metrics = [];
 
         foreach ($current as $key => $value) {
-            $metrics[] = ['key' => $key, 'value' => round($value, 2), 'previous' => round($previous[$key], 2)];
+            $metrics[] = ['key' => $key, 'value' => $value === null ? null : round($value, 2), 'previous' => $previous[$key] === null ? null : round($previous[$key], 2)];
         }
 
         return [
+            'currency' => strtoupper((string) ($this->tenant->organization()->preferences['currency'] ?? 'ILS')),
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'previous_from' => $previousFrom->toDateString(),
@@ -53,7 +59,7 @@ class PeriodComparisonService
         ];
     }
 
-    /** @return array<string, float> */
+    /** @return array<string, float|null> */
     private function figures(CarbonImmutable $from, CarbonImmutable $to): array
     {
         $statement = $this->statements->forRange($from, $to)['totals'];
@@ -63,13 +69,17 @@ class PeriodComparisonService
             ->where('organization_id', $this->tenant->id())
             ->where('kind', 'purchase_invoice')
             ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
-            ->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()])
+            ->where('issue_date', '>=', $from->toDateString())
+            ->where('issue_date', '<', $to->addDay()->toDateString())
             ->sum('total');
 
         $cash = DB::table('cash_movements')
             ->where('organization_id', $this->tenant->id())
             ->where('status', 'posted')
-            ->whereBetween('movement_date', [$from->toDateString(), $to->toDateString()])
+            ->whereNull('reversal_of_id')
+            ->where(fn ($q) => $q->where('method', '!=', 'check')->orWhereIn('check_status', ['pending', 'cleared']))
+            ->where('movement_date', '>=', $from->toDateString())
+            ->where('movement_date', '<', $to->addDay()->toDateString())
             ->selectRaw("coalesce(sum(case when direction = 'incoming' then amount else 0 end), 0) as money_in, coalesce(sum(case when direction = 'outgoing' then amount else 0 end), 0) as money_out")
             ->first();
 
@@ -77,9 +87,9 @@ class PeriodComparisonService
             'revenue' => (float) $statement['revenue'],
             'invoices' => (float) $sales['invoices'],
             'average_invoice' => (float) $sales['average_invoice'],
-            'gross_profit' => (float) $statement['gross_profit'],
+            'gross_profit' => $statement['gross_profit'],
             'expenses' => (float) $statement['expenses_total'] + (float) $statement['wages'],
-            'net_profit' => (float) $statement['net_profit'],
+            'net_profit' => $statement['net_profit'],
             'purchases' => $purchases,
             'money_in' => (float) ($cash->money_in ?? 0),
             'money_out' => (float) ($cash->money_out ?? 0),
@@ -138,7 +148,8 @@ class PeriodComparisonService
             ->where('d.organization_id', $this->tenant->id())
             ->where('d.kind', 'sale_invoice')
             ->whereIn('d.status', IncomeStatementService::LIVE_STATUSES)
-            ->whereBetween('d.issue_date', [$from->toDateString(), $to->toDateString()])
+            ->where('d.issue_date', '>=', $from->toDateString())
+            ->where('d.issue_date', '<', $to->addDay()->toDateString())
             ->selectRaw("coalesce($column, 0) as entity_id, sum(l.line_subtotal - l.line_discount) as revenue")
             ->groupBy('entity_id')
             ->get()
