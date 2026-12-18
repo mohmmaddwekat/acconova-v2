@@ -80,7 +80,7 @@ class DiscountReportService
             ->leftJoin('products as pr', function ($join): void {
                 $join->on('pr.id', '=', 'l.product_id')->on('pr.organization_id', '=', 'd.organization_id');
             })
-            ->selectRaw('coalesce(l.product_id, 0) as entity_id, max(case when l.product_id is not null then coalesce(pr.name, l.description) else '' end) as name, sum(l.line_subtotal) as gross, sum(l.line_discount) as discount')
+            ->selectRaw("coalesce(l.product_id, 0) as entity_id, max(case when l.product_id is not null then coalesce(pr.name, l.description) else '' end) as name, sum(l.line_subtotal) as gross, sum(l.line_discount) as discount")
             ->groupBy('entity_id')
             ->havingRaw('sum(l.line_discount) > 0')
             ->orderByDesc('discount')
