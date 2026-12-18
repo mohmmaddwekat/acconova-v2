@@ -1020,6 +1020,13 @@ final class WorkspaceFeaturePermissions
                         'depends' => ['finance.tenders.view'],
                     ],
                     [
+                        'key' => 'finance.tenders.email',
+                        'label_ar' => 'إرسال دعوات وتذكيرات المناقصات بالبريد',
+                        'label_en' => 'Send tender invitations and reminders by email',
+                        'legacy' => [],
+                        'depends' => ['finance.tenders.view', 'finance.tenders.manage'],
+                    ],
+                    [
                         'key' => 'finance.tenders.convert',
                         'label_ar' => 'تحويل المناقصة إلى أمر شراء',
                         'label_en' => 'Convert tenders to purchase orders',

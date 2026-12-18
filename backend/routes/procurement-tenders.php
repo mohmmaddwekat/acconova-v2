@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Procurement\ContractController;
 use App\Http\Controllers\Procurement\TenderController;
+use App\Http\Controllers\Procurement\TenderMailController;
 use App\Http\Controllers\Reports\ProcurementReportController;
 use App\Http\Middleware\AuthorizePagePermission;
 use App\Http\Middleware\RequireActiveSubscription;
@@ -20,6 +21,10 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::get('/', [TenderController::class, 'index']);
     Route::post('/', [TenderController::class, 'store']);
     Route::patch('/{tender}', [TenderController::class, 'update'])->whereNumber('tender');
+    Route::get('/mail/settings', [TenderMailController::class, 'settings']);
+    Route::patch('/mail/settings', [TenderMailController::class, 'configure']);
+    Route::get('/{tender}/mail/recipients', [TenderMailController::class, 'recipients'])->whereNumber('tender');
+    Route::post('/{tender}/mail/recipients/{invitation}', [TenderMailController::class, 'send'])->whereNumber(['tender', 'invitation']);
     Route::patch('/policy', [TenderController::class, 'configurePolicy']);
     Route::get('/policy/history', [TenderController::class, 'policyHistory']);
     Route::get('/{tender}/approvals', [TenderController::class, 'approvalHistory'])->whereNumber('tender');
