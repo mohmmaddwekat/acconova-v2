@@ -19,6 +19,12 @@ type SavedReview = { id: number; period_from: string; period_to: string; focus: 
 
 const names: Record<string, [string, string]> = {
     all: ['كل الشركة', 'Whole business'], sales: ['المبيعات', 'Sales'],
+    sales_margin_evidence: ['أدلة هوامش المبيعات', 'Sales margin evidence'],
+    margin_line_revenue: ['قيمة بنود المبيعات قبل الضريبة', 'Sales line value before tax'],
+    margin_credit_line_amount: ['قيمة بنود الإشعارات الدائنة', 'Credit line value'],
+    margin_missing_cost_or_line: ['بنود أو تكاليف ناقصة', 'Missing lines or costs'],
+    margin_credit_lines: ['بنود دائنة تحتاج معالجة التكلفة', 'Credit lines needing cost treatment'],
+    margin_snapshot_gross: ['هامش إجمالي حسب التكلفة المسجلة', 'Gross margin based on recorded cost'],
     sales_pipeline_activity: ['نشاط فرص المبيعات والطلبات الواردة', 'Sales pipeline and inbound request activity'],
     sales_pipeline_current: ['وضع فرص المبيعات والطلبات الواردة الآن', 'Current sales pipeline and inbound requests'],
     pipeline_created: ['فرص مسجلة', 'Opportunities recorded'],
@@ -103,6 +109,7 @@ const signalLabels: Record<string, [string, string, string, string]> = {
     overdue_customer_requests: ['طلبات عملاء تأخر الرد عليها', 'Customer requests overdue for response', 'راجع طلبات RFI/RFQ/RFP ومواعيدها مع فريق المبيعات؛ لا ترسل عروضاً تلقائياً.', 'Review inbound request deadlines with the sales team; do not send proposals automatically.'],
     overdue_sales_followup: ['متابعة مبيعات متأخرة', 'Overdue sales follow-up', 'راجع الإجراءات القادمة والفرص المفتوحة.', 'Review next actions for open opportunities.'],
     pipeline_currency_missing: ['عملة فرص قديمة غير موثقة', 'Historical opportunity currency missing', 'استبعد القيم غير الموثقة من المجاميع ولا تفترض عملة اليوم.', 'Exclude unknown-currency values from totals; do not assume today’s currency.'],
+    margin_evidence_missing: ['تكلفة أو بنود ناقصة', 'Missing margin evidence', 'راجع بيانات تكلفة البنود ولا تعتبر التكلفة المفقودة صفراً.', 'Review recorded line costs; missing costs are not zero.'],
     expired_tenders: ['مناقصات تجاوزت موعدها', 'Open tenders past deadline', 'راجع إغلاق المناقصات أو تمديدها حسب سياسة المشتريات.', 'Review closing or extending tenders under purchasing policy.'],
 };
 const scenarioLabels: Record<Scenario['type'], [string, string, string, string]> = {
@@ -112,6 +119,7 @@ const scenarioLabels: Record<Scenario['type'], [string, string, string, string]>
 };
 
 const notes: Record<string, string> = {
+    sales_margin_evidence: 'قيم البنود المرحلة بعد خصم البند وقبل الضريبة حسب العملة؛ يظهر الهامش بعملة الشركة فقط عند توفر تكلفة كل بند وعدم وجود إشعارات دائنة تحتاج معالجة تكلفة. عدم ظهور الهامش لا يعني صفراً، ولا يمثل صافي الربح أو النقد أو الإيراد المحاسبي الكامل.',
     sales_pipeline_activity: 'تواريخ الاستلام والرد والنتائج المسجلة الباقية؛ الفرص القديمة قد لا تحمل تاريخ نتيجة، وإعادة الفتح تمحو تاريخ النتيجة. ليست نسبة تحويل أو سجلاً تاريخياً ثابتاً.',
     sales_pipeline_current: 'فرص مفتوحة ومتابعات وطلبات متأخرة حالياً؛ الردود المتأخرة تشمل المغلقة. القيمة المتوقعة تقدير غير موزون لكل عملة موثقة وليست مبيعات أو نقداً أو ربحاً أو ضماناً للفوز.',
     sales: 'إجمالي الفواتير الصادرة، وليس صافي الإيراد أو الربح أو المقبوضات.',

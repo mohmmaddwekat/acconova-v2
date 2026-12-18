@@ -41,6 +41,7 @@ final class BusinessAdvisorSignals
                     $block['key'] === 'contracts_current' && $key === 'contract_renewal_due' && $value > 0 => 'contract_renewal',
                     $key === 'inbound_overdue_response' && $value > 0 => 'overdue_customer_requests',
                     $key === 'pipeline_overdue_followup' && $value > 0 => 'overdue_sales_followup',
+                    $key === 'margin_missing_cost_or_line' && $value > 0 => 'margin_evidence_missing',
                     $key === 'pipeline_unknown_currency' && $value > 0 => 'pipeline_currency_missing',
                     $key === 'expired_open_tenders' && $value > 0 => 'expired_tenders',
                     default => null,

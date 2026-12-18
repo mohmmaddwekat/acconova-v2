@@ -44,7 +44,7 @@ class BusinessAdvisorTest extends TestCase
             ->assertJsonPath('data.blocks.0.metrics.1.current', 12.34)
             ->assertJsonPath('data.blocks.0.metrics.1.previous', 0)
             ->assertJsonPath('data.previous_to', today()->subDays(3)->toDateString())
-            ->assertJsonCount(5, 'data.blocks')
+            ->assertJsonCount(6, 'data.blocks')
             ->assertJsonPath('data.blocks.4.key', 'sales_order_flow')
             ->assertJsonPath('data.blocks.4.timing', 'current')
             ->assertJsonPath('data.blocks.4.metrics.0.current', 2)
@@ -52,7 +52,11 @@ class BusinessAdvisorTest extends TestCase
             ->assertJsonPath('data.blocks.4.metrics.6.unit', 'ILS')
             ->assertJsonPath('data.blocks.4.metrics.6.current', 200)
             ->assertJsonPath('data.blocks.4.metrics.10.unit', 'USD')
-            ->assertJsonPath('data.blocks.4.metrics.10.current', 100);
+            ->assertJsonPath('data.blocks.4.metrics.10.current', 100)
+            ->assertJsonPath('data.blocks.5.key', 'sales_margin_evidence')
+            ->assertJsonPath('data.blocks.5.metrics.0.current', 12.34)
+            ->assertJsonPath('data.blocks.5.metrics.2.current', 1)
+            ->assertJsonCount(4, 'data.blocks.5.metrics');
 
         Http::assertNothingSent();
         $this->configureProvider();

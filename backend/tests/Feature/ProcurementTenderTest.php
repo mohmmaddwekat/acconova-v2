@@ -2,10 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Enums\OrganizationRole;
 use App\Models\Organization;
+use App\Models\Product;
 use App\Models\User;
+use App\Models\Warehouse;
+use App\Services\Workspace\WorkspacePermissions;
 use App\Tenancy\OrganizationAccess;
+use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ProcurementTenderTest extends TestCase
@@ -18,7 +24,7 @@ class ProcurementTenderTest extends TestCase
         $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
         $supplier = $this->supplier('Supplier One');
         $otherSupplier = $this->supplier('Supplier Two');
-        $id = $this->postJson('/api/procurement/tenders', $this->draft())
+        $id = $this->postJson('/api/procurement/tenders', [...$this->draft(), 'budget' => '210'])
             ->assertCreated()->json('data.id');
         $base = '/api/procurement/tenders/'.$id;
         $link = $this->postJson($base.'/invite', ['supplier_id' => $supplier])->assertCreated()->json('data.url');
@@ -38,7 +44,9 @@ class ProcurementTenderTest extends TestCase
         $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
         $list = $this->getJson('/api/procurement/tenders')->assertOk()
             ->assertJsonPath('data.0.offers.0.proposal', null)
-            ->assertJsonPath('data.0.offers.0.total', null);
+            ->assertJsonPath('data.0.offers.0.total', null)
+            ->assertJsonPath('data.0.decision_review', null)
+            ->assertJsonMissingPath('data.0.offers.0.budget_variance');
         $first = collect($list->json('data.0.offers'))->firstWhere('supplier_id', $supplier);
         $second = collect($list->json('data.0.offers'))->firstWhere('supplier_id', $otherSupplier);
 
@@ -47,6 +55,11 @@ class ProcurementTenderTest extends TestCase
         $this->patchJson($base.'/offers/'.$first['id'].'/score', ['technical' => 95, 'delivery' => 90, 'warranty' => 80])->assertOk();
         $this->postJson($base.'/award', ['invitation_id' => $first['id'], 'reason' => 'Best value'])->assertUnprocessable();
         $this->patchJson($base.'/offers/'.$second['id'].'/score', ['technical' => 80, 'delivery' => 70, 'warranty' => 80])->assertOk();
+        $review = $this->getJson('/api/procurement/tenders')->assertOk()->json('data.0');
+        $this->assertSame(2, $review['decision_review']['evaluated']);
+        $this->assertEquals([$first['id']], $review['decision_review']['top_invitation_ids']);
+        $this->assertEquals(-10, collect($review['offers'])->firstWhere('id', $first['id'])['budget_variance']);
+        $this->assertEquals(30, collect($review['offers'])->firstWhere('id', $second['id'])['budget_variance']);
         $this->postJson($base.'/award', ['invitation_id' => $first['id'], 'reason' => 'Best value'])->assertOk();
         $order = $this->postJson($base.'/purchase-order')->assertCreated()->json('data.id');
         $this->assertDatabaseHas('trade_documents', ['id' => $order, 'organization_id' => $organization->id, 'kind' => 'purchase_order', 'party_id' => $supplier, 'status' => 'draft', 'total' => 200]);
@@ -200,7 +213,44 @@ class ProcurementTenderTest extends TestCase
             ->assertJsonPath('data.0.status', 'superseded')->assertJsonPath('data.0.request_reason', null)
             ->assertJsonPath('data.0.invitation_id', null)->assertJsonPath('data.0.review_reason', null);
         $this->getJson($api)->assertOk()->assertJsonPath('data.0.offers.0.total', null)
-            ->assertJsonPath('data.0.pending_approval', null);
+            ->assertJsonPath('data.0.pending_approval', null)
+            ->assertJsonPath('data.0.decision_review', null)
+            ->assertJsonMissingPath('data.0.offers.0.budget_variance');
+    }
+
+    public function test_current_stock_review_is_permission_gated_and_not_a_purchase_commitment(): void
+    {
+        [$owner, $organization] = $this->workspace('owner');
+        $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        app(TenantContext::class)->set($organization, OrganizationRole::Owner);
+        $product = Product::factory()->create(['type' => 'product', 'name' => 'Tracked product', 'unit' => 'piece', 'track_inventory' => true]);
+        $warehouse = Warehouse::create(['code' => 'MAIN', 'name' => 'Main', 'is_default' => true]);
+        DB::table('inventory_balances')->insert([
+            'organization_id' => $organization->id, 'product_id' => $product->id, 'warehouse_id' => $warehouse->id,
+            'on_hand' => 10, 'reserved' => 3, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $api = '/api/procurement/tenders';
+        $this->postJson($api, [...$this->draft(), 'items' => [
+            ['description' => 'Tracked product', 'product_id' => $product->id, 'quantity' => '12'],
+        ]])->assertCreated();
+        $row = $this->getJson($api)->assertOk()->json('data.0.stock_review.0');
+        $this->assertEquals(7, $row['available']);
+        $this->assertEquals(12, $row['requested']);
+        $this->assertSame('piece', $row['current_unit']);
+        $this->assertDatabaseCount('trade_documents', 0);
+
+        $viewer = User::factory()->create();
+        $organization->users()->attach($viewer->id, ['role' => 'employee']);
+        $role = DB::table('workspace_roles')->insertGetId([
+            'organization_id' => $organization->id, 'name' => 'Tender viewer', 'base_role' => 'employee',
+            'is_custom' => true, 'permissions' => json_encode(['finance.tenders.view'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('memberships')->where('organization_id', $organization->id)->where('user_id', $viewer->id)
+            ->update(['workspace_role_id' => $role]);
+        WorkspacePermissions::flushCustomCache();
+        $this->actingAs($viewer)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+        $this->getJson($api)->assertOk()->assertJsonPath('data.0.stock_review', null);
     }
 
     private function workspace(string $role): array

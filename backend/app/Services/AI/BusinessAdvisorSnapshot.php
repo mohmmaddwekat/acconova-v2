@@ -8,11 +8,13 @@ use App\Services\Finance\FinanceAuthorization;
 use App\Services\Reports\ActualCashFlowService;
 use App\Services\Reports\CashBoxReportService;
 use App\Services\Reports\ContractReportService;
+use App\Services\Reports\IncomeStatementService;
 use App\Services\Reports\OrderFlowReportService;
 use App\Services\Reports\ProductionReportService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 final class BusinessAdvisorSnapshot
@@ -205,6 +207,29 @@ final class BusinessAdvisorSnapshot
             ], 'Current open tenders and open tenders past deadline.');
         }
 
+        if ($selected('sales') && $this->allowsSalesMargin($user)) {
+            $current = $this->salesMarginMetrics($from, $to);
+            $previous = $this->salesMarginMetrics($previousFrom, $previousTo);
+            $metrics = [];
+            $baseCurrency = strtoupper((string) ($this->tenant->organization()->preferences['currency'] ?? 'ILS'));
+            foreach ($current->keys()->merge($previous->keys())->unique()->sort() as $currency) {
+                if (! is_string($currency) || ! preg_match('/^[A-Z]{3}$/D', $currency)) {
+                    continue;
+                }
+                $currentRow = $current->get($currency);
+                $previousRow = $previous->get($currency);
+                foreach (['line_revenue', 'credit_line_amount', 'missing_cost_or_line', 'credit_lines'] as $key) {
+                    $unit = in_array($key, ['missing_cost_or_line', 'credit_lines'], true) ? $currency.' rows' : $currency;
+                    $metrics[] = $this->metric('margin_'.$key, $currentRow?->{$key} ?? 0, $previousRow?->{$key} ?? 0, $unit);
+                }
+                if ($currency === $baseCurrency && $currentRow && (int) $currentRow->missing_cost_or_line === 0 && (int) $currentRow->credit_lines === 0) {
+                    $previousKnown = $previousRow && (int) $previousRow->missing_cost_or_line === 0 && (int) $previousRow->credit_lines === 0;
+                    $metrics[] = $this->metric('margin_snapshot_gross', (float) $currentRow->line_revenue - (float) $currentRow->snapshot_cost, $previousKnown ? (float) $previousRow->line_revenue - (float) $previousRow->snapshot_cost : null, $currency);
+                }
+            }
+            $blocks[] = $this->block('sales_margin_evidence', '/app/reports/studio', 'period', $metrics, 'Posted sales line values after line discounts before tax and recorded credit lines, by currency. Gross margin is only shown for base currency when every sales line has a recorded cost and no credit lines require separate cost treatment. Missing margin is not zero. Not net profit, cash, complete accounting revenue or inventory valuation.');
+        }
+
         return [
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
@@ -234,6 +259,7 @@ final class BusinessAdvisorSnapshot
 
         return match ($key) {
             'sales' => $path === '/app/invoices' && FinanceAuthorization::allows($user, 'finance.sales.view'),
+            'sales_margin_evidence' => $path === '/app/reports/studio' && $this->allowsSalesMargin($user),
             'sales_pipeline_activity', 'sales_pipeline_current' => $path === '/app/crm/pipeline'
                 && WorkspaceFeaturePermissions::allows($user, 'operations.pipeline.view'),
             'sales_overdue' => FinanceAuthorization::allows($user, 'finance.sales.view')
@@ -256,6 +282,34 @@ final class BusinessAdvisorSnapshot
                 && WorkspaceFeaturePermissions::allows($user, 'finance.tenders.view'),
             default => false,
         };
+    }
+
+    private function allowsSalesMargin(User $user): bool
+    {
+        foreach (['reports.view', 'reports.studio.view', 'reports.studio.run', 'finance.sales.view', 'inventory.view', 'products.view'] as $permission) {
+            if (! WorkspaceFeaturePermissions::allows($user, $permission)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function salesMarginMetrics(CarbonImmutable $from, CarbonImmutable $to): Collection
+    {
+        return DB::table('financial_documents as doc')->where('doc.organization_id', $this->tenant->id())
+            ->leftJoin('financial_document_lines as line', function ($join): void {
+                $join->on('line.financial_document_id', '=', 'doc.id')->on('line.organization_id', '=', 'doc.organization_id');
+            })
+            ->whereIn('doc.kind', ['sale_invoice', 'sale_credit_note'])->whereIn('doc.status', IncomeStatementService::LIVE_STATUSES)
+            ->where('doc.issue_date', '>=', $from->toDateString())->where('doc.issue_date', '<', $to->addDay()->toDateString())
+            ->selectRaw('doc.currency')
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' THEN COALESCE(line.line_subtotal - line.line_discount, 0) ELSE 0 END) as line_revenue")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_credit_note' THEN COALESCE(line.line_subtotal - line.line_discount, 0) ELSE 0 END) as credit_line_amount")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' AND (line.id IS NULL OR (line.quantity <> 0 AND COALESCE(line.cost_price_snapshot, 0) <= 0)) THEN 1 ELSE 0 END) as missing_cost_or_line")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_invoice' THEN COALESCE(line.cost_price_snapshot * line.quantity, 0) ELSE 0 END) as snapshot_cost")
+            ->selectRaw("SUM(CASE WHEN doc.kind = 'sale_credit_note' THEN 1 ELSE 0 END) as credit_lines")
+            ->groupBy('doc.currency')->get()->keyBy('currency');
     }
 
     private function allowsContractReport(User $user): bool
