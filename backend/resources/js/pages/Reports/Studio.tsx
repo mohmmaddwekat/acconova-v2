@@ -54,6 +54,7 @@ type Result = {
     columns: string[];
     rows: Array<Record<string, unknown>>;
     meta?: Record<string, unknown>;
+    available_currencies?: string[];
 };
 
 type FilterRow = {
@@ -305,7 +306,11 @@ const columnLabels: Record<string, [string, string]> = {
     late_orders: ['طلبات متأخرة', 'Late orders'],
     problem_count: ['عدد المشاكل', 'Problem count'],
     employee: ['الموظف', 'Employee'],
-    collections: ['التحصيلات', 'Collections'],
+    collections: ['المسدد على الفواتير', 'Invoice paid amount'],
+    invoices_missing_cost: ['فواتير دون تكلفة موثقة', 'Invoices missing cost'],
+    sales_basis: ['أساس المبيعات', 'Sales basis'],
+    collections_basis: ['أساس المبالغ المسددة', 'Paid amount basis'],
+    profit_basis: ['أساس الهامش', 'Margin basis'],
     deals: ['عدد الصفقات', 'Deals'],
     average_deal: ['متوسط الصفقة', 'Average deal'],
     target_achievement_percent: ['تحقيق الهدف %', 'Target achievement %'],
@@ -406,6 +411,10 @@ const valueLabels: Record<string, [string, string]> = {
     previous_quarter: ['الربع السابق', 'Previous quarter'],
     ytd_previous_year: ['من بداية السنة مقابل السنة الماضية', 'YTD vs previous year'],
     workspace_sales_target: ['هدف مبيعات مساحة العمل', 'Workspace sales target'],
+    employee_exact_period_and_currency: ['هدف الموظف لنفس الفترة والعملة', 'Employee target for exact period and currency'],
+    live_invoice_total_including_tax_before_returns: ['إجمالي الفواتير الصادرة مع الضريبة قبل المرتجعات', 'Live invoice total incl. tax before returns'],
+    recorded_invoice_paid_total_not_cash: ['المسدد المسجل على الفاتورة، وليس النقد', 'Recorded invoice paid amount, not cash'],
+    invoice_line_snapshot_margin_base_currency_before_returns_and_expenses: ['هامش بنود الفاتورة حسب التكلفة المسجلة بعملة المؤسسة قبل المرتجعات والمصاريف', 'Invoice-line snapshot margin in base currency before returns and expenses'],
     historical_purchase_cost: ['آخر تكلفة شراء تاريخية حتى تاريخ اللقطة', 'Latest historical purchase cost through snapshot date'],
     lt: ['أقل من', 'Less than'],
     lte: ['أقل من أو يساوي', 'Less than or equal'],
@@ -752,6 +761,7 @@ export default function ReportStudio() {
         useState('customer');
     const [metric, setMetric] =
         useState('revenue');
+    const [reportCurrency, setReportCurrency] = useState('');
     const [comparisonMode, setComparisonMode] =
         useState('previous_period');
     const [result, setResult] =
@@ -923,6 +933,7 @@ export default function ReportStudio() {
                         method: 'POST',
                         body: JSON.stringify({
                             feature: featureKey,
+                            currency: featureKey === 'sales-performance' ? reportCurrency || null : null,
                             date_from: dateFrom,
                             date_to: dateTo,
                             dimension,
@@ -1093,6 +1104,7 @@ export default function ReportStudio() {
                         definition: {
                             feature:
                                 selected,
+                            currency: selected === 'sales-performance' ? result.meta?.currency ?? reportCurrency : null,
                             date_from:
                                 dateFrom,
                             date_to:
@@ -1101,6 +1113,7 @@ export default function ReportStudio() {
                             metric,
                             comparison_mode:
                                 comparisonMode,
+                            reportCurrency,
                         },
                         payload:
                             result,
@@ -1211,6 +1224,7 @@ export default function ReportStudio() {
                             dimension,
                             metric,
                             comparisonMode,
+                            reportCurrency,
                         },
                     }),
                 },
@@ -1241,6 +1255,7 @@ export default function ReportStudio() {
                 dimension?: string;
                 metric?: string;
                 comparisonMode?: string;
+                reportCurrency?: string;
             }>(
                 preset.filters,
                 {},
@@ -1276,6 +1291,7 @@ export default function ReportStudio() {
             );
         }
 
+        setReportCurrency(filters.reportCurrency ?? '');
         setSelected(
             preset.scope,
         );
@@ -1299,6 +1315,7 @@ export default function ReportStudio() {
                 dimension?: string;
                 metric?: string;
                 comparison_mode?: string;
+                currency?: string;
             }>(
                 snapshot.definition,
                 {},
@@ -1319,6 +1336,7 @@ export default function ReportStudio() {
             return;
         }
         setResult(payload);
+        setReportCurrency(definition.currency ?? String(payload.meta?.currency ?? ''));
 
         if (definition.feature) {
             setSelected(
@@ -1410,6 +1428,8 @@ export default function ReportStudio() {
                                         ?? '',
                                     )
                                     : null,
+                            currency: selected === 'sales-performance' ? row.currency ?? result?.meta?.currency ?? null : null,
+                            employee_id: selected === 'sales-performance' ? row.employee_id ?? null : null,
                             metric:
                                 key,
                         }),
@@ -1467,6 +1487,8 @@ export default function ReportStudio() {
                                 'month',
                             dimension_value:
                                 month,
+                            currency: selected === 'sales-performance' ? drill.row.currency ?? result?.meta?.currency ?? null : null,
+                            employee_id: selected === 'sales-performance' ? drill.row.employee_id ?? null : null,
                             metric:
                                 drill.key,
                         }),
@@ -2656,6 +2678,16 @@ export default function ReportStudio() {
                                         )}
                                     </Select>
                                 </label>
+
+                                {selected === 'sales-performance' && (
+                                    <label className="space-y-1">
+                                        <span className="text-[9px] text-[var(--ac-text-muted)]">{t('العملة', 'Currency')}</span>
+                                        <Select className={input + ' w-full'} value={reportCurrency} onChange={event => setReportCurrency(event.target.value)}>
+                                            <option value="">{t('عملة المؤسسة', 'Workspace currency')}</option>
+                                            {Array.from(new Set([...(result?.available_currencies ?? []), ...(reportCurrency ? [reportCurrency] : [])])).map(code => <option key={code} value={code}>{code}</option>)}
+                                        </Select>
+                                    </label>
+                                )}
 
                                 <div className="flex items-end">
                                     <button

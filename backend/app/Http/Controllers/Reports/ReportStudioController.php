@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Services\Reports\IncomeStatementService;
+use App\Services\Reports\SalesReportCurrency;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -25,10 +27,17 @@ class ReportStudioController extends Controller
         abort_unless($this->canViewReports($request), 403);
         $org = app(TenantContext::class)->id();
         $user = $request->user();
+        $canViewSales = WorkspaceFeaturePermissions::allows($user, 'finance.sales.view');
 
         return response()->json([
             'features' => $this->catalog(),
-            'snapshots' => DB::table('report_snapshots')->where('organization_id', $org)->latest('id')->limit(20)->get(),
+            'snapshots' => DB::table('report_snapshots')->where('organization_id', $org)->latest('id')->limit(20)->get()
+                ->filter(function ($row) use ($canViewSales): bool {
+                    $definition = json_decode($row->definition, true) ?: [];
+                    $payload = json_decode($row->payload, true) ?: [];
+
+                    return $canViewSales || (($definition['feature'] ?? null) !== 'sales-performance' && ($payload['feature'] ?? null) !== 'sales-performance');
+                })->values(),
             'presets' => DB::table('report_filter_presets')->where('organization_id', $org)->where('user_id', $user->id)->latest('id')->get(),
             'boards' => DB::table('report_boards')->where('organization_id', $org)
                 ->where(fn ($q) => $q->where('created_by', $user->id)->orWhere('shared', true))
@@ -100,11 +109,11 @@ class ReportStudioController extends Controller
                     'user.id',
                     'user.name',
                 ]),
-            'targets' => DB::table('report_dimension_targets')
+            'targets' => $canViewSales ? DB::table('report_dimension_targets')
                 ->where('organization_id', $org)
                 ->latest('id')
                 ->limit(200)
-                ->get(),
+                ->get() : [],
         ]);
     }
 
@@ -116,6 +125,7 @@ class ReportStudioController extends Controller
             'feature' => ['required', 'string', Rule::in($this->runnableFeatures())],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+            'currency' => ['nullable', 'regex:/^[A-Z]{3}$/D'],
             'dimension' => ['nullable', Rule::in(['customer', 'product', 'supplier', 'employee', 'branch', 'warehouse', 'month'])],
             'limit' => ['nullable', 'integer', 'min:3', 'max:100'],
             'metric' => ['nullable', Rule::in(['revenue', 'gross_profit', 'margin_percent', 'quantity', 'discounts', 'outstanding'])],
@@ -131,6 +141,10 @@ class ReportStudioController extends Controller
         $from = Carbon::parse($data['date_from'] ?? now()->startOfYear()->toDateString())->startOfDay();
         $to = Carbon::parse($data['date_to'] ?? now()->toDateString())->endOfDay();
         $feature = $data['feature'];
+
+        if ($feature === 'sales-performance') {
+            abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'finance.sales.view'), 403);
+        }
 
         $result = match ($feature) {
             'period-comparison' => $this->periodComparison($from, $to, $data['comparison_mode'] ?? 'previous_period'),
@@ -151,7 +165,7 @@ class ReportStudioController extends Controller
             'stock-valuation' => $this->stockValuation($to),
             'purchase-price-variance' => $this->purchasePriceVariance($from, $to),
             'supplier-performance' => $this->supplierPerformance($from, $to),
-            'sales-performance' => $this->salesPerformance($from, $to),
+            'sales-performance' => $this->salesPerformance($from, $to, $data['currency'] ?? null),
             'discount-analysis' => $this->discountAnalysis($from, $to),
             'returns-analysis' => $this->returnsAnalysis($from, $to),
             'tax-center' => $this->taxCenter($from, $to),
@@ -199,7 +213,13 @@ class ReportStudioController extends Controller
             'dimension' => ['nullable', 'string', 'max:160'],
             'dimension_value' => ['nullable', 'string', 'max:255'],
             'metric' => ['nullable', 'string', 'max:100'],
+            'currency' => ['nullable', 'regex:/^[A-Z]{3}$/D'],
+            'employee_id' => ['nullable', 'integer', 'min:0'],
         ]);
+
+        if ($data['feature'] === 'sales-performance') {
+            abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'finance.sales.view'), 403);
+        }
 
         $org = app(TenantContext::class)->id();
         $from = Carbon::parse($data['date_from'])->startOfDay();
@@ -218,14 +238,32 @@ class ReportStudioController extends Controller
             : 'sale_invoice';
 
         $q = DB::table('financial_documents as doc')
-            ->leftJoin('parties as party', 'party.id', '=', 'doc.party_id')
+            ->leftJoin('parties as party', function ($join): void {
+                $join->on('party.id', '=', 'doc.party_id')->on('party.organization_id', '=', 'doc.organization_id');
+            })
             ->where('doc.organization_id', $org)
-            ->whereBetween('doc.issue_date', [$from, $to])
+            ->where('doc.issue_date', '>=', $from->toDateString())
+            ->where('doc.issue_date', '<', $to->copy()->addDay()->toDateString())
             ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
             ->where('doc.kind', $documentKind);
 
         $dimension = $data['dimension'] ?? null;
         $value = $data['dimension_value'] ?? null;
+
+        if ($data['feature'] === 'sales-performance') {
+            $q->where('doc.currency', SalesReportCurrency::resolve($data['currency'] ?? null))
+                ->whereIn('doc.status', IncomeStatementService::LIVE_STATUSES);
+            if (isset($data['employee_id'])) {
+                if ((int) $data['employee_id'] === 0) {
+                    $q->whereNull('doc.created_by');
+                } else {
+                    $q->where('doc.created_by', $data['employee_id']);
+                }
+                if ($dimension === 'employee') {
+                    $dimension = null;
+                }
+            }
+        }
 
         if ($value !== null && $value !== '') {
             if (in_array($dimension, ['customer', 'supplier', 'party', 'dimension'], true)) {
@@ -233,7 +271,7 @@ class ReportStudioController extends Controller
             } elseif ($dimension === 'branch') {
                 $q->whereRaw("COALESCE(doc.branch_label, 'Unassigned') = ?", [$value]);
             } elseif ($dimension === 'month') {
-                $q->whereRaw("DATE_FORMAT(doc.issue_date, '%Y-%m') = ?", [$value]);
+                $q->whereRaw("substr(doc.issue_date, 1, 7) = ?", [$value]);
             } elseif ($dimension === 'employee') {
                 $q->leftJoin('users as employee', 'employee.id', '=', 'doc.created_by')
                     ->whereRaw("COALESCE(employee.name, 'Unassigned') = ?", [$value]);
@@ -241,8 +279,8 @@ class ReportStudioController extends Controller
         }
 
         $months = (clone $q)
-            ->selectRaw("DATE_FORMAT(doc.issue_date, '%Y-%m') as label, COUNT(*) as documents, SUM(doc.total) as total, SUM(doc.balance_due) as balance_due")
-            ->groupByRaw("DATE_FORMAT(doc.issue_date, '%Y-%m')")
+            ->selectRaw("substr(doc.issue_date, 1, 7) as label, COUNT(*) as documents, SUM(doc.total) as total, SUM(doc.balance_due) as balance_due")
+            ->groupByRaw("substr(doc.issue_date, 1, 7)")
             ->orderBy('label')
             ->get();
 
@@ -536,6 +574,10 @@ class ReportStudioController extends Controller
             'payload' => ['required', 'array'],
         ]);
 
+        if (($data['definition']['feature'] ?? null) === 'sales-performance' || ($data['payload']['feature'] ?? null) === 'sales-performance') {
+            abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'finance.sales.view'), 403);
+        }
+
         $id = DB::table('report_snapshots')->insertGetId([
             'organization_id' => app(TenantContext::class)->id(),
             'report_id' => $data['report_id'] ?? null,
@@ -679,7 +721,7 @@ class ReportStudioController extends Controller
 
     public function saveTarget(Request $request): JsonResponse
     {
-        abort_unless($this->canViewReports($request), 403);
+        abort_unless($this->canViewReports($request) && WorkspaceFeaturePermissions::allows($request->user(), 'finance.sales.view'), 403);
 
         $data = $request->validate([
             'dimension_type' => ['required', Rule::in(['employee'])],
@@ -911,7 +953,7 @@ class ReportStudioController extends Controller
             'employee' => "COALESCE(employee.name, 'Unassigned')",
             'branch' => "COALESCE(doc.branch_label, 'Unassigned')",
             'warehouse' => "COALESCE(warehouse.name, 'Unassigned')",
-            'month' => "DATE_FORMAT(doc.issue_date, '%Y-%m')",
+            'month' => "substr(doc.issue_date, 1, 7)",
             default => "COALESCE(party.company_name, party.name, 'Unassigned')",
         };
 
@@ -1991,82 +2033,95 @@ class ReportStudioController extends Controller
         ];
     }
 
-    private function salesPerformance(Carbon $from, Carbon $to): array
+    private function salesPerformance(Carbon $from, Carbon $to, ?string $currency): array
     {
         $org = app(TenantContext::class)->id();
+        $currency = SalesReportCurrency::resolve($currency);
+        $until = $to->copy()->addDay()->toDateString();
+        // Aggregate line evidence per document first. SUM(DISTINCT amount) incorrectly
+        // drops separate invoices with equal values; joining raw lines multiplies them.
+        $lineTotals = DB::table('financial_document_lines as line')
+            ->join('financial_documents as invoice', function ($join): void {
+                $join->on('invoice.id', '=', 'line.financial_document_id')->on('invoice.organization_id', '=', 'line.organization_id');
+            })
+            ->where('line.organization_id', $org)
+            ->where('invoice.kind', 'sale_invoice')
+            ->where('invoice.currency', $currency)
+            ->whereIn('invoice.status', IncomeStatementService::LIVE_STATUSES)
+            ->where('invoice.issue_date', '>=', $from->toDateString())
+            ->where('invoice.issue_date', '<', $until)
+            ->selectRaw('line.financial_document_id, count(*) as line_count')
+            ->selectRaw('sum(case when line.quantity <> 0 and coalesce(line.cost_price_snapshot, 0) <= 0 then 1 else 0 end) as missing_costs')
+            ->selectRaw('sum(line.line_subtotal - line.line_discount - (coalesce(line.cost_price_snapshot, 0) * line.quantity)) as snapshot_margin')
+            ->groupBy('line.financial_document_id');
 
         $rows = DB::table('financial_documents as doc')
             ->leftJoin('users as user', 'user.id', '=', 'doc.created_by')
-            ->leftJoin('financial_document_lines as line', 'line.financial_document_id', '=', 'doc.id')
-            ->leftJoin('products as product', 'product.id', '=', 'line.product_id')
+            ->leftJoinSub($lineTotals, 'line_totals', 'line_totals.financial_document_id', '=', 'doc.id')
             ->where('doc.organization_id', $org)
             ->where('doc.kind', 'sale_invoice')
-            ->whereNotIn('doc.status', ['draft', 'voided', 'superseded'])
-            ->whereBetween('doc.issue_date', [$from, $to])
+            ->where('doc.currency', $currency)
+            ->whereIn('doc.status', IncomeStatementService::LIVE_STATUSES)
+            ->where('doc.issue_date', '>=', $from->toDateString())
+            ->where('doc.issue_date', '<', $until)
             ->selectRaw('doc.created_by as employee_id')
             ->selectRaw("COALESCE(user.name, 'Unassigned') as employee")
-            ->selectRaw('COUNT(DISTINCT doc.id) as deals')
-            ->selectRaw('SUM(DISTINCT doc.total) as sales')
-            ->selectRaw('SUM(DISTINCT doc.discount_total) as discounts')
-            ->selectRaw('SUM(DISTINCT doc.paid_total) as collections')
-            ->selectRaw('AVG(DISTINCT doc.total) as average_deal')
-            ->selectRaw('SUM((line.line_subtotal - line.line_discount) - (COALESCE(line.cost_price_snapshot, product.cost_price, 0) * line.quantity)) as gross_profit')
+            ->selectRaw('count(*) as deals, sum(doc.total) as sales, sum(doc.discount_total) as discounts, sum(doc.paid_total) as collections, avg(doc.total) as average_deal')
+            ->selectRaw('sum(coalesce(line_totals.snapshot_margin, 0)) as gross_profit')
+            ->selectRaw('sum(case when coalesce(line_totals.line_count, 0) = 0 or coalesce(line_totals.missing_costs, 0) > 0 then 1 else 0 end) as invoices_missing_cost')
             ->groupBy('doc.created_by', 'user.name')
             ->orderByDesc('sales')
             ->get()
-            ->map(function ($row) use ($org, $from, $to): array {
+            ->map(function ($row) use ($org, $from, $to, $until, $currency): array {
                 $returns = (float) DB::table('financial_documents')
                     ->where('organization_id', $org)
                     ->where('kind', 'sale_credit_note')
-                    ->whereNotIn('status', ['draft', 'voided', 'superseded'])
+                    ->where('currency', $currency)
+                    ->whereIn('status', IncomeStatementService::LIVE_STATUSES)
                     ->where('created_by', $row->employee_id)
-                    ->whereBetween('issue_date', [$from, $to])
+                    ->where('issue_date', '>=', $from->toDateString())
+                    ->where('issue_date', '<', $until)
                     ->sum('total');
 
-                $target = 0.0;
-
-                if ($row->employee_id) {
-                    $target = (float) (DB::table('report_dimension_targets')
-                        ->where('organization_id', $org)
-                        ->where('dimension_type', 'employee')
-                        ->where('dimension_id', $row->employee_id)
-                        ->where('metric', 'sales')
-                        ->whereDate('period_start', '<=', $to)
-                        ->whereDate('period_end', '>=', $from)
-                        ->sum('target_value'));
-                }
-
-                if ($target == 0.0) {
-                    $target = (float) (DB::table('kpi_targets')
-                        ->where('organization_id', $org)
-                        ->where('metric', 'sales')
-                        ->where('active', true)
-                        ->value('target_value') ?? 0);
-                }
-
+                // Only an explicitly currency-denominated employee target for
+                // this exact period can be compared to sales; not a workspace
+                // target assigned to every employee, or a partial-period goal.
+                $target = $row->employee_id ? DB::table('report_dimension_targets')
+                    ->where('organization_id', $org)
+                    ->where('dimension_type', 'employee')
+                    ->where('dimension_id', $row->employee_id)
+                    ->where('metric', 'sales')
+                    ->where('currency', $currency)
+                    ->whereDate('period_start', $from->toDateString())
+                    ->whereDate('period_end', $to->toDateString())
+                    ->value('target_value') : null;
+                $target = $target === null ? null : (float) $target;
                 $sales = (float) $row->sales;
 
                 return [
+                    'employee_id' => (int) ($row->employee_id ?? 0),
                     'employee' => $row->employee,
+                    'currency' => $currency,
                     'sales' => $sales,
-                    'gross_profit' => (float) $row->gross_profit,
+                    'gross_profit' => $currency === SalesReportCurrency::resolve(null) && (int) $row->invoices_missing_cost === 0 ? (float) $row->gross_profit : null,
+                    'invoices_missing_cost' => (int) $row->invoices_missing_cost,
                     'average_deal' => (float) $row->average_deal,
                     'collections' => (float) $row->collections,
                     'discounts' => (float) $row->discounts,
                     'returns' => $returns,
                     'deals' => (int) $row->deals,
-                    'target' => $target ?: null,
-                    'target_achievement_percent' => $target == 0.0
-                        ? null
-                        : ($sales / $target) * 100,
+                    'target' => $target,
+                    'target_achievement_percent' => $target !== null && $target > 0 ? ($sales / $target) * 100 : null,
                 ];
             });
 
         return [
             'columns' => [
                 'employee',
+                'currency',
                 'sales',
                 'gross_profit',
+                'invoices_missing_cost',
                 'average_deal',
                 'collections',
                 'discounts',
@@ -2076,8 +2131,13 @@ class ReportStudioController extends Controller
                 'target_achievement_percent',
             ],
             'rows' => $rows,
+            'available_currencies' => SalesReportCurrency::available(),
             'meta' => [
-                'target_scope' => 'workspace_sales_target',
+                'currency' => $currency,
+                'target_scope' => 'employee_exact_period_and_currency',
+                'sales_basis' => 'live_invoice_total_including_tax_before_returns',
+                'collections_basis' => 'recorded_invoice_paid_total_not_cash',
+                'profit_basis' => 'invoice_line_snapshot_margin_base_currency_before_returns_and_expenses',
             ],
         ];
     }
