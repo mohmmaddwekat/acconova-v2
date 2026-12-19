@@ -24,10 +24,12 @@ use App\Services\Staff\StaffBulkAttendanceService;
 use App\Support\InventoryQuantity as Decimal;
 use App\Support\ProductionRunAccess;
 use App\Tenancy\TenantContext;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * Bulk entry of historical paper documents: sales and purchase invoices (with
@@ -105,6 +107,13 @@ class QuickEntryService
                     'errors' => $exception->errors(),
                     'message' => collect($exception->errors())->flatten()->first(),
                 ];
+            } catch (ModelNotFoundException) {
+                $results[$index] = $this->unavailableRow($index);
+            } catch (HttpExceptionInterface $exception) {
+                if (! in_array($exception->getStatusCode(), [403, 404, 409, 422], true)) {
+                    throw $exception;
+                }
+                $results[$index] = $this->unavailableRow($index);
             }
         }
 
@@ -127,12 +136,26 @@ class QuickEntryService
                     'errors' => $exception->errors(),
                     'message' => collect($exception->errors())->flatten()->first(),
                 ];
+            } catch (ModelNotFoundException) {
+                $results[$index] = $this->unavailableRow($index);
+            } catch (HttpExceptionInterface $exception) {
+                if (! in_array($exception->getStatusCode(), [403, 404, 409, 422], true)) {
+                    throw $exception;
+                }
+                $results[$index] = $this->unavailableRow($index);
             }
         }
 
         ksort($results);
 
         return array_values($results);
+    }
+
+    private function unavailableRow(int $index): array
+    {
+        $message = 'تعذرت هذه الحركة: السجل غير متاح أو لا تسمح الصلاحيات أو الحالة الحالية بإتمامها. / This row could not be saved: the record is unavailable or its permissions or state do not allow the operation.';
+
+        return ['index' => $index, 'ok' => false, 'code' => 'validation', 'errors' => ['row' => [$message]], 'message' => $message];
     }
 
     /**

@@ -208,9 +208,11 @@ class QuickEntryHistoryController extends Controller
         $attendanceIds = $staff->filter(fn (StaffMember $member): bool => StaffController::canRecordAttendance($member))->keys()->all();
         if ($canPayStaff) {
             $append('staff', $within(StaffEntry::query()->whereIn('staff_member_id', $payIds)->where('kind', '!=', 'terms'), 'occurred_on'), fn (StaffEntry $entry): array => $row($entry, [
-                'name' => $staff[$entry->staff_member_id]->name, 'amount' => $entry->amount, 'currency' => $staff[$entry->staff_member_id]->currency,
+                'name' => $staff[$entry->staff_member_id]->name, 'amount' => $entry->amount, 'currency' => $entry->terms['currency'] ?? $staff[$entry->staff_member_id]->currency,
                 'kind' => $entry->kind, 'detail' => $entry->notes,
-                'editor' => isset($entry->terms['attendance_id']) || $entry->kind === 'work' ? null : 'staff',
+                'editor' => in_array($entry->kind, ['payment', 'advance', 'bonus', 'allowance', 'deduction'], true)
+                    && ! isset($entry->terms['attendance_id']) && ! isset($entry->terms['adjustment_id'])
+                    && ! ($entry->terms['accrual'] ?? false) ? 'staff' : null,
                 'target_id' => $entry->staff_member_id, 'url' => '/app/staff/payroll',
             ]));
         }

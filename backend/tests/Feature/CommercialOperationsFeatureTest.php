@@ -411,6 +411,45 @@ class CommercialOperationsFeatureTest extends TestCase
             );
     }
 
+    public function test_inbound_requests_track_real_response_dates_and_do_not_cross_workspaces(): void
+    {
+        [$owner, $org] = $this->workspace('Inbound requests');
+        $this->actingInWorkspace($owner, $org);
+        $party = $this->party('customer', 'Synthetic Requester');
+        $api = '/api/operations/pipeline';
+        $data = [
+            'title' => 'Synthetic RFP', 'party_id' => $party, 'request_kind' => 'rfp',
+            'external_reference' => 'RFP-601', 'expected_value' => 250, 'currency' => 'USD',
+            'received_on' => today()->subDays(4)->toDateString(), 'response_due_on' => today()->subDay()->toDateString(),
+        ];
+        $this->postJson($api, array_replace($data, ['response_due_on' => today()->subDays(5)->toDateString()]))
+            ->assertUnprocessable()->assertJsonValidationErrors('response_due_on');
+        $this->postJson($api, array_replace($data, ['received_on' => null]))
+            ->assertUnprocessable()->assertJsonValidationErrors('received_on');
+        $id = (int) $this->postJson($api, $data)->assertCreated()->assertJsonPath('data.currency', 'USD')
+            ->assertJsonPath('data.request_kind', 'rfp')->json('data.id');
+        $this->getJson($api)->assertOk()->assertJsonPath('data.0.response_status', 'response_overdue');
+        $this->patchJson($api.'/'.$id, ['stage' => 'won'])->assertUnprocessable()->assertJsonValidationErrors('submitted_on');
+        $this->patchJson($api.'/'.$id, ['stage' => 'quoted', 'submitted_on' => today()->subDays(5)->toDateString()])
+            ->assertUnprocessable()->assertJsonValidationErrors('submitted_on');
+        $this->patchJson($api.'/'.$id, ['stage' => 'quoted', 'submitted_on' => today()->toDateString()])->assertOk();
+        $this->getJson($api)->assertOk()->assertJsonPath('data.0.response_status', 'submitted_late');
+        $this->patchJson($api.'/'.$id, ['stage' => 'quoted', 'submitted_on' => today()->subDay()->toDateString()])
+            ->assertUnprocessable()->assertJsonValidationErrors('submitted_on');
+        $this->patchJson($api.'/'.$id, ['stage' => 'lost'])->assertUnprocessable()->assertJsonValidationErrors('lost_reason');
+        $this->patchJson($api.'/'.$id, ['stage' => 'lost', 'lost_reason' => 'Synthetic customer decision'])
+            ->assertOk()->assertJsonPath('data.outcome_on', today()->toDateString());
+        $this->assertDatabaseHas('sales_opportunities', ['id' => $id, 'organization_id' => $org->id, 'stage' => 'lost']);
+        $this->assertDatabaseCount('financial_documents', 0);
+
+        // A second organization cannot see or change the request or reuse its party.
+        [$otherOwner, $other] = $this->workspace('Foreign inbound requests');
+        $this->actingInWorkspace($otherOwner, $other);
+        $this->getJson($api)->assertOk()->assertJsonCount(0, 'data');
+        $this->patchJson($api.'/'.$id, ['stage' => 'lost', 'lost_reason' => 'Foreign'])->assertNotFound();
+        $this->postJson($api, $data)->assertNotFound();
+    }
+
     public function test_quotation_and_proforma_convert_into_non_issued_sales_invoice_drafts(): void
     {
         [$owner, $organization] = $this->workspace(
@@ -830,6 +869,64 @@ class CommercialOperationsFeatureTest extends TestCase
         )
             ->assertUnprocessable()
             ->assertJsonValidationErrors('status');
+    }
+
+    public function test_supplier_receipt_events_preserve_actual_date_quality_and_exclude_corrected_lines(): void
+    {
+        [$owner, $organization] = $this->workspace('Receipt evidence');
+        $this->actingInWorkspace($owner, $organization);
+        $supplierId = $this->party('supplier', 'Evidence Supplier');
+        $api = '/api/operations/purchase-orders';
+        $orderId = (int) $this->postJson($api, [
+            'party_id' => $supplierId,
+            'issue_date' => today()->subDays(10)->toDateString(),
+            'expected_on' => today()->subDays(3)->toDateString(),
+            'lines' => [
+                ['description' => 'First item', 'quantity' => 10, 'unit_price' => 5, 'affects_inventory' => false],
+                ['description' => 'Corrected item', 'quantity' => 20, 'unit_price' => 2, 'affects_inventory' => false],
+            ],
+        ])->assertCreated()->json('data.id');
+        $order = collect($this->getJson($api)->assertOk()->json('data'))->firstWhere('id', $orderId);
+        [$first, $corrected] = array_column($order['lines'], 'id');
+        $this->patchJson($api.'/'.$orderId, [
+            'line_id' => $first, 'fulfilled_quantity' => 4, 'actual_receipt_on' => today()->addDay()->toDateString(),
+        ])->assertUnprocessable()->assertJsonValidationErrors('actual_receipt_on');
+        $this->patchJson($api.'/'.$orderId, [
+            'line_id' => $first, 'fulfilled_quantity' => 4, 'actual_receipt_on' => today()->subDays(4)->toDateString(), 'quality_result' => 'accepted',
+        ])->assertOk();
+        $this->patchJson($api.'/'.$orderId, [
+            'line_id' => $first, 'fulfilled_quantity' => 7, 'previous_fulfilled_quantity' => 0,
+            'actual_receipt_on' => today()->subDay()->toDateString(),
+        ])->assertUnprocessable()->assertJsonValidationErrors('fulfilled_quantity');
+        $this->patchJson($api.'/'.$orderId, [
+            'line_id' => $first, 'fulfilled_quantity' => 10, 'actual_receipt_on' => today()->subDay()->toDateString(), 'quality_result' => 'issue',
+        ])->assertOk();
+        $this->patchJson($api.'/'.$orderId, [
+            'line_id' => $corrected, 'fulfilled_quantity' => 10, 'actual_receipt_on' => today()->subDays(4)->toDateString(), 'quality_result' => 'accepted',
+        ])->assertOk();
+        $this->patchJson($api.'/'.$orderId, [
+            'line_id' => $corrected, 'fulfilled_quantity' => 8, 'receipt_note' => 'Recorded quantity corrected',
+        ])->assertOk();
+        $this->assertDatabaseHas('purchase_receipt_events', [
+            'trade_document_line_id' => $first, 'quantity_delta' => 6, 'quality_result' => 'issue',
+        ]);
+        $this->assertDatabaseHas('purchase_receipt_events', [
+            'trade_document_line_id' => $corrected, 'event_kind' => 'correction', 'quantity_delta' => -2,
+        ]);
+        $record = collect($this->getJson($api)->assertOk()->json('data'))->firstWhere('id', $orderId);
+        $this->assertCount(2, $record['lines'][0]['receipt_events']);
+
+        $report = $this->postJson('/api/report-studio/run', [
+            'feature' => 'supplier-delivery-quality',
+            'date_from' => today()->subDays(10)->toDateString(),
+            'date_to' => today()->toDateString(),
+        ])->assertOk()->assertJsonCount(1, 'data.rows')->json('data.rows.0');
+        $this->assertEquals(2, $report['dated_receipts']);
+        $this->assertEquals(1, $report['on_time_receipts']);
+        $this->assertEquals(1, $report['late_receipts']);
+        $this->assertEquals(50, $report['on_time_percent']);
+        $this->assertEquals(50, $report['quality_acceptance_percent']);
+        $this->assertEquals(2, $report['excluded_updates']);
     }
 
     public function test_multi_line_sales_order_tracks_fulfillment_per_line(): void

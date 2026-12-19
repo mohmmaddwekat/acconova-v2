@@ -54,6 +54,7 @@ type Result = {
     columns: string[];
     rows: Array<Record<string, unknown>>;
     meta?: Record<string, unknown>;
+    available_currencies?: string[];
 };
 
 type FilterRow = {
@@ -197,6 +198,7 @@ type BoardRunState = {
     error?: string;
 };
 
+const currencyFeatures = new Set(['period-comparison', 'purchase-price-variance', 'supplier-performance', 'sales-performance', 'discount-analysis', 'returns-analysis', 'tax-center', 'variance-analysis', 'cash-conversion-cycle', 'stock-valuation']);
 const panel =
     'rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)]';
 
@@ -215,10 +217,21 @@ const categoryIcon: Record<string, typeof BarChart3> = {
     purchasing: Calculator,
     sales: BarChart3,
     compliance: FileCheck2,
+    workforce: BarChart3,
     collaboration: MessageSquareText,
 };
 
 const columnLabels: Record<string, [string, string]> = {
+    price_impact: ['أثر تغير السعر', 'Price change impact'],
+    compared_products: ['المنتجات القابلة للمقارنة', 'Comparable products'],
+    linked_products: ['المنتجات المرتبطة', 'Linked products'],
+    after_sale_adjustments: ['تسويات بعد البيع', 'After-sale adjustments'],
+    invoice_discount_percent: ['نسبة خصم الفاتورة', 'Invoice discount %'],
+    invoice_activity: ['نشاط الفواتير', 'Invoice activity'],
+    outstanding_basis: ['أساس المتبقي', 'Outstanding basis'],
+    delivery_quality: ['جودة التسليم', 'Delivery and quality'],
+    current_open_purchase_invoices: ['فواتير الشراء المفتوحة حالياً', 'Current open purchase invoices'],
+    not_measured_by_invoice_activity: ['غير مقاس من نشاط الفواتير', 'Not measured by invoice activity'],
     metric: ['المؤشر', 'Metric'],
     value: ['القيمة', 'Value'],
     period: ['الفترة', 'Period'],
@@ -305,7 +318,11 @@ const columnLabels: Record<string, [string, string]> = {
     late_orders: ['طلبات متأخرة', 'Late orders'],
     problem_count: ['عدد المشاكل', 'Problem count'],
     employee: ['الموظف', 'Employee'],
-    collections: ['التحصيلات', 'Collections'],
+    collections: ['المسدد على الفواتير', 'Invoice paid amount'],
+    invoices_missing_cost: ['فواتير دون تكلفة موثقة', 'Invoices missing cost'],
+    sales_basis: ['أساس المبيعات', 'Sales basis'],
+    collections_basis: ['أساس المبالغ المسددة', 'Paid amount basis'],
+    profit_basis: ['أساس الهامش', 'Margin basis'],
     deals: ['عدد الصفقات', 'Deals'],
     average_deal: ['متوسط الصفقة', 'Average deal'],
     target_achievement_percent: ['تحقيق الهدف %', 'Target achievement %'],
@@ -325,6 +342,70 @@ const columnLabels: Record<string, [string, string]> = {
     sales_tax: ['ضريبة المبيعات', 'Sales tax'],
     purchase_tax: ['ضريبة المشتريات', 'Purchase tax'],
     net_tax_position: ['صافي المركز الضريبي', 'Net tax position'],
+    average_receivables: ['متوسط ذمم العملاء الدفترية', 'Average ledger receivables'],
+    average_payables: ['متوسط ذمم الموردين الدفترية', 'Average ledger payables'],
+    average_ledger_inventory: ['متوسط المخزون الدفتري', 'Average ledger inventory'],
+    net_invoice_sales: ['صافي فواتير المبيعات', 'Net sales invoice totals'],
+    net_invoice_purchases: ['صافي فواتير المشتريات', 'Net purchase invoice totals'],
+    recorded_cogs: ['تكلفة مبيعات دفترية مسجلة', 'Recorded ledger COGS'],
+    period_days: ['أيام الفترة', 'Period days'],
+    missing_cost_lines: ['بنود بلا تكلفة مؤكدة', 'Lines without confirmed cost'],
+    last_purchase_price: ['آخر سعر شراء موثق', 'Last recorded purchase price'],
+    estimated_stock_value: ['قيمة مخزون تقديرية', 'Estimated inventory value'],
+    price_date: ['تاريخ السعر', 'Price date'],
+    missing_price_rows: ['بنود دون سعر موثق', 'Rows without price evidence'],
+    monthly_budget: ['الموازنة الشهرية', 'Monthly budget'],
+    recorded_outgoing: ['قيمة سندات الدفع المسجلة', 'Recorded outgoing vouchers'],
+    unused_budget_before_other_commitments: ['المتبقي قبل الالتزامات الأخرى', 'Remaining before other commitments'],
+    budget_usage_percent: ['استخدام الموازنة %', 'Budget usage %'],
+    current_department: ['القسم الحالي', 'Current department'],
+    entries_count: ['عدد الحركات', 'Entry count'],
+    booked_work: ['عمل مستحق مسجل', 'Booked work'],
+    booked_bonus: ['مكافآت مسجلة', 'Booked bonus'],
+    booked_allowance: ['علاوات مسجلة', 'Booked allowances'],
+    booked_overtime: ['إضافي مسجل', 'Booked overtime'],
+    booked_gross: ['إجمالي استحقاق مسجل', 'Booked gross entitlement'],
+    booked_deductions: ['خصومات مسجلة', 'Booked deductions'],
+    booked_advances: ['سلف مسجلة', 'Booked advances'],
+    booked_payments: ['مدفوعات مسجلة', 'Booked payments'],
+    period_ledger_change: ['صافي تغير السجل خلال الفترة', 'Period ledger change'],
+    unclassified_entries: ['حركات غير مصنفة', 'Unclassified entries'],
+    unknown_currency_entries: ['حركات بلا عملة موثقة', 'Entries without recorded currency'],
+    run_number: ['رقم تشغيل الإنتاج', 'Production run'],
+    output_quantity: ['كمية المنتج الناتج', 'Output quantity'],
+    output_unit: ['وحدة المنتج الناتج', 'Output unit'],
+    raw_material: ['المادة الخام', 'Raw material'],
+    suggested_quantity: ['كمية الوصفة المحفوظة', 'Recorded recipe quantity'],
+    actual_quantity: ['كمية الاستهلاك المسجلة', 'Recorded consumption'],
+    material_variance: ['انحراف الكمية', 'Quantity variance'],
+    material_variance_percent: ['انحراف الكمية %', 'Quantity variance %'],
+    standard_status: ['حالة المعيار', 'Standard status'],
+    posted_outputs: ['نواتج إنتاج مرحلة', 'Posted outputs'],
+    outputs_without_recipe: ['نواتج دون وصفة محفوظة', 'Outputs without recipe snapshot'],
+    dated_receipts: ['استلامات مؤرخة', 'Dated receipts'],
+    receipts_with_deadline: ['استلامات لها موعد متفق عليه', 'Receipts with expected date'],
+    on_time_receipts: ['استلامات في الموعد', 'On-time receipts'],
+    late_receipts: ['استلامات متأخرة', 'Late receipts'],
+    quality_checked: ['استلامات فُحصت', 'Inspected receipts'],
+    quality_accepted: ['مطابقة', 'Accepted receipts'],
+    quality_issues: ['مشاكل جودة', 'Quality issues'],
+    quality_acceptance_percent: ['نسبة المطابقة %', 'Quality acceptance %'],
+    excluded_updates: ['تحديثات مستبعدة', 'Excluded updates'],
+    correction_basis: ['أساس استبعاد التصحيحات', 'Correction policy'],
+    current_lines_without_receipt_history: ['بنود مستلمة حالياً بلا سجل استلام', 'Currently fulfilled lines without receipt history'],
+    opening_entries: ['حركات الرصيد الافتتاحي', 'Opening entries'],
+    consumed: ['صافي استهلاك الإنتاج', 'Net production consumption'],
+    net_transfers: ['صافي التحويلات', 'Net transfers'],
+    unclassified_movement: ['حركة غير مصنفة', 'Unclassified movement'],
+    balance_difference: ['فرق مطابقة الرصيد', 'Balance reconciliation difference'],
+    average_inventory_quantity: ['متوسط كمية المخزون (افتتاح/إغلاق)', 'Average stock quantity (opening/closing)'],
+    unit_turnover: ['دوران الكميات', 'Unit turnover'],
+    zero_tax_sales: ['مبيعات مسجلة بضريبة صفرية', 'Recorded zero-tax sales'],
+    zero_tax_purchases: ['مشتريات مسجلة بضريبة صفرية', 'Recorded zero-tax purchases'],
+    sales_invoice_total: ['إجمالي فواتير المبيعات', 'Sales invoice total'],
+    sales_credit_note_total: ['إجمالي إشعارات المبيعات الدائنة', 'Sales credit note total'],
+    sales_credit_to_invoice_percent: ['نسبة قيمة إشعارات المبيعات إلى الفواتير %', 'Sales credits to invoices %'],
+    request_basis: ['أساس طلبات المرتجع', 'Return request basis'],
     exempt_sales: ['مبيعات معفاة', 'Exempt sales'],
     exempt_purchases: ['مشتريات معفاة', 'Exempt purchases'],
     id: ['المعرّف', 'ID'],
@@ -385,6 +466,25 @@ const valueLabels: Record<string, [string, string]> = {
     Top: ['الأعلى', 'Top'],
     Bottom: ['الأدنى', 'Bottom'],
     Unassigned: ['غير محدد', 'Unassigned'],
+    recorded_ledger_average_and_invoice_totals_proxy_not_audited_cash_cycle: ['تقدير من متوسطات دفتر الأستاذ وإجمالي الفواتير، وليس دورة نقد مدققة', 'Proxy using recorded ledger averages and invoice totals, not audited cash cycle'],
+    cogs_withheld_for_missing_sales_costs_sales_returns_or_non_base_currency: ['تحجب تكلفة المبيعات عند نقص التكلفة أو وجود مرتجع أو عملة غير أساسية', 'COGS withheld for missing costs, sales returns or non-base currency'],
+    last_recorded_purchase_unit_price_net_discount_before_tax_not_carrying_value: ['آخر سعر شراء موثق بعد الخصم وقبل الضريبة، وليس القيمة الدفترية للمخزون', 'Last recorded purchase unit price after discount before tax, not carrying value'],
+    recorded_warehouse_balance_and_last_sale_movement_not_proof_of_inventory_age: ['رصيد المستودع وآخر حركة بيع مسجلة، وليس عمراً مثبتاً للمخزون', 'Recorded warehouse balance and last sale movement, not verified inventory age'],
+    no_recorded_sale: ['لا توجد حركة بيع مسجلة', 'No recorded sale movement'],
+    monthly_budget_against_recorded_outgoing_voucher_face_value_not_actual_cash: ['الموازنة الشهرية مقابل القيمة الاسمية لسندات الدفع، لا النقد الفعلي', 'Monthly budget vs recorded voucher face value, not actual cash'],
+    each_selected_month_starts_at_first_day_excludes_unbudgeted_departments_and_open_orders: ['يبدأ كل شهر من يومه الأول ولا يشمل الأقسام دون موازنة أو أوامر الشراء المفتوحة', 'Each selected month begins on its first day; excludes unbudgeted departments and open orders'],
+    recorded_staff_ledger_activity_not_recalculated_salary_or_outstanding_balance: ['حركات سجل الموظفين المسجلة فقط، ليست إعادة احتساب راتب أو رصيد مستحق', 'Recorded staff ledger activity; not recalculated payroll or outstanding balance'],
+    recipe_snapshot_against_recorded_consumption_not_verified_waste_or_cost: ['مقارنة الوصفة المحفوظة بالاستهلاك المسجل وليست قياس هدر أو تكلفة مؤكدة', 'Saved recipe versus recorded consumption, not verified waste or cost'],
+    comparable_snapshot: ['معيار قابل للمقارنة', 'Comparable snapshot'],
+    no_comparable_material_standard: ['لا معيار قابل للمقارنة للمادة', 'No comparable material standard'],
+    missing_recipe_snapshot: ['لا وصفة تاريخية موثقة', 'No historical recipe snapshot'],
+    receipt_event_counts_not_full_order_delivery_or_stock_posting: ['عدد أحداث الاستلام، وليس تسليم كامل الطلب أو ترحيل المخزون', 'Receipt event counts, not full-order delivery or inventory posting'],
+    all_receipts_on_corrected_lines_excluded_until_reconciled: ['تستبعد أحداث البنود المصححة من التقييم لعدم تأكيد التاريخ', 'Corrected-line receipts are excluded because their history is uncertain'],
+    recorded_stock_ledger_movement_time_and_balance_not_counted_inventory: ['وقت حركة المخزون ورصيد السجل، وليس جرداً فعلياً', 'Recorded stock ledger time and balance, not a physical count'],
+    gross_stock_sale_units_by_product_over_opening_closing_average_not_monetary_cogs: ['كمية حركات البيع لكل منتج على متوسط الرصيد الافتتاحي والختامي، وليس دوران التكلفة المالية', 'Gross stock sale units divided by opening/closing average; not monetary turnover'],
+    posted_credit_note_totals_including_tax_not_cash_refunds: ['إشعارات دائنة مرحلة تشمل الضريبة وليست مبالغ مستردة نقداً', 'Posted credit notes incl. tax, not cash refunds'],
+    counts_by_status_not_additive_to_credit_notes: ['عدد الطلبات حسب الحالة ولا يجمع مع الإشعارات الدائنة', 'Requests by status, not additive to credit notes'],
+    recorded_document_tax_not_tax_return_or_exemption_classification: ['ضريبة المستندات المسجلة، وليست إقراراً ضريبياً أو تصنيفاً للإعفاء', 'Recorded document tax, not a tax return or exemption classification'],
     sales_tax: ['ضريبة المبيعات', 'Sales tax'],
     purchase_tax: ['ضريبة المشتريات', 'Purchase tax'],
     other: ['أخرى', 'Other'],
@@ -406,6 +506,10 @@ const valueLabels: Record<string, [string, string]> = {
     previous_quarter: ['الربع السابق', 'Previous quarter'],
     ytd_previous_year: ['من بداية السنة مقابل السنة الماضية', 'YTD vs previous year'],
     workspace_sales_target: ['هدف مبيعات مساحة العمل', 'Workspace sales target'],
+    employee_exact_period_and_currency: ['هدف الموظف لنفس الفترة والعملة', 'Employee target for exact period and currency'],
+    live_invoice_total_including_tax_before_returns: ['إجمالي الفواتير الصادرة مع الضريبة قبل المرتجعات', 'Live invoice total incl. tax before returns'],
+    recorded_invoice_paid_total_not_cash: ['المسدد المسجل على الفاتورة، وليس النقد', 'Recorded invoice paid amount, not cash'],
+    invoice_line_snapshot_margin_base_currency_before_returns_and_expenses: ['هامش بنود الفاتورة حسب التكلفة المسجلة بعملة المؤسسة قبل المرتجعات والمصاريف', 'Invoice-line snapshot margin in base currency before returns and expenses'],
     historical_purchase_cost: ['آخر تكلفة شراء تاريخية حتى تاريخ اللقطة', 'Latest historical purchase cost through snapshot date'],
     lt: ['أقل من', 'Less than'],
     lte: ['أقل من أو يساوي', 'Less than or equal'],
@@ -434,6 +538,7 @@ function categoryLabel(category: string, ar: boolean): string {
         sales: ['المبيعات', 'Sales'],
         compliance: ['التدقيق والامتثال', 'Compliance'],
         collaboration: ['التعاون', 'Collaboration'],
+        workforce: ['الموظفون', 'Workforce'],
         report: ['التقارير', 'Reports'],
     };
 
@@ -599,11 +704,11 @@ function evaluateFormula(
         if (token.startsWith('[') && token.endsWith(']')) {
             index++;
             const key = token.slice(1, -1);
-            const value = Number(row[key] ?? 0);
+            const raw = row[key];
+            if (raw === null || raw === undefined || raw === '') return null;
+            const value = Number(raw);
 
-            return Number.isFinite(value)
-                ? value
-                : 0;
+            return Number.isFinite(value) ? value : null;
         }
 
         if (/^\d+(\.\d+)?$/.test(token)) {
@@ -714,7 +819,8 @@ function escapeCsv(value: unknown): string {
             ? JSON.stringify(value)
             : String(value);
 
-    return '"' + text.replaceAll('"', '""') + '"';
+    const safe = typeof value === 'string' && /^[\s]*[=+\-@\t\r\n]/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
 }
 
 export default function ReportStudio() {
@@ -752,6 +858,7 @@ export default function ReportStudio() {
         useState('customer');
     const [metric, setMetric] =
         useState('revenue');
+    const [reportCurrency, setReportCurrency] = useState('');
     const [comparisonMode, setComparisonMode] =
         useState('previous_period');
     const [result, setResult] =
@@ -923,6 +1030,7 @@ export default function ReportStudio() {
                         method: 'POST',
                         body: JSON.stringify({
                             feature: featureKey,
+                            currency: currencyFeatures.has(featureKey) ? reportCurrency || null : null,
                             date_from: dateFrom,
                             date_to: dateTo,
                             dimension,
@@ -1093,6 +1201,7 @@ export default function ReportStudio() {
                         definition: {
                             feature:
                                 selected,
+                            currency: currencyFeatures.has(selected) ? result.meta?.currency ?? reportCurrency : null,
                             date_from:
                                 dateFrom,
                             date_to:
@@ -1101,6 +1210,7 @@ export default function ReportStudio() {
                             metric,
                             comparison_mode:
                                 comparisonMode,
+                            reportCurrency,
                         },
                         payload:
                             result,
@@ -1211,6 +1321,7 @@ export default function ReportStudio() {
                             dimension,
                             metric,
                             comparisonMode,
+                            reportCurrency,
                         },
                     }),
                 },
@@ -1241,6 +1352,7 @@ export default function ReportStudio() {
                 dimension?: string;
                 metric?: string;
                 comparisonMode?: string;
+                reportCurrency?: string;
             }>(
                 preset.filters,
                 {},
@@ -1276,6 +1388,7 @@ export default function ReportStudio() {
             );
         }
 
+        setReportCurrency(filters.reportCurrency ?? '');
         setSelected(
             preset.scope,
         );
@@ -1299,6 +1412,7 @@ export default function ReportStudio() {
                 dimension?: string;
                 metric?: string;
                 comparison_mode?: string;
+                currency?: string;
             }>(
                 snapshot.definition,
                 {},
@@ -1319,6 +1433,7 @@ export default function ReportStudio() {
             return;
         }
         setResult(payload);
+        setReportCurrency(definition.currency ?? String(payload.meta?.currency ?? ''));
 
         if (definition.feature) {
             setSelected(
@@ -1410,6 +1525,8 @@ export default function ReportStudio() {
                                         ?? '',
                                     )
                                     : null,
+                            currency: selected === 'sales-performance' ? row.currency ?? result?.meta?.currency ?? null : null,
+                            employee_id: selected === 'sales-performance' ? row.employee_id ?? null : null,
                             metric:
                                 key,
                         }),
@@ -1467,6 +1584,8 @@ export default function ReportStudio() {
                                 'month',
                             dimension_value:
                                 month,
+                            currency: selected === 'sales-performance' ? drill.row.currency ?? result?.meta?.currency ?? null : null,
+                            employee_id: selected === 'sales-performance' ? drill.row.employee_id ?? null : null,
                             metric:
                                 drill.key,
                         }),
@@ -2657,6 +2776,16 @@ export default function ReportStudio() {
                                     </Select>
                                 </label>
 
+                                {currencyFeatures.has(selected) && (
+                                    <label className="space-y-1">
+                                        <span className="text-[9px] text-[var(--ac-text-muted)]">{t('العملة', 'Currency')}</span>
+                                        <Select className={input + ' w-full'} value={reportCurrency} onChange={event => setReportCurrency(event.target.value)}>
+                                            <option value="">{t('عملة المؤسسة', 'Workspace currency')}</option>
+                                            {Array.from(new Set([...(result?.available_currencies ?? []), ...(reportCurrency ? [reportCurrency] : [])])).map(code => <option key={code} value={code}>{code}</option>)}
+                                        </Select>
+                                    </label>
+                                )}
+
                                 <div className="flex items-end">
                                     <button
                                         type="button"
@@ -3239,6 +3368,10 @@ export default function ReportStudio() {
                                         </div>
                                     </div>
 
+                                    {result.feature === 'supplier-performance' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('المتبقي من فواتير الشراء المفتوحة الآن؛ لا يقيس هذا التقرير جودة المورد أو الالتزام بمواعيد الاستلام.', 'Outstanding is the current open purchase invoice balance; this report does not measure supplier quality or delivery timeliness.')} <Link href="/app/reports/suppliers" className="text-[var(--ac-accent)] underline">{t('تفاصيل الموردين', 'Supplier details')}</Link></p>}
+                                    {result.feature === 'purchase-price-variance' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('الأسعار بعد الخصم وقبل الضريبة، والتغير فقط للوحدة المطابقة بين الفترتين. الأثر ليس ربحاً.', 'Prices after discount and before tax; changes only for matching recorded units across periods. Impact is not profit.')} <Link href="/app/reports/purchase-prices" className="text-[var(--ac-accent)] underline">{t('تفاصيل الأسعار', 'Price details')}</Link></p>}
+                                    {result.feature === 'discount-analysis' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('خصم الفاتورة منفصل عن التسويات اللاحقة. لا يدل على أثر سببي على الربح أو الكمية.', 'Invoice discounts are separate from after-sale adjustments. This does not establish a causal effect on profit or volume.')} <Link href="/app/reports/discounts" className="text-[var(--ac-accent)] underline">{t('تفاصيل الخصومات', 'Discount details')}</Link></p>}
+                                    {result.feature === 'period-comparison' && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{t('إجمالي الفواتير الصادرة بالعملة المحددة، وليس تحصيلاً نقدياً أو ربحاً.', 'Issued invoice totals in the selected currency, not cash collections or profit.')}</p>}
                                     <div className="mt-3 flex flex-wrap gap-2 text-[9px] text-[var(--ac-text-muted)]">
                                         <span>
                                             {result.date_from}
@@ -3261,6 +3394,7 @@ export default function ReportStudio() {
                                             && Object.entries(
                                                 result.meta,
                                             )
+                                                .filter(([key]) => !['currency_schema', 'profit_schema', 'stock_evidence_schema'].includes(key))
                                                 .slice(
                                                     0,
                                                     8,
@@ -3459,15 +3593,7 @@ export default function ReportStudio() {
                                             rows={
                                                 displayedRows
                                             }
-                                            onDrill={(
-                                                row,
-                                                key,
-                                            ) =>
-                                                void openDrill(
-                                                    row,
-                                                    key,
-                                                )
-                                            }
+                                            onDrill={result.feature === 'sales-performance' ? (row, key) => void openDrill(row, key) : undefined}
                                             ar={ar}
                                         />
                                     ) : (
@@ -3935,8 +4061,7 @@ export default function ReportStudio() {
                                                                                 {displayValue(
                                                                                     row.values[
                                                                                         column
-                                                                                    ]
-                                                                                    ?? 0,
+                                                                                    ],
                                                                                     ar,
                                                                                 )}
                                                                             </td>
@@ -4977,7 +5102,7 @@ function buildPivot(
     columns: string[];
     rows: Array<{
         label: string;
-        values: Record<string, number>;
+        values: Record<string, number | null>;
     }>;
 } | null {
     if (
@@ -4995,6 +5120,7 @@ function buildPivot(
                 {
                     sum: number;
                     count: number;
+                    unknown: boolean;
                 }
             >
         >();
@@ -5029,8 +5155,11 @@ function buildPivot(
             ?? {
                 sum: 0,
                 count: 0,
+                unknown: false,
             };
 
+        const raw = row[config.value];
+        cell.unknown ||= raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw));
         const numeric =
             Number(
                 row[
@@ -5083,6 +5212,7 @@ function buildPivot(
                                                 0,
                                             count:
                                                 0,
+                                            unknown: false,
                                         };
 
                                     const value =
@@ -5090,7 +5220,7 @@ function buildPivot(
                                         ===
                                         'count'
                                             ? cell.count
-                                            : config.aggregation
+                                            : cell.unknown ? null : config.aggregation
                                             ===
                                             'avg'
                                                 ? (
@@ -5123,7 +5253,7 @@ function ResultTable({
 }: {
     columns: string[];
     rows: Array<Record<string, unknown>>;
-    onDrill: (
+    onDrill?: (
         row: Record<string, unknown>,
         key: string,
     ) => void;
@@ -5222,7 +5352,7 @@ function ResultTable({
                                                             ar,
                                                         )}
                                                     </a>
-                                                ) : numeric ? (
+                                                ) : numeric && onDrill ? (
                                                     <button
                                                         type="button"
                                                         className="font-semibold text-[var(--ac-accent)] hover:underline"
@@ -5340,12 +5470,12 @@ function SimpleChart({
             ),
         );
 
-    if (! numeric) {
+    if (!numeric || rows.some(row => row[numeric] === null || row[numeric] === undefined || row[numeric] === '' || !Number.isFinite(Number(row[numeric])))) {
         return (
             <div className="mt-4 p-8 text-center text-xs text-[var(--ac-text-muted)]">
                 {ar
-                    ? 'لا يوجد حقل رقمي متاح للرسم.'
-                    : 'No numeric field available.'}
+                    ? 'الرسم غير متاح: لا يوجد حقل رقمي مكتمل. القيم المفقودة ليست أصفاراً.'
+                    : 'Chart unavailable: no complete numeric field. Missing values are not zeros.'}
             </div>
         );
     }

@@ -10,7 +10,7 @@ use Carbon\CarbonImmutable;
 
 /**
  * Keeps product costs current without anyone running a command: raw material
- * costs follow what was really paid in recent purchase invoices, then the
+ * costs follow recorded comparable prices in recent purchase invoices, then the
  * product costs (materials + wages + running expenses over units produced) are
  * recomputed and stored only when something actually moved.
  */
@@ -38,8 +38,8 @@ class ProductCostRefresher
     }
 
     /**
-     * Cost of a raw material = average price paid per unit (after discount, before tax) over the last months,
-     * weighted by quantity. A material not bought in that window keeps the cost it has.
+     * Cost of a raw material = weighted recorded invoice price per matching unit and current workspace currency,
+     * after line discount and before tax. Missing or incompatible evidence keeps the recorded cost unchanged.
      */
     private function refreshMaterialCosts(CarbonImmutable $today): int
     {
@@ -56,7 +56,11 @@ class ProductCostRefresher
             ->whereIn('id', array_keys($prices))
             ->get()
             ->each(function (Product $material) use ($prices, &$updated): void {
-                $price = round($prices[$material->id]['price'], 4);
+                $evidence = $prices[$material->id];
+                if ($evidence['price'] === null || $evidence['unit'] !== trim((string) $material->unit)) {
+                    return;
+                }
+                $price = round($evidence['price'], 4);
 
                 if ($price > 0 && abs($price - (float) $material->cost_price) >= 0.0001) {
                     $material->forceFill(['cost_price' => $price])->saveQuietly();

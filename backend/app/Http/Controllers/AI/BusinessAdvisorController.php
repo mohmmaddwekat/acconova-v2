@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -155,6 +156,79 @@ PROMPT;
         $this->auditReview($request, $review, 'opened');
 
         return response()->json(['data' => [...$payload, 'review_id' => $review]])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function createAction(Request $request, int $review, BusinessAdvisorSnapshot $snapshot): JsonResponse
+    {
+        $this->authorizeHistory($request);
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:200'],
+            'owner_role' => ['required', 'string', 'max:120'],
+            'due_on' => ['required', 'date_format:Y-m-d'],
+            'kpi' => ['required', 'string', 'max:400'],
+        ]);
+        $actions = DB::transaction(function () use ($request, $review, $snapshot, $data): array {
+            [$row, $payload] = $this->editableReview($request, $review, $snapshot);
+            $actions = $payload['actions'] ?? [];
+            if (count($actions) >= 50) {
+                throw ValidationException::withMessages(['title' => 'This review already has 50 actions.']);
+            }
+            $actions[] = [
+                'id' => (string) Str::uuid(), ...$data, 'status' => 'planned',
+                'progress_note' => null, 'created_at' => now()->toIso8601String(),
+                'updated_at' => now()->toIso8601String(),
+            ];
+            $this->saveActions($request, $row, $payload, $actions, 'action_added');
+
+            return $actions;
+        });
+
+        return response()->json(['data' => $actions], 201)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function updateAction(Request $request, int $review, string $action, BusinessAdvisorSnapshot $snapshot): JsonResponse
+    {
+        $this->authorizeHistory($request);
+        $data = $request->validate([
+            'status' => ['required', Rule::in(['planned', 'in_progress', 'done', 'dismissed'])],
+            'progress_note' => ['nullable', 'required_if:status,done,dismissed', 'string', 'max:1000'],
+        ]);
+        $actions = DB::transaction(function () use ($request, $review, $action, $snapshot, $data): array {
+            [$row, $payload] = $this->editableReview($request, $review, $snapshot);
+            $actions = $payload['actions'] ?? [];
+            $index = collect($actions)->search(fn (array $item): bool => $item['id'] === $action);
+            abort_if($index === false, 404);
+            $actions[$index] = [
+                ...$actions[$index], 'status' => $data['status'], 'progress_note' => $data['progress_note'] ?? null,
+                'updated_at' => now()->toIso8601String(),
+            ];
+            $this->saveActions($request, $row, $payload, $actions, 'action_updated');
+
+            return $actions;
+        });
+
+        return response()->json(['data' => $actions])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function editableReview(Request $request, int $review, BusinessAdvisorSnapshot $snapshot): array
+    {
+        $row = $this->reviews($request)->where('id', $review)->lockForUpdate()->first();
+        abort_unless($row, 404);
+        abort_unless($this->allowsSources($request->user(), $snapshot, json_decode($row->source_manifest, true) ?? []), 403);
+        $payload = json_decode(Crypt::decryptString($row->encrypted_payload), true, flags: JSON_THROW_ON_ERROR);
+        $manifest = array_map(fn (array $block): array => ['key' => $block['key'], 'source' => $block['source']], $payload['evidence']['blocks']);
+        abort_unless($this->allowsSources($request->user(), $snapshot, $manifest), 403);
+
+        return [$row, $payload];
+    }
+
+    private function saveActions(Request $request, object $row, array $payload, array $actions, string $event): void
+    {
+        $payload['actions'] = $actions;
+        $this->reviews($request)->where('id', $row->id)->update([
+            'encrypted_payload' => Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
+        ]);
+        $this->auditReview($request, (int) $row->id, $event);
     }
 
     public function forget(Request $request, int $review): JsonResponse

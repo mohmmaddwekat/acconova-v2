@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Procurement\ContractController;
+use App\Http\Controllers\Procurement\ContractReminderController;
 use App\Http\Controllers\Procurement\TenderController;
 use App\Http\Controllers\Procurement\TenderDocumentController;
 use App\Http\Controllers\Procurement\TenderMailController;
@@ -27,6 +28,8 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::get('/', [TenderController::class, 'index']);
     Route::post('/', [TenderController::class, 'store']);
     Route::patch('/{tender}', [TenderController::class, 'update'])->whereNumber('tender');
+    Route::get('/{tender}/budget-review', [TenderController::class, 'budgetReview'])->whereNumber('tender');
+    Route::post('/{tender}/ai-review', [TenderController::class, 'aiReview'])->whereNumber('tender')->middleware('throttle:5,1');
     Route::get('/mail/settings', [TenderMailController::class, 'settings']);
     Route::patch('/mail/settings', [TenderMailController::class, 'configure']);
     Route::get('/{tender}/mail/recipients', [TenderMailController::class, 'recipients'])->whereNumber('tender');
@@ -44,6 +47,7 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api
     Route::post('/{tender}/cancel', [TenderController::class, 'cancel'])->whereNumber('tender');
     Route::post('/{tender}/invite', [TenderController::class, 'invite'])->whereNumber('tender');
     Route::post('/{tender}/offers/{invitation}', [TenderController::class, 'recordOffer'])->whereNumber(['tender', 'invitation']);
+    Route::get('/{tender}/offers/{invitation}/attachment', [TenderController::class, 'downloadOfferAttachment'])->whereNumber(['tender', 'invitation'])->middleware('throttle:30,1');
     Route::patch('/{tender}/offers/{invitation}/score', [TenderController::class, 'score'])->whereNumber(['tender', 'invitation']);
     Route::post('/{tender}/award', [TenderController::class, 'award'])->whereNumber('tender');
     Route::post('/{tender}/purchase-order', [TenderController::class, 'convert'])->whereNumber('tender');
@@ -56,6 +60,8 @@ Route::post('/supplier-tender/{token}', [TenderController::class, 'submit'])->wh
 Route::middleware(['auth', 'verified', ResolveOrganization::class])->prefix('api/procurement/contracts')->group(function (): void {
     Route::get('/', [ContractController::class, 'index']);
     Route::post('/', [ContractController::class, 'store']);
+    Route::get('/reminders/settings', [ContractReminderController::class, 'settings']);
+    Route::patch('/reminders/settings', [ContractReminderController::class, 'configure']);
     Route::patch('/{contract}', [ContractController::class, 'update'])->whereNumber('contract');
     Route::patch('/policy', [ContractController::class, 'policy']);
     Route::get('/policy/history', [ContractController::class, 'policyHistory']);

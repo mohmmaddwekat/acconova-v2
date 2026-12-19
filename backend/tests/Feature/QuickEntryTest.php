@@ -548,6 +548,51 @@ class QuickEntryTest extends TestCase
         $this->getJson('/api/finance/cash-movements/cheques-on-hand')->assertOk()->assertJsonCount(0, 'data');
     }
 
+    public function test_a_manual_staff_entry_can_be_corrected_to_another_day_with_an_audit(): void
+    {
+        $this->signIn();
+        $staffId = (int) $this->postJson('/api/staff', [
+            'name' => 'Quick Worker', 'job_title' => 'Clerk', 'basis' => 'month', 'rate' => '3000', 'monthly_allowance' => '0',
+            'currency' => 'ILS', 'started_on' => '2026-01-01',
+        ])->assertCreated()->json('data.id');
+        $result = $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'staff', 'date' => '2026-05-05', 'staff_id' => $staffId, 'staff_kind' => 'advance', 'amount' => '200'],
+        ]])->assertOk()->json('data.0');
+        $this->assertTrue($result['ok']);
+        $id = (int) $result['staff_entry_id'];
+
+        $this->patchJson("/api/staff/{$staffId}/entries/{$id}", [
+            'amount' => '150', 'occurred_on' => '2026-05-08', 'notes' => 'Corrected date', 'reason' => 'Correct paper receipt',
+        ])->assertOk();
+        $this->assertDatabaseHas('staff_entries', ['id' => $id, 'occurred_on' => '2026-05-08', 'amount' => '-150.0000']);
+        $this->assertDatabaseHas('staff_corrections', ['entity' => 'entry', 'entity_id' => $id, 'action' => 'update']);
+
+        $this->patchJson("/api/staff/{$staffId}/entries/{$id}", [
+            'amount' => '50', 'occurred_on' => '2025-12-31', 'reason' => 'Invalid date',
+        ])->assertUnprocessable();
+        $this->assertDatabaseHas('staff_entries', ['id' => $id, 'occurred_on' => '2026-05-08', 'amount' => '-150.0000']);
+    }
+
+    public function test_unavailable_savings_row_does_not_hide_a_successful_row(): void
+    {
+        $this->signIn();
+        $id = (int) $this->postJson('/api/finance/savings-groups', [
+            'name' => 'Historical savings', 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31',
+            'installment' => '100', 'installments' => 12, 'expected_payout' => '1200',
+        ])->assertOk()->json('data.id');
+        DB::table('finance_savings_groups')->where('id', $id)->update(['currency' => 'USD']);
+
+        $results = $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'petty', 'date' => '2026-05-05', 'category' => 'operating_expense', 'amount' => '10', 'item' => 'Office'],
+            ['type' => 'savings', 'date' => '2026-05-05', 'party_id' => $id, 'financial_kind' => 'contribution', 'financial_method' => 'cash', 'amount' => '100'],
+        ]])->assertOk()->json('data');
+
+        $this->assertTrue($results[0]['ok']);
+        $this->assertFalse($results[1]['ok']);
+        $this->assertDatabaseHas('cash_movements', ['id' => $results[0]['movement_id']]);
+        $this->assertDatabaseMissing('finance_savings_entries', ['group_id' => $id]);
+    }
+
     private function purchaseInvoice(int $partyId, int $productId, string $price, string $date): int
     {
         $id = (int) $this->postJson('/api/finance/documents', [

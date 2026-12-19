@@ -14,13 +14,45 @@ type Evidence = {
     from: string; to: string; previous_from: string; previous_to: string;
     as_of: string; focus: string; blocks: Block[]; limitations: string[]; signals: Signal[]; scenarios: Scenario[];
 };
-type Result = { evidence: Evidence; analysis: string; total_tokens: number; review_id?: number | null; review_save_failed?: boolean };
+type ReviewAction = { id: string; title: string; owner_role: string; due_on: string; kpi: string; status: 'planned' | 'in_progress' | 'done' | 'dismissed'; progress_note: string | null; created_at: string; updated_at: string };
+type Result = { actions?: ReviewAction[]; evidence: Evidence; analysis: string; total_tokens: number; review_id?: number | null; review_save_failed?: boolean };
 type SavedReview = { id: number; period_from: string; period_to: string; focus: string; language: string; created_at: string };
 
 const names: Record<string, [string, string]> = {
     all: ['كل الشركة', 'Whole business'], sales: ['المبيعات', 'Sales'],
+    sales_margin_evidence: ['أدلة هوامش المبيعات', 'Sales margin evidence'],
+    margin_line_revenue: ['قيمة بنود المبيعات قبل الضريبة', 'Sales line value before tax'],
+    margin_credit_line_amount: ['قيمة بنود الإشعارات الدائنة', 'Credit line value'],
+    margin_missing_cost_or_line: ['بنود أو تكاليف ناقصة', 'Missing lines or costs'],
+    margin_credit_lines: ['بنود دائنة تحتاج معالجة التكلفة', 'Credit lines needing cost treatment'],
+    margin_snapshot_gross: ['هامش إجمالي حسب التكلفة المسجلة', 'Gross margin based on recorded cost'],
+    sales_pipeline_activity: ['نشاط فرص المبيعات والطلبات الواردة', 'Sales pipeline and inbound request activity'],
+    sales_pipeline_current: ['وضع فرص المبيعات والطلبات الواردة الآن', 'Current sales pipeline and inbound requests'],
+    pipeline_created: ['فرص مسجلة', 'Opportunities recorded'],
+    inbound_requests_received: ['طلبات عملاء مستلمة', 'Inbound customer requests received'],
+    inbound_responses_submitted: ['ردود مسجلة كمُرسلة', 'Responses recorded as submitted'],
+    pipeline_won_recorded: ['نتائج فوز مسجلة', 'Recorded wins'],
+    pipeline_lost_recorded: ['نتائج خسارة مسجلة', 'Recorded losses'],
+    pipeline_open: ['فرص مفتوحة', 'Open opportunities'],
+    pipeline_overdue_followup: ['متابعات متأخرة', 'Overdue follow-ups'],
+    inbound_overdue_response: ['طلبات واردة تأخر الرد عليها', 'Inbound requests overdue for response'],
+    inbound_submitted_late: ['ردود مسجلة بعد الموعد', 'Responses recorded late'],
+    pipeline_expected_value: ['قيمة فرص مفتوحة متوقعة', 'Expected open opportunity value'],
+    pipeline_unknown_currency: ['فرص بلا عملة موثقة', 'Opportunities without recorded currency'],
     sales_overdue: ['ذمم العملاء المتأخرة', 'Overdue receivables'],
     purchases: ['فواتير المشتريات', 'Purchase invoices'], purchases_overdue: ['ذمم الموردين المتأخرة', 'Overdue payables'],
+    actual_cash_flow: ['حركة النقد والبنك المثبتة', 'Evidenced cash and bank flows'],
+    actual_cash_incoming: ['مقبوضات مثبتة', 'Evidenced receipts'],
+    actual_cash_outgoing: ['مدفوعات مثبتة', 'Evidenced payments'],
+    actual_cash_net: ['صافي الحركة المثبتة', 'Evidenced net movement'],
+    actual_cash_operating_net: ['صافي نشاط تشغيلي مصنف', 'Classified operating net'],
+    actual_cash_investing_net: ['صافي نشاط استثماري مصنف', 'Classified investing net'],
+    actual_cash_financing_net: ['صافي نشاط تمويلي مصنف', 'Classified financing net'],
+    actual_cash_unclassified_net: ['صافي حركة غير مصنفة', 'Unclassified net'],
+    actual_cash_excluded_incoming: ['قيمة قبض مستبعدة', 'Excluded incoming face value'],
+    actual_cash_excluded_outgoing: ['قيمة دفع مستبعدة', 'Excluded outgoing face value'],
+    actual_cash_excluded_count: ['سندات مستبعدة', 'Excluded vouchers'],
+    actual_cash_bank_issue_count: ['سطور بنك غير مسواة أو غير صالحة', 'Unresolved or invalid bank lines'],
     cash: ['الصندوق والسيولة', 'Cash box'], inventory: ['المخزون', 'Inventory'],
     production: ['الإنتاج', 'Production'], procurement: ['المشتريات والمناقصات', 'Procurement'],
     tenders_current: ['وضع المناقصات الحالي', 'Current tenders'], staff: ['الموظفون', 'Workforce'],
@@ -61,6 +93,9 @@ const signalLabels: Record<string, [string, string, string, string]> = {
     sales_decline: ['انخفاض إجمالي الفواتير', 'Lower invoice totals', 'راجع الأصناف والعملاء والخصومات ومعدل تحويل العروض.', 'Review products, customers, discounts and quote conversion.'],
     collect_overdue: ['فرصة تحسين التحصيل', 'Collection opportunity', 'رتّب متابعة الفواتير المتأخرة حسب موعد الاستحقاق وحجم الرصيد.', 'Prioritize overdue invoices by due date and balance.'],
     review_payables: ['مستحقات موردين متأخرة', 'Overdue supplier invoices', 'راجع خطة السداد وشروط الموردين قبل الاستحقاقات التالية.', 'Review payment plans and supplier terms before upcoming due dates.'],
+    actual_cash_outflow: ['صافي التدفق المثبت سالب', 'Negative evidenced cash flow', 'راجع المدفوعات والمقبوضات المثبتة ومواعيد التسوية؛ لا يعني ذلك خسارة أو رصيداً سالباً.', 'Review evidenced payments, receipts and settlement dates; this is not a loss or negative balance.'],
+    actual_cash_excluded: ['سندات مستبعدة من النقد الفعلي', 'Vouchers excluded from actual cash', 'راجع سبب الاستبعاد؛ لا تعتبر الشيكات المعلقة أو المجيّرة نقداً.', 'Review exclusion reasons; pending or endorsed cheques are not actual cash.'],
+    actual_cash_bank_issues: ['حركات بنك تحتاج مراجعة', 'Bank lines need review', 'افحص كشف البنك والمطابقات؛ قد تتداخل مع السندات المستبعدة فلا تجمعهما.', 'Inspect bank statements and matches; these may overlap excluded vouchers, so do not add them together.'],
     cash_outflow: ['صافي حركة الصندوق سالب', 'Negative cash-box movement', 'راجع مصادر المقبوضات والمدفوعات؛ الحركة السالبة لا تعني خسارة بحد ذاتها.', 'Inspect receipts and payments; negative movement is not necessarily a loss.'],
     negative_cash_box: ['رصيد الصندوق المسجل سالب', 'Negative recorded cash-box balance', 'طابق السجلات مع النقد الفعلي وأرصدة الافتتاح قبل اتخاذ قرار.', 'Reconcile records to physical cash and opening balances before deciding.'],
     stockouts: ['أصناف نافدة', 'Stockouts', 'راجع الطلب والمخزون المتاح ومواعيد التوريد لتجنب فقد المبيعات.', 'Review demand, available inventory and supplier lead times to avoid lost sales.'],
@@ -72,6 +107,10 @@ const signalLabels: Record<string, [string, string, string, string]> = {
     expired_contracts: ['عقود نشطة منتهية', 'Expired active contracts', 'راجع الإنهاء أو التجديد وموافقاته قبل أي التزام جديد.', 'Review closure or renewal and required approvals before any new commitment.'],
     overdue_contract_obligations: ['التزامات عقود متأخرة', 'Overdue contract obligations', 'راجع الالتزامات المعلقة المتأخرة وحدد المسؤول والإجراء المطلوب.', 'Review overdue pending obligations and identify the responsible owner and next action.'],
     contract_renewal: ['عقود ضمن مهلة التجديد أو منتهية', 'Contracts due for renewal or expired', 'راجع مواعيد الإشعار وشروط التجديد ولا تفترض التمديد التلقائي.', 'Review notice dates and renewal terms; do not assume automatic extension.'],
+    overdue_customer_requests: ['طلبات عملاء تأخر الرد عليها', 'Customer requests overdue for response', 'راجع طلبات RFI/RFQ/RFP ومواعيدها مع فريق المبيعات؛ لا ترسل عروضاً تلقائياً.', 'Review inbound request deadlines with the sales team; do not send proposals automatically.'],
+    overdue_sales_followup: ['متابعة مبيعات متأخرة', 'Overdue sales follow-up', 'راجع الإجراءات القادمة والفرص المفتوحة.', 'Review next actions for open opportunities.'],
+    pipeline_currency_missing: ['عملة فرص قديمة غير موثقة', 'Historical opportunity currency missing', 'استبعد القيم غير الموثقة من المجاميع ولا تفترض عملة اليوم.', 'Exclude unknown-currency values from totals; do not assume today’s currency.'],
+    margin_evidence_missing: ['تكلفة أو بنود ناقصة', 'Missing margin evidence', 'راجع بيانات تكلفة البنود ولا تعتبر التكلفة المفقودة صفراً.', 'Review recorded line costs; missing costs are not zero.'],
     expired_tenders: ['مناقصات تجاوزت موعدها', 'Open tenders past deadline', 'راجع إغلاق المناقصات أو تمديدها حسب سياسة المشتريات.', 'Review closing or extending tenders under purchasing policy.'],
 };
 const scenarioLabels: Record<Scenario['type'], [string, string, string, string]> = {
@@ -81,10 +120,14 @@ const scenarioLabels: Record<Scenario['type'], [string, string, string, string]>
 };
 
 const notes: Record<string, string> = {
+    sales_margin_evidence: 'قيم البنود المرحلة بعد خصم البند وقبل الضريبة حسب العملة؛ يظهر الهامش بعملة الشركة فقط عند توفر تكلفة كل بند وعدم وجود إشعارات دائنة تحتاج معالجة تكلفة. عدم ظهور الهامش لا يعني صفراً، ولا يمثل صافي الربح أو النقد أو الإيراد المحاسبي الكامل.',
+    sales_pipeline_activity: 'تواريخ الاستلام والرد والنتائج المسجلة الباقية؛ الفرص القديمة قد لا تحمل تاريخ نتيجة، وإعادة الفتح تمحو تاريخ النتيجة. ليست نسبة تحويل أو سجلاً تاريخياً ثابتاً.',
+    sales_pipeline_current: 'فرص مفتوحة ومتابعات وطلبات متأخرة حالياً؛ الردود المتأخرة تشمل المغلقة. القيمة المتوقعة تقدير غير موزون لكل عملة موثقة وليست مبيعات أو نقداً أو ربحاً أو ضماناً للفوز.',
     sales: 'إجمالي الفواتير الصادرة، وليس صافي الإيراد أو الربح أو المقبوضات.',
     purchases: 'إجمالي الفواتير الصادرة، وليس مصروف الفترة أو المدفوعات.',
     sales_overdue: 'الرصيد غير المسدد للفواتير المتأخرة حاليًا، وليس كامل رصيد العميل.',
     purchases_overdue: 'الرصيد غير المسدد للفواتير المتأخرة حاليًا، وليس كامل رصيد المورد.',
+    actual_cash_flow: 'نقد مسجل وتسويات/بنك مثبتة حسب تاريخ الإثبات والعملة، كل سند مرة واحدة. الحالة الحالية للأدلة لا تاريخ ثابت. السندات المستبعدة وسطور البنك قد تتداخل؛ لا تجمعها كنقد. ليست قائمة تدفقات مكتملة أو رصيداً أو ربحاً وقد لا تشمل الرواتب والشركاء والمدخرات والحركات المستقلة.',
     cash: 'الصندوق المسجل بعملة الشركة وليس رصيد البنك. حالة الشيكات المعلقة الحالية لا تمثل تاريخ تصفيتها.',
     inventory: 'المخزون المتاح حاليًا بعد طرح المحجوز، وليس مخزونًا تاريخيًا أو تقييمًا ماليًا.',
     production: 'العمليات المرحلة غير المعكوسة؛ عدد العمليات لا يقيس الكفاءة أو الهدر أو الربح.',
@@ -326,6 +369,7 @@ export default function BusinessAdvisor() {
                     <div className="whitespace-pre-wrap break-words text-sm leading-7">{analysis.analysis}</div>
                     <p className="text-xs text-[var(--ac-text-muted)]">{t('النتائج توصيات تحتاج مراجعة بشرية. تحقق من المصادر أدناه قبل اتخاذ قرار.', 'Recommendations need human review. Check the evidence below before making decisions.')}</p>
                 </section>}
+                {analysis?.review_id && canHistory && <ActionTracker key={analysis.review_id} ar={ar} reviewId={analysis.review_id} actions={analysis.actions ?? []} onChange={(actions) => setAnalysis(current => current && current.review_id === analysis.review_id ? {...current, actions} : current)}/>}
                 {evidence && <section className="space-y-3">
                     <div>
                         <h2 className="text-lg font-bold">{t('الأدلة ومصادر التحليل', 'Evidence and sources')}</h2>
@@ -357,4 +401,56 @@ export default function BusinessAdvisor() {
             </div>
         </main>
     </AppShell>;
+}
+
+
+function ActionTracker({ ar, reviewId, actions, onChange }: { ar: boolean; reviewId: number; actions: ReviewAction[]; onChange: (actions: ReviewAction[]) => void }) {
+    const t = (arabic: string, english: string) => ar ? arabic : english;
+    const [title, setTitle] = useState('');
+    const [owner, setOwner] = useState('');
+    const [due, setDue] = useState('');
+    const [kpi, setKpi] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    async function update(path: string, method: 'POST' | 'PATCH', body: object) {
+        setBusy(true);
+        setError('');
+        try {
+            const response = await apiRequest<{data:ReviewAction[]}>(endpoint+'/history/'+reviewId+'/actions'+path, { method, body: JSON.stringify(body) });
+            onChange(response.data);
+            if(method === 'POST') {setTitle('');setOwner('');setDue('');setKpi('');}
+        } catch (err) { setError(err instanceof Error ? err.message : t('تعذر حفظ الإجراء','Could not save action')); }
+        finally {setBusy(false);}
+    }
+    return <section className={surface+' space-y-4'}>
+        <div><h2 className="text-lg font-bold">{t('خطة عمل ومتابعة','Action plan and follow-up')}</h2><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('حوّل توصية راجعتها إلى إجراء تتابعه يدوياً في هذه المراجعة الشخصية المشفرة. لا يتم تكليف موظف أو تعديل سجلات أو استهلاك رصيد AI.','Turn a reviewed recommendation into a manually tracked action in this encrypted personal review. No staff assignment, data mutation or AI credits.')}</p></div>
+        <form className="space-y-3 rounded-xl border border-[var(--ac-line)] p-4" onSubmit={e=>{e.preventDefault();void update('', 'POST', {title, owner_role:owner, due_on:due, kpi});}}>
+            <div className="grid gap-3 md:grid-cols-2">
+                <label className="text-sm">{t('الإجراء المعتمد يدوياً','Manually approved action')}<input className={field} required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+                <label className="text-sm">{t('الدور المسؤول المقترح','Suggested responsible role')}<input className={field} required maxLength={120} value={owner} onChange={e=>setOwner(e.target.value)}/></label>
+                <label className="text-sm">{t('موعد المتابعة','Follow-up due date')}<input className={field} required type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>
+                <label className="text-sm">{t('المؤشر والنتيجة المستهدفة','KPI and target result')}<input className={field} required maxLength={400} value={kpi} onChange={e=>setKpi(e.target.value)}/></label>
+            </div>
+            <button className={button+' bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'} disabled={busy || !title.trim() || !owner.trim() || !due || !kpi.trim()}>{t('حفظ الإجراء بعد مراجعته','Save reviewed action')}</button>
+        </form>
+        {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+        {actions.length===0 && <p className="text-sm text-[var(--ac-text-muted)]">{t('لا توجد إجراءات متابعة لهذه المراجعة بعد.','No follow-up actions for this review yet.')}</p>}
+        <div className="space-y-3">{actions.map(action=><ActionRow key={action.id} ar={ar} action={action} busy={busy} onSave={(status, progress_note)=>void update('/'+action.id,'PATCH',{status,progress_note})}/>)}</div>
+    </section>;
+}
+
+function ActionRow({ ar, action, busy, onSave }: { ar: boolean; action: ReviewAction; busy: boolean; onSave:(status: ReviewAction['status'], note:string)=>void }) {
+    const t = (arabic: string, english: string) => ar ? arabic : english;
+    const [status,setStatus]=useState(action.status);
+    const [note,setNote]=useState(action.progress_note??'');
+    const overdue = ['planned','in_progress'].includes(action.status) && action.due_on < dateValue(new Date());
+    return <form className="space-y-3 rounded-xl border border-[var(--ac-line)] p-4" onSubmit={e=>{e.preventDefault();onSave(status,note);}}>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{action.title}</h3><p className="mt-1 text-xs text-[var(--ac-text-muted)]">{action.owner_role} · {action.due_on}</p></div>{overdue&&<span className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-600">{t('متأخر','Overdue')}</span>}</div>
+        <p className="text-sm"><strong>{t('المؤشر: ','KPI: ')}</strong>{action.kpi}</p>
+        <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
+            <label className="text-xs">{t('الحالة','Status')}<select className={field} value={status} onChange={e=>setStatus(e.target.value as ReviewAction['status'])}><option value="planned">{t('مخطط','Planned')}</option><option value="in_progress">{t('قيد التنفيذ','In progress')}</option><option value="done">{t('مكتمل','Done')}</option><option value="dismissed">{t('مستبعد','Dismissed')}</option></select></label>
+            <label className="text-xs">{t('النتيجة الفعلية أو سبب الاستبعاد','Actual result or reason for dismissal')}<textarea className={field} rows={2} maxLength={1000} value={note} onChange={e=>setNote(e.target.value)} required={status==='done'||status==='dismissed'}/></label>
+        </div>
+        <button className={button} disabled={busy || (status===action.status && note===(action.progress_note??'')) || ((status==='done'||status==='dismissed')&&!note.trim())}>{t('حفظ المتابعة','Save follow-up')}</button>
+    </form>;
 }

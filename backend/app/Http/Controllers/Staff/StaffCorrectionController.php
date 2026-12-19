@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\StaffEntry;
 use App\Models\StaffMember;
+use App\Services\Finance\AccountingPeriodService;
 use App\Services\Staff\StaffMonthlyEntitlementService;
 use App\Support\InventoryQuantity as Decimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StaffCorrectionController extends Controller
 {
@@ -97,6 +99,8 @@ class StaffCorrectionController extends Controller
                     'regex:/^\d+(\.\d{1,4})?$/',
                 ],
 
+                'occurred_on' => ['sometimes', 'required', 'date_format:Y-m-d', 'before_or_equal:today'],
+
                 'notes' => [
                     'sometimes',
                     'nullable',
@@ -136,14 +140,24 @@ class StaffCorrectionController extends Controller
                 abort_if(
                     $row->kind ===
                         'terms'
-                        || isset(
-                            $row->terms['attendance_id'],
-                        ),
+                        || isset($row->terms['attendance_id'])
+                        || isset($row->terms['adjustment_id'])
+                        || ($row->terms['accrual'] ?? false),
                     422,
                 );
 
                 $before =
                     $row->toArray();
+
+                $periods = app(AccountingPeriodService::class);
+                $periods->assertOpen($row->occurred_on);
+                if (isset($data['occurred_on'])) {
+                    if ($row->kind === 'work' || $data['occurred_on'] < substr((string) $member->started_on, 0, 10)) {
+                        throw ValidationException::withMessages(['occurred_on' => ['Use the source payroll record or a date on or after employment started.']]);
+                    }
+                    $periods->assertOpen($data['occurred_on']);
+                    $row->occurred_on = $data['occurred_on'];
+                }
 
                 if (
                     $request->isMethod(

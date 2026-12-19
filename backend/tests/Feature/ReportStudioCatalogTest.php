@@ -20,8 +20,13 @@ final class ReportStudioCatalogTest extends TestCase
         $this->actingAs($owner)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
 
         $features = collect($this->getJson('/api/report-studio')->assertOk()->json('features'));
-        $this->assertCount(40, $features);
-        $this->assertCount(28, $features->where('runnable', true));
+        $this->assertCount(43, $features);
+        $this->assertCount(31, $features->where('runnable', true));
+        foreach (['supplier-delivery-quality', 'production-material-variance', 'staff-payroll-activity'] as $report) {
+            $this->assertTrue($features->firstWhere('key', $report)['runnable']);
+            $this->postJson('/api/report-studio/run', ['feature' => $report, 'date_from' => '2026-01-01', 'date_to' => '2026-01-31'])
+                ->assertOk()->assertJsonPath('data.feature', $report)->assertJsonCount(0, 'data.rows');
+        }
         $tools = $features->where('runnable', false)->pluck('key');
         $this->assertCount(12, $tools);
 

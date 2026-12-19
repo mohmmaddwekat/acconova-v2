@@ -11,6 +11,7 @@ use App\Services\Billing\StripeSubscriptionManager;
 use App\Services\Finance\CurrencyRateRefresher;
 use App\Services\Finance\FinanceArchiveService;
 use App\Services\Finance\InvoiceAutomationService;
+use App\Services\Notifications\ContractReminders;
 use App\Services\Notifications\NotificationCenter;
 use App\Services\Production\ProductCostRefresher;
 use App\Services\Reports\ScheduledReportService;
@@ -67,9 +68,10 @@ Artisan::command('notifications:sync', function (): void {
     Organization::query()->chunkById(100, function ($organizations): void {
         foreach ($organizations as $organization) {
             app(NotificationCenter::class)->syncDue($organization->id);
+            app(ContractReminders::class)->syncOrganization($organization->id);
         }
     });
-})->purpose('Persist upcoming and overdue payment notifications');
+})->purpose('Persist upcoming and overdue payment and opted-in procurement contract notifications');
 
 Schedule::command('notifications:sync')->hourly()->withoutOverlapping();
 

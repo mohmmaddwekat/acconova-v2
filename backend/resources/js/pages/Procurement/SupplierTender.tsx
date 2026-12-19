@@ -9,18 +9,21 @@ export type PortalTender = { number: string; type: string; title: string; requir
 
 const field = 'w-full rounded-lg border border-[var(--ac-line)] bg-[var(--ac-bg)] px-3 py-2 text-sm text-[var(--ac-text)]';
 
-export function ProposalForm({ tender, onSubmit, busy, ar }: { tender: PortalTender; onSubmit: (proposal: Proposal) => Promise<void>; busy: boolean; ar: boolean }) {
+export function ProposalForm({ tender, onSubmit, busy, ar, allowAttachment = false }: { tender: PortalTender; onSubmit: (proposal: Proposal, attachment?: File | null) => Promise<void>; busy: boolean; ar: boolean; allowAttachment?: boolean }) {
     const text = (a: string, e: string) => ar ? a : e;
     const [prices, setPrices] = useState(tender.items.map(() => ''));
     const [technical, setTechnical] = useState('');
     const [delivery, setDelivery] = useState('0');
     const [warranty, setWarranty] = useState('0');
     const [terms, setTerms] = useState('');
+    const [attachment, setAttachment] = useState<File | null>(null);
+    const [attachmentError, setAttachmentError] = useState('');
     const rfi = tender.type === 'rfi';
     const total = tender.items.reduce((sum, item, i) => sum + Number(item.quantity) * Number(prices[i] || 0), 0);
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        void onSubmit({ ...(rfi ? {} : { unit_prices: prices }), technical, delivery_days: Number(delivery), warranty_months: Number(warranty), payment_terms: terms });
+        if (attachmentError) return;
+        void onSubmit({ ...(rfi ? {} : { unit_prices: prices }), technical, delivery_days: Number(delivery), warranty_months: Number(warranty), payment_terms: terms }, attachment);
     };
 
     return <form onSubmit={submit} className="space-y-4">
@@ -36,7 +39,14 @@ export function ProposalForm({ tender, onSubmit, busy, ar }: { tender: PortalTen
             <label className="text-sm">{text('الضمان بالأشهر','Warranty months')}<input required type="number" min={0} max={1200} className={field+' mt-1'} value={warranty} onChange={event=>setWarranty(event.target.value)}/></label>
         </div>
         <label className="block text-sm">{text('شروط الدفع','Payment terms')}<textarea required maxLength={2000} rows={2} className={field+' mt-1'} value={terms} onChange={event=>setTerms(event.target.value)}/></label>
-        <button type="submit" disabled={busy} className="rounded-lg bg-[var(--ac-accent-solid)] px-4 py-3 text-sm font-semibold text-[var(--ac-accent-solid-text)] disabled:opacity-50">{text('إرسال العرض النهائي','Submit final offer')}</button>
+        {allowAttachment && <div className="space-y-1"><label className="block text-sm">{text('مرفق العرض الاختياري (PDF، حتى 2 ميغابايت)','Optional offer attachment (PDF, up to 2 MiB)')}
+            <input type="file" className={field+' mt-1'} accept=".pdf,application/pdf" disabled={busy} onChange={event=>{
+                const file = event.target.files?.[0] ?? null;
+                setAttachment(file);
+                setAttachmentError(file && (file.size > 2097152 || !file.name.toLowerCase().endsWith('.pdf')) ? text('اختر ملف PDF حتى 2 ميغابايت','Choose a PDF up to 2 MiB') : '');
+            }}/>
+        </label><p className="text-xs text-[var(--ac-text-muted)]">{text('يحفظ المرفق مشفراً ويصبح قابلاً للتنزيل للمصرح لهم فقط بعد إغلاق المناقصة. لا يمكنك تغييره بعد الإرسال، ولا يوجد فحص مضاد للفيروسات.','The attachment is stored encrypted and is downloadable only by authorized staff after closing. It cannot be changed after submission; no antivirus scanning.')}</p>{attachmentError && <p role="alert" className="text-sm text-red-500">{attachmentError}</p>}</div>}
+        <button type="submit" disabled={busy || !!attachmentError} className="rounded-lg bg-[var(--ac-accent-solid)] px-4 py-3 text-sm font-semibold text-[var(--ac-accent-solid-text)] disabled:opacity-50">{text('إرسال العرض النهائي','Submit final offer')}</button>
     </form>;
 }
 
@@ -63,9 +73,22 @@ export default function SupplierTender({ tender, submitted, accepting, submitUrl
                 {done ? <p role="status" className="text-sm font-semibold">{text('تم استلام عرضك بنجاح. لا يمكن تعديل العرض بعد الإرسال.','Your offer was received. Submitted offers cannot be changed.')}</p> : !accepting ? <p>{text('انتهت فترة استقبال العروض.','Submissions are closed.')}</p> : <>
                     <h2 className="mb-4 text-lg font-semibold">{text('تقديم عرض المورد','Supplier offer')}</h2>
                     {error && <p role="alert" className="mb-3 text-red-500">{error}</p>}
-                    <ProposalForm tender={tender} busy={busy} ar={ar} onSubmit={async proposal=>{
+                    <ProposalForm tender={tender} busy={busy} ar={ar} allowAttachment onSubmit={async (proposal, attachment)=>{
                         setBusy(true);setError('');
-                        try { await apiRequest(submitUrl,{method:'POST',body:JSON.stringify(proposal)});setDone(true); }
+                        try {
+                            let body: FormData | string = JSON.stringify(proposal);
+                            if (attachment) {
+                                const form = new FormData();
+                                proposal.unit_prices?.forEach(price=>form.append('unit_prices[]', price));
+                                form.append('technical', proposal.technical);
+                                form.append('delivery_days', String(proposal.delivery_days));
+                                form.append('warranty_months', String(proposal.warranty_months));
+                                form.append('payment_terms', proposal.payment_terms);
+                                form.append('attachment', attachment);
+                                body = form;
+                            }
+                            await apiRequest(submitUrl,{method:'POST',body});setDone(true);
+                        }
                         catch(e){setError(e instanceof Error?e.message:text('تعذر الإرسال','Submission failed'));}
                         finally{setBusy(false);}
                     }}/>

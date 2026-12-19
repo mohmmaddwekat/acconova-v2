@@ -16,6 +16,12 @@ export function noticeTitle(
         approval_progress: ['تقدم في الموافقة', 'Approval progress'],
         inventory_expiry: ['تنبيه صلاحية مخزون', 'Inventory expiry alert'],
         contract_expiry: ['تنبيه انتهاء عقد', 'Contract expiry alert'],
+        proc_contract_soon: ['اقترب انتهاء عقد مشتريات', 'Procurement contract ending soon'],
+        proc_contract_due: ['ينتهي عقد مشتريات اليوم', 'Procurement contract ends today'],
+        proc_contract_overdue: ['عقد مشتريات نشط منتهي التاريخ', 'Active procurement contract past end date'],
+        proc_obligation_soon: ['التزام عقد قريب', 'Contract obligation due soon'],
+        proc_obligation_due: ['التزام عقد مستحق اليوم', 'Contract obligation due today'],
+        proc_obligation_overdue: ['التزام عقد متأخر', 'Contract obligation overdue'],
         document_expiry: ['تنبيه انتهاء وثيقة', 'Document expiry alert'],
         scheduled_report_ready: ['تقرير مجدول جاهز', 'Scheduled report ready'],
         low_stock: ['مخزون منخفض', 'Low stock'],
@@ -35,7 +41,7 @@ export function noticeTitle(
 
     const translated =
         t(
-            `notifications.kind.${notice.kind}`,
+            `notifications.kind.${notice.kind}` as Parameters<typeof t>[0],
         );
 
     return translated ===
