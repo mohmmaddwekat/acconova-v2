@@ -1,3 +1,4 @@
+import { formatMinorMoney as money } from '@/lib/money';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import {
@@ -138,18 +139,6 @@ const button =
     'inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3.5 py-2 text-xs font-bold text-[var(--acs-text)] transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)] disabled:cursor-not-allowed disabled:opacity-45';
 const input =
     'w-full rounded-[11px] border border-[var(--acs-line)] bg-[var(--acs-bg)] px-3 py-2 text-[13px] text-[var(--acs-text)] outline-none focus:border-[var(--acs-accent)]';
-
-function money(amount: number, currency: string, locale: string): string {
-    try {
-        return '⁦' + new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency,
-            maximumFractionDigits: 2,
-        }).format(amount / 100) + '⁩';
-    } catch {
-        return `${(amount / 100).toFixed(2)} ${currency}`;
-    }
-}
 
 function dateLabel(value: string | null, locale: string): string {
     if (! value) return '—';

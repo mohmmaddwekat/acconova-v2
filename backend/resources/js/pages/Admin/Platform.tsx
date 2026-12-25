@@ -1,3 +1,4 @@
+import { formatMinorMoney as formatMoney } from '@/lib/money';
 import { refreshPlatformCounts } from '@/lib/platformCounts';
 import { GiftDaysDialog } from '@/components/admin/GiftDaysDialog';
 import { PlatformSettingsForms, type PlatformSettingsData } from '@/components/admin/PlatformSettingsForms';
@@ -5,21 +6,18 @@ import { PasswordInput } from '@/components/ui/PasswordInput';
 import { apiRequest } from '@/lib/http';
 import { AdminShell } from '@/layouts/AdminShell';
 import { useLocale } from '@/lib/i18n';
-import { setLocale } from '@/lib/locale';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     Activity,
     Building2,
     CheckCircle2,
     CircleDollarSign,
-    ContactRound,
     CreditCard,
     ExternalLink,
     FileSearch,
     Gauge,
     Globe2,
     LayoutDashboard,
-    LogOut,
     Mail,
     RefreshCw,
     Search,
@@ -151,18 +149,6 @@ type Props = {
 
 const card = 'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900';
 
-function formatMoney(amountMinor: number, currency: string, locale: string): string {
-    try {
-        return '⁦' + new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency,
-            maximumFractionDigits: 2,
-        }).format(amountMinor / 100) + '⁩';
-    } catch {
-        return `${currency} ${(amountMinor / 100).toFixed(2)}`;
-    }
-}
-
 function formatDate(value: string | null, locale: string): string {
     if (!value) return '—';
     const parsed = new Date(value);
@@ -188,7 +174,6 @@ export default function PlatformAdmin(props: Props) {
     const [busyContact, setBusyContact] = useState<number | null>(null);
     const [query, setQuery] = useState('');
     const [giftTarget, setGiftTarget] = useState<OrganizationRow | null>(null);
-    const [logoutBusy, setLogoutBusy] = useState(false);
     const [supportPassword, setSupportPassword] = useState('');
     const [securityBusyUser, setSecurityBusyUser] = useState<number | null>(null);
     const [temporaryCredential, setTemporaryCredential] = useState<{ name: string; email: string; password: string; expiresAt: string } | null>(null);
@@ -227,17 +212,6 @@ export default function PlatformAdmin(props: Props) {
             || String(item.id).includes(q),
         );
     }, [props.users, query]);
-
-    async function logout(): Promise<void> {
-        if (logoutBusy) return;
-        setLogoutBusy(true);
-        try {
-            await apiRequest('/api/auth/logout', { method: 'POST' });
-            window.location.assign('/');
-        } finally {
-            setLogoutBusy(false);
-        }
-    }
 
     async function issueTemporaryPassword(user: UserRow): Promise<void> {
         if (!supportPassword || securityBusyUser) return;

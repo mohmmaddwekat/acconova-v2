@@ -1,6 +1,5 @@
 import { router } from '@inertiajs/react';
 import {
-    Bot,
     ExternalLink,
     ImagePlus,
     LoaderCircle,

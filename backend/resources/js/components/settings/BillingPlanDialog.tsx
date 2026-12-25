@@ -1,3 +1,4 @@
+import { formatMinorMoney as money } from '@/lib/money';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { Check, CircleAlert, LoaderCircle, Sparkles, X, Zap } from 'lucide-react';
@@ -40,20 +41,6 @@ type Props = {
     onClose: () => void;
     onCompleted: (message: string) => Promise<void> | void;
 };
-
-function money(amountMinor: number | null, currency: string | null, locale: string): string {
-    if (amountMinor === null || ! currency) return '—';
-
-    try {
-        return '⁦' + new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency,
-            maximumFractionDigits: 2,
-        }).format(amountMinor / 100) + '⁩';
-    } catch {
-        return `${(amountMinor / 100).toFixed(2)} ${currency}`;
-    }
-}
 
 export function BillingPlanDialog({
     open,

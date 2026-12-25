@@ -14,7 +14,6 @@ import {
     CircleDollarSign,
     Download,
     FileCheck2,
-    Filter,
     GitCompareArrows,
     GripVertical,
     LineChart,

@@ -1,0 +1,889 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Offset ''changelog'' on string on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 2
+			path: app/Http/Controllers/Platform/PlatformMarketplaceController.php
+
+		-
+			message: '#^Variable \$validMentions on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.variable
+			count: 1
+			path: app/Http/Controllers/Reports/ReportStudioController.php
+
+		-
+			message: '#^Offset ''after'' on string\|null on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Http/Controllers/Staff/StaffSalaryChangeController.php
+
+		-
+			message: '#^Offset ''before'' on string\|null on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 2
+			path: app/Http/Controllers/Staff/StaffSalaryChangeController.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MembershipResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MembershipResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MembershipResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MembershipResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MembershipResource\:\:\$organization_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MembershipResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MembershipResource\:\:\$role\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MembershipResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MembershipResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MembershipResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MembershipResource\:\:\$user\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Http/Resources/MembershipResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MembershipResource\:\:\$user_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MembershipResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\OrganizationResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/OrganizationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\OrganizationResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/OrganizationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\OrganizationResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/OrganizationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\OrganizationResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/OrganizationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$address_line_1\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$address_line_2\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$city\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$company_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$country_code\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$credit_limit\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$deleted_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$email\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$notes\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$phone\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$postal_code\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$roles\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$state\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$tax_number\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$type\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PartyResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\PartyResource\:\:relationLoaded\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Http/Resources/PartyResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$active\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$amount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$counterparty\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$currency\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$direction\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$frequency\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$interval_count\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$next_due_on\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$reminder_days\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentPlanResource\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentPlanResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$amount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$counterparty\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$currency\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$direction\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$due_on\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$method\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$notes\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$paid_on\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\PaymentRecordResource\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/PaymentRecordResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$cost_price\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$deleted_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$description\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$low_stock_threshold\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$sku\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$tax_rate\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$type\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$unit\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$unit_price\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\ProductResource\:\:isInventoryEligible\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\ProductResource\:\:isUsableForNewBusiness\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\ProductResource\:\:tracksInventory\(\)\.$#'
+			identifier: method.notFound
+			count: 4
+			path: app/Http/Resources/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionResource\:\:\$materials\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionResource\:\:\$note\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionResource\:\:\$quantity\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionResource\:\:\$warehouse\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\ProductionResource\:\:getRelation\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\ProductionResource\:\:relationLoaded\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Http/Resources/ProductionResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$deleted_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$note\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$occurred_on\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$outputs\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$posted_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$reversal_reason\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$reversed_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$revision\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$run_number\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ProductionRunResource\:\:\$status\.$#'
+			identifier: property.notFound
+			count: 5
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\ProductionRunResource\:\:trashed\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Resources/ProductionRunResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$customer_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$notes\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$party_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$performed_on\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$product_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$quantity\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$service_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$subtotal\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$unit\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\ServiceOperationResource\:\:\$unit_price\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/ServiceOperationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$balance_after\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$note\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$product\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$quantity\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$transfer_group_uuid\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$type\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StockMovementResource\:\:\$warehouse\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StockMovementResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\UserResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\UserResource\:\:\$email\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\UserResource\:\:\$email_verified_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\UserResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\UserResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\UserResource\:\:\$platform_role\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\UserResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\UserResource\:\:isPlatformAdmin\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Resources/UserResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WarehouseResource\:\:\$code\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WarehouseResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WarehouseResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WarehouseResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WarehouseResource\:\:\$deleted_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WarehouseResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WarehouseResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WarehouseResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WarehouseResource\:\:\$is_default\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WarehouseResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WarehouseResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WarehouseResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WarehouseResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WarehouseResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WorkspaceNotificationResource\:\:\$category\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WorkspaceNotificationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WorkspaceNotificationResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WorkspaceNotificationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WorkspaceNotificationResource\:\:\$data\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WorkspaceNotificationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WorkspaceNotificationResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WorkspaceNotificationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WorkspaceNotificationResource\:\:\$kind\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WorkspaceNotificationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WorkspaceNotificationResource\:\:\$read_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WorkspaceNotificationResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\WorkspaceNotificationResource\:\:\$url\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/WorkspaceNotificationResource.php
+
+		-
+			message: '#^Anonymous function has an unused use \$arguments\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/Services/AI/Tools/RecordWriteTool.php
+
+		-
+			message: '#^Anonymous function has an unused use \$user\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/Services/AI/Tools/RecordWriteTool.php
+
+		-
+			message: '#^Called ''slice'' on Laravel collection, but could have been retrieved as a query\.$#'
+			identifier: larastan.noUnnecessaryCollectionCall
+			count: 1
+			path: app/Services/Backup/WorkspaceBackupService.php
+
+		-
+			message: '#^Called ''slice'' on Laravel collection, but could have been retrieved as a query\.$#'
+			identifier: larastan.noUnnecessaryCollectionCall
+			count: 1
+			path: app/Services/Backup/WorkspaceRestoreService.php
+
+		-
+			message: '#^Offset ''feature_gates'' on string on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Marketplace/MarketplaceGatewayService.php
+
+		-
+			message: '#^Variable \$feature on left side of \?\? always exists and is always null\.$#'
+			identifier: nullCoalesce.variable
+			count: 1
+			path: app/Services/Marketplace/MarketplaceGatewayService.php
+
+		-
+			message: '#^Offset ''feature_gates'' on string on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Marketplace/MarketplacePreviewService.php
+
+		-
+			message: '#^Offset ''dep''\|''inst''\|''iso''\|''pkg'' on string on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Marketplace/MarketplaceReleaseService.php
+
+		-
+			message: '#^Anonymous function has an unused use \$actorId\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/Services/Production/ProductionRecipeService.php
+
+		-
+			message: '#^Anonymous function has an unused use \$notes\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/Services/Production/ProductionRecipeService.php
+
+		-
+			message: '#^Offset ''after'' on array\{\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Staff/StaffMonthlyEntitlementService.php
+
+		-
+			message: '#^Offset ''before'' on array\{\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Staff/StaffMonthlyEntitlementService.php
+
+		-
+			message: '#^Anonymous function has an unused use \$updated\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/Services/Staff/StaffScheduledTermsService.php

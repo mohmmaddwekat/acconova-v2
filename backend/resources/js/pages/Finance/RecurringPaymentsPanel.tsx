@@ -1,6 +1,6 @@
 import { ApiError, apiRequest } from '@/lib/http';
 import { DataPagination } from '@/components/data/DataPagination';
-import { t, useLocale } from '@/lib/i18n';
+import { useLocale } from '@/lib/i18n';
 import type { AppPageProps } from '@/types/app';
 import { usePage } from '@inertiajs/react';
 import {

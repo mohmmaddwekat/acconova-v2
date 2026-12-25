@@ -1,9 +1,9 @@
+import { formatMinorMoney as formatMoney } from '@/lib/money';
 import { refreshPlatformCounts } from '@/lib/platformCounts';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { AdminShell } from '@/layouts/AdminShell';
 import { useLocale } from '@/lib/i18n';
-import { setLocale } from '@/lib/locale';
 import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
@@ -11,12 +11,9 @@ import {
     CalendarClock,
     CheckCircle2,
     Clock3,
-    CreditCard,
     LoaderCircle,
-    LogOut,
     ReceiptText,
     ShieldCheck,
-    WalletCards,
     XCircle,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
@@ -92,18 +89,6 @@ const methodLabels: Record<string, { ar: string; en: string }> = {
     other: { ar: 'أخرى', en: 'Other' },
 };
 
-function formatMoney(amountMinor: number, currency: string, locale: string): string {
-    try {
-        return '⁦' + new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency,
-            maximumFractionDigits: 2,
-        }).format(amountMinor / 100) + '⁩';
-    } catch {
-        return `${currency} ${(amountMinor / 100).toFixed(2)}`;
-    }
-}
-
 function formatDate(value: string | null, locale: string): string {
     if (! value) return '—';
     const date = new Date(value);
@@ -123,7 +108,6 @@ export default function ManualPayments(props: Props) {
     const ar = locale === 'ar';
     const text = (arabic: string, english: string): string => ar ? arabic : english;
     const [payments, setPayments] = useState(props.payments);
-    const [logoutBusy, setLogoutBusy] = useState(false);
     const [busy, setBusy] = useState(false);
     const [reviewingId, setReviewingId] = useState<number | null>(null);
     const [passwordResolver, setPasswordResolver] = useState<((value: string | null) => void) | null>(null);
@@ -194,17 +178,6 @@ export default function ManualPayments(props: Props) {
                 ? current.map(item => item.id === next.id ? next : item)
                 : [next, ...current].slice(0, 150);
         });
-    }
-
-    async function logout(): Promise<void> {
-        if (logoutBusy) return;
-        setLogoutBusy(true);
-        try {
-            await apiRequest('/api/auth/logout', { method: 'POST' });
-            window.location.assign('/');
-        } finally {
-            setLogoutBusy(false);
-        }
     }
 
     async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {

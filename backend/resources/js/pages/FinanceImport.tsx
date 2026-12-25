@@ -6,7 +6,6 @@ import {
     ArrowLeft,
     CheckCircle2,
     Download,
-    FileSpreadsheet,
     ShieldCheck,
     UploadCloud,
 } from 'lucide-react';

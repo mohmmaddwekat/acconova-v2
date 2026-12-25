@@ -14,7 +14,6 @@ import {
     useState,
 } from 'react';
 
-import { downloadExport } from '@/lib/data-transfer';
 import { useToast } from '@/components/feedback/ToastProvider';
 
 type DataActionsProps = {

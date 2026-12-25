@@ -24,7 +24,6 @@ import {
     CheckCircle2,
     Copy,
     Factory,
-    FlaskConical,
     PackagePlus,
     Zap,
     Plus,

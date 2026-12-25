@@ -33,7 +33,6 @@ import {
     financePrimary,
 } from './shared';
 import type { CashRow, FinanceLookups } from './types';
-import { Select } from '@/components/ui/Select';
 
 type Summary = {
     count: number;

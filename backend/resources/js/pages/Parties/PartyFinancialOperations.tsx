@@ -8,7 +8,6 @@ import type {
 import { Link } from '@inertiajs/react';
 import {
     Banknote,
-    CalendarDays,
     CheckCircle2,
     CircleDollarSign,
     Clock3,

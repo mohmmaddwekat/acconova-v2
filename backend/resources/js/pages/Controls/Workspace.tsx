@@ -16,13 +16,10 @@ import {
     usePage,
 } from '@inertiajs/react';
 import {
-    AlertTriangle,
     Check,
     FilePlus2,
     RefreshCcw,
     Search,
-    ShieldCheck,
-    WalletCards,
 } from 'lucide-react';
 import {
     useEffect,

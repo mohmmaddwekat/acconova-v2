@@ -9,7 +9,6 @@ import {
 import {
     ArrowLeft,
     ArrowRight,
-    CalendarDays,
     TrendingDown,
     TrendingUp,
 } from 'lucide-react';

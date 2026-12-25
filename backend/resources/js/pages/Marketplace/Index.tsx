@@ -1,11 +1,10 @@
 import { requestConfirmation } from '@/lib/confirmation';
-import { Select } from '@/components/ui/Select';
 import { ToolHelp, type ToolHelpData } from '@/components/marketplace/ToolHelp';
 import { AppShell } from '@/layouts/AppShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { Head } from '@inertiajs/react';
-import { ArrowLeft, Check, ChevronRight, Lock, RefreshCw, Search, ShieldCheck, Sparkles, Store } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Lock, RefreshCw, Search, ShieldCheck, Store } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 type Feature = { key: string; name_en: string; name_ar: string | null };
@@ -195,31 +194,6 @@ export default function MarketplaceIndex() {
         return <span className="inline-grid flex-none place-items-center rounded-[28%] bg-[var(--ac-accent-soft)] font-bold text-[var(--ac-accent)]" style={{ width: size, height: size, fontSize: size * 0.42 }}>{name(tool).slice(0, 1).toUpperCase()}</span>;
     };
 
-    const Badges = ({ tool }: { tool: Tool }) => <div className="mt-1 flex flex-wrap gap-1.5">{billingTypes(tool).map(type => <span key={type} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${BILLING_LABELS[type][2]}`}>{ar ? BILLING_LABELS[type][0] : BILLING_LABELS[type][1]}</span>)}</div>;
-
-    function toolCard(tool: Tool) {
-        return (
-            <article key={tool.id} className={`${card} flex flex-col gap-3 p-5`}>
-                <div className="flex items-start gap-3">
-                    <Icon tool={tool} />
-                    <div className="min-w-0 flex-1">
-                        <h3 className="text-base font-bold text-[var(--ac-text)]">{name(tool)}</h3>
-                        <Badges tool={tool} />
-                    </div>
-                </div>
-                <p className="line-clamp-3 flex-1 text-sm text-[var(--ac-muted)]">{description(tool)}</p>
-                <div className="flex items-center justify-between gap-2 text-sm text-[var(--ac-muted)]">
-                    <span>{tool.systems.map(item => item.toUpperCase()).join(' · ')} · v{tool.version}</span>
-                    {tool.locked && ! tool.installation && <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-600"><Lock size={12} />{tool.lock_reason === 'plans' ? text('تتطلب ترقية', 'Upgrade required') : text('بالدعوة فقط', 'Invite only')}</span>}
-                    {tool.installation && (tool.installation.update_available ? <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2.5 py-0.5 text-xs font-semibold text-red-600"><Sparkles size={12} />{text('تحديث متاح', 'Update available')}</span> : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600"><Check size={12} />{text('مثبّتة', 'Installed')}</span>)}
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-[var(--ac-text)]">{fromPrice(tool)}</span>
-                    <button type="button" className={`${secondary} !min-h-9 !px-3`} onClick={() => openTool(tool)}>{text('التفاصيل', 'Details')}<ChevronRight size={14} className="rtl:rotate-180" /></button>
-                </div>
-            </article>
-        );
-    }
 
     function compactItem(tool: Tool) {
         return (

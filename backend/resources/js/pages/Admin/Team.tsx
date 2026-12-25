@@ -1,3 +1,4 @@
+import { formatMinorMoney as money } from '@/lib/money';
 import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { AdminShell } from '@/layouts/AdminShell';
@@ -122,14 +123,6 @@ const emptyForm: StaffForm = {
     commission_months: '12',
     notes: '',
 };
-
-function money(minor: number, currency: string, locale: string): string {
-    try {
-        return '⁦' + new Intl.NumberFormat(locale, { style: 'currency', currency }).format(minor / 100) + '⁩';
-    } catch {
-        return `${(minor / 100).toFixed(2)} ${currency}`;
-    }
-}
 
 function day(value: string | null, locale: string): string {
     return value ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(value)) : '—';

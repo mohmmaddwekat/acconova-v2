@@ -3,7 +3,6 @@ import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
 import { AnchoredPanel } from '@/components/data/AnchoredPanel';
-import { Select } from '@/components/ui/Select';
 
 export type SearchableOption = {
     value: string;

@@ -3,7 +3,7 @@ import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { downloadCsv } from '@/pages/Finance/shared';
 import { formatAmount, periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
-import { Chip, Note, Sentence, StatCard, StatGrid, TableCard } from '@/pages/Reports/reportParts';
+import { Chip, Note, StatCard, StatGrid, TableCard } from '@/pages/Reports/reportParts';
 import { ReportShell } from '@/pages/Reports/ReportShell';
 import type { AppPageProps } from '@/types/app';
 import { usePage } from '@inertiajs/react';

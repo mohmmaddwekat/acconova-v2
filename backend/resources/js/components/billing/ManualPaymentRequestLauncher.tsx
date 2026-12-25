@@ -1,3 +1,4 @@
+import { formatMinorMoney as money } from '@/lib/money';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -68,18 +69,6 @@ const methods: Array<{
     { key: 'mobile_wallet', ar: 'محفظة إلكترونية', en: 'Mobile wallet', icon: Smartphone },
     { key: 'other', ar: 'طريقة أخرى', en: 'Other method', icon: Store },
 ];
-
-function money(amountMinor: number, currency: string, locale: string): string {
-    try {
-        return '⁦' + new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency,
-            maximumFractionDigits: 2,
-        }).format(amountMinor / 100) + '⁩';
-    } catch {
-        return `${(amountMinor / 100).toFixed(2)} ${currency}`;
-    }
-}
 
 function shouldShowLauncher(): boolean {
     if (typeof window === 'undefined') return false;

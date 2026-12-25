@@ -11,7 +11,6 @@ import {
     Banknote,
     Package,
     ReceiptText,
-    ShoppingCart,
     Sparkles,
     TrendingUp,
 } from 'lucide-react';
