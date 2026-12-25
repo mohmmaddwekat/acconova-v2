@@ -96,7 +96,7 @@ export default {
     "ui.no_organizations_available": "No organizations available.",
     "ui.choose_workspace": "Choose workspace",
     "ui.check_your_inbox": "Check your inbox.",
-    "ui.we_sent_a_secure_password_recovery_link_to": "We sent a secure password recovery link to",
+    "ui.we_sent_a_secure_password_recovery_link_to": "If an account exists, a secure password recovery link will be sent to",
     "ui.back_to_sign_in": "Back to sign in",
     "ui.acconova_could_not_process_the_recovery_request": "AccoNova could not process the recovery request.",
     "ui.account_recovery": "Account recovery",

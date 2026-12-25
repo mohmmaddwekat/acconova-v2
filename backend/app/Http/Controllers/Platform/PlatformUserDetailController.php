@@ -105,6 +105,14 @@ final class PlatformUserDetailController extends Controller
 
         $user->forceFill(['banned_at' => now(), 'ban_reason' => $data['reason']])->save();
         $this->endSessions($user);
+        DB::table('mcp_access_tokens')
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->update(['revoked_at' => now(), 'updated_at' => now()]);
+        DB::table('mcp_oauth_connections')
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->update(['status' => 'revoked', 'revoked_at' => now(), 'updated_at' => now()]);
 
         PlatformAudit::record('user.banned', $user->email, ['reason' => $data['reason']]);
 

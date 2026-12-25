@@ -98,7 +98,7 @@ export default {
     "ui.no_organizations_available": "لا توجد مؤسسات متاحة.",
     "ui.choose_workspace": "اختر مساحة عمل",
     "ui.check_your_inbox": "تحقق من بريدك.",
-    "ui.we_sent_a_secure_password_recovery_link_to": "أرسلنا رابطًا آمنًا لاستعادة كلمة المرور إلى",
+    "ui.we_sent_a_secure_password_recovery_link_to": "إذا كان الحساب موجودًا، فسيتم إرسال رابط آمن لاستعادة كلمة المرور إلى",
     "ui.back_to_sign_in": "العودة لتسجيل الدخول",
     "ui.acconova_could_not_process_the_recovery_request": "تعذر معالجة طلب الاستعادة.",
     "ui.account_recovery": "استعادة الحساب",

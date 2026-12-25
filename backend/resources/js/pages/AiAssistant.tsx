@@ -1,4 +1,5 @@
 import { AppShell } from '@/layouts/AppShell';
+import { ConfirmDialog } from '@/components/feedback/ConfirmDialog';
 import { AiUsagePanel } from '@/components/ai/AiUsagePanel';
 import {
     aiImageErrorMessage,
@@ -125,6 +126,10 @@ export default function AiAssistant({ canBusinessAdvisor = false }: { canBusines
     const [importDrafts, setImportDrafts] = useState<ImportDraft[]>([]);
     const [tasks, setTasks] = useState<WorkTask[]>([]);
     const [newMode, setNewMode] = useState<'chat' | 'work'>('chat');
+    const [pendingConfirmation, setPendingConfirmation] = useState<
+        { kind: 'rollback'; id: number } | { kind: 'delete'; conversation: Conversation } | null
+    >(null);
+    const [confirming, setConfirming] = useState(false);
     const [rollingBack, setRollingBack] = useState<number | null>(null);
     const [importFile, setImportFile] = useState<ImportFile | null>(null);
     const importInputRef = useRef<HTMLInputElement>(null);
@@ -230,12 +235,6 @@ export default function AiAssistant({ canBusinessAdvisor = false }: { canBusines
     const pendingDraft = importDrafts.find(item => item.status === 'draft' && item.target_entity !== null);
 
     async function rollbackImport(draftId: number): Promise<void> {
-        if (! window.confirm(ar
-            ? 'التراجع عن هذا الاستيراد؟ ستُؤرشف السجلات المضافة وتُستعاد القيم القديمة.'
-            : 'Undo this import? Created records are archived and updated ones restored.')) {
-            return;
-        }
-
         setRollingBack(draftId);
         setError('');
 
@@ -519,14 +518,6 @@ export default function AiAssistant({ canBusinessAdvisor = false }: { canBusines
     async function removeConversation(
         conversation: Conversation,
     ): Promise<void> {
-        const approved = window.confirm(
-            ar
-                ? 'حذف هذه المحادثة نهائيًا؟'
-                : 'Delete this conversation permanently?',
-        );
-
-        if (! approved) return;
-
         try {
             await apiRequest(`/api/ai/conversations/${conversation.id}`, {
                 method: 'DELETE',
@@ -716,7 +707,7 @@ export default function AiAssistant({ canBusinessAdvisor = false }: { canBusines
                                             <button
                                                 type="button"
                                                 aria-label={ar ? 'حذف المحادثة' : 'Delete conversation'}
-                                                onClick={() => void removeConversation(conversation)}
+                                                onClick={() => setPendingConfirmation({ kind: 'delete', conversation })}
                                                 className="flex size-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--ac-text-muted)] opacity-60 transition hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100"
                                             >
                                                 <Trash2 size={13} />
@@ -1096,7 +1087,7 @@ export default function AiAssistant({ canBusinessAdvisor = false }: { canBusines
                                                         ? `أنشئ ${item.summary.created ?? 0} · حدّث ${item.summary.updated ?? 0} · تخطى ${item.summary.skipped ?? 0}`
                                                         : `Created ${item.summary.created ?? 0} · updated ${item.summary.updated ?? 0} · skipped ${item.summary.skipped ?? 0}`}
                                                 </p>
-                                                <button type="button" className={`${outlineButton} mt-2 w-full`} disabled={rollingBack === item.id} onClick={() => void rollbackImport(item.id)}>
+                                                <button type="button" className={`${outlineButton} mt-2 w-full`} disabled={rollingBack === item.id} onClick={() => setPendingConfirmation({ kind: 'rollback', id: item.id })}>
                                                     <Undo2 size={13} />
                                                     {ar ? 'تراجع عن الاستيراد' : 'Undo import'}
                                                 </button>
@@ -1116,6 +1107,35 @@ export default function AiAssistant({ canBusinessAdvisor = false }: { canBusines
                     </section>
                 </div>
             </main>
+            <ConfirmDialog
+                open={pendingConfirmation !== null}
+                title={pendingConfirmation?.kind === 'rollback'
+                    ? (ar ? 'التراجع عن هذا الاستيراد؟' : 'Undo this import?')
+                    : (ar ? 'حذف هذه المحادثة نهائيًا؟' : 'Delete this conversation permanently?')}
+                description={pendingConfirmation?.kind === 'rollback'
+                    ? (ar ? 'ستُؤرشف السجلات المضافة وتُستعاد القيم القديمة.' : 'Created records are archived and updated ones restored.')
+                    : (ar ? 'لا يمكن التراجع عن الحذف.' : 'This deletion cannot be undone.')}
+                confirmLabel={pendingConfirmation?.kind === 'rollback'
+                    ? (ar ? 'تراجع عن الاستيراد' : 'Undo import')
+                    : (ar ? 'حذف' : 'Delete')}
+                tone="danger"
+                busy={confirming}
+                onCancel={() => setPendingConfirmation(null)}
+                onConfirm={async () => {
+                    if (! pendingConfirmation || confirming) return;
+                    setConfirming(true);
+                    try {
+                        if (pendingConfirmation.kind === 'rollback') {
+                            await rollbackImport(pendingConfirmation.id);
+                        } else {
+                            await removeConversation(pendingConfirmation.conversation);
+                        }
+                    } finally {
+                        setConfirming(false);
+                        setPendingConfirmation(null);
+                    }
+                }}
+            />
         </AppShell>
     );
 }

@@ -39,6 +39,7 @@ class AuthenticateMobileToken
                 $request->attributes->set('mobile_organization_id', $this->organizationId($request, $user));
 
                 // Token requests are stateless; never persist throwaway sessions.
+                $request->attributes->set('mobile_session_driver', config('session.driver'));
                 config(['session.driver' => 'array']);
             }
         }

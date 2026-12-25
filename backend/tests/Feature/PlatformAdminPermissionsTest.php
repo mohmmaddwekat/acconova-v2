@@ -20,6 +20,22 @@ class PlatformAdminPermissionsTest extends TestCase
         return $user;
     }
 
+    public function test_configured_email_without_a_persisted_admin_role_cannot_access_admin(): void
+    {
+        $user = User::factory()->create();
+        config(['platform_admin.emails' => [$user->email]]);
+
+        $this->actingAs($user)->get('/admin/team')->assertForbidden();
+    }
+
+    public function test_unverified_platform_admin_cannot_access_admin(): void
+    {
+        $admin = $this->admin(null);
+        $admin->forceFill(['email_verified_at' => null])->save();
+
+        $this->actingAs($admin)->get('/admin/team')->assertForbidden();
+    }
+
     public function test_admin_without_restrictions_keeps_full_access(): void
     {
         $this->actingAs($this->admin(null))->get('/admin/team')->assertOk();

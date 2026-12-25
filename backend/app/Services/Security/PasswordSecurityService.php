@@ -105,30 +105,30 @@ final class PasswordSecurityService
         ]);
     }
 
-    private function revokeSessions(User $user): void
+    public function revokeSessions(User $user): void
     {
         if (
             config('session.driver') !== 'database'
-            || ! Schema::hasTable((string) config('session.table', 'sessions'))
+            || ! Schema::connection(config('session.connection'))->hasTable((string) config('session.table', 'sessions'))
         ) {
             return;
         }
 
-        DB::table((string) config('session.table', 'sessions'))
+        DB::connection(config('session.connection'))->table((string) config('session.table', 'sessions'))
             ->where('user_id', $user->id)
             ->delete();
     }
 
-    private function revokeOtherSessions(User $user, Request $request): void
+    public function revokeOtherSessions(User $user, Request $request): void
     {
         if (
-            config('session.driver') !== 'database'
-            || ! Schema::hasTable((string) config('session.table', 'sessions'))
+            $request->attributes->get('mobile_session_driver', config('session.driver')) !== 'database'
+            || ! Schema::connection(config('session.connection'))->hasTable((string) config('session.table', 'sessions'))
         ) {
             return;
         }
 
-        $query = DB::table((string) config('session.table', 'sessions'))
+        $query = DB::connection(config('session.connection'))->table((string) config('session.table', 'sessions'))
             ->where('user_id', $user->id);
 
         if ($request->hasSession()) {
@@ -138,12 +138,24 @@ final class PasswordSecurityService
         $query->delete();
     }
 
-    private function revokePassportTokens(User $user): void
+    public function revokePassportTokens(User $user): void
     {
-        if (Schema::hasTable('oauth_access_tokens')) {
-            DB::table('oauth_access_tokens')
-                ->where('user_id', $user->id)
+        $connection = config('passport.connection');
+        $schema = Schema::connection($connection);
+
+        if (! $schema->hasTable('oauth_access_tokens')) {
+            return;
+        }
+
+        $database = DB::connection($connection);
+        $tokens = $database->table('oauth_access_tokens')->where('user_id', $user->id);
+
+        if ($schema->hasTable('oauth_refresh_tokens')) {
+            $database->table('oauth_refresh_tokens')
+                ->whereIn('access_token_id', (clone $tokens)->select('id'))
                 ->update(['revoked' => true]);
         }
+
+        $tokens->update(['revoked' => true]);
     }
 }

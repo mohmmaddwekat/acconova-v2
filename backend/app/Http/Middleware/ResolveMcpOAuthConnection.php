@@ -26,6 +26,10 @@ final class ResolveMcpOAuthConnection
             throw new HttpException(401, 'OAuth authentication is required.');
         }
 
+        if ($user->banned_at !== null) {
+            throw new HttpException(403, 'This account has been suspended.');
+        }
+
         $publicId = trim((string) $request->route('connection'));
         $connection = DB::table('mcp_oauth_connections')
             ->where('public_id', $publicId)

@@ -39,30 +39,18 @@ class PasswordRecoveryTest extends TestCase
         );
     }
 
-    /**
-     * Return an explicit validation error when the submitted recovery email
-     * does not belong to an AccoNova account.
-     */
-    public function test_unknown_email_is_rejected(): void
+    public function test_unknown_email_returns_the_same_response_as_known_email(): void
     {
         Notification::fake();
+        $user = User::factory()->create();
 
-        $this->postJson(
-            '/api/forgot-password',
-            [
-                'email' => 'unknown@example.com',
-            ],
-        )
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors([
-                'email',
-            ])
-            ->assertJsonPath(
-                'errors.email.0',
-                'No AccoNova account was found with this email address.',
-            );
+        $known = $this->postJson('/api/forgot-password', ['email' => $user->email])->assertOk();
+        $unknown = $this->postJson('/api/forgot-password', ['email' => 'unknown@example.com'])->assertOk();
+        $throttled = $this->postJson('/api/forgot-password', ['email' => $user->email])->assertOk();
 
-        Notification::assertNothingSent();
+        $this->assertSame($known->json(), $unknown->json());
+        $this->assertSame($known->json(), $throttled->json());
+        Notification::assertSentToTimes($user, ResetPassword::class, 1);
     }
 
     /**

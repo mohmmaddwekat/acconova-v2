@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\Mcp\McpTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -57,9 +58,18 @@ class PlatformUserDetailTest extends TestCase
     {
         $subject = User::factory()->create(['password' => 'secret-pass-123']);
         $admin = $this->admin();
+        $organization = Organization::create(['name' => 'MCP workspace']);
+        $organization->users()->attach($subject->id, ['role' => 'owner']);
+        $token = app(McpTokenService::class)->create($organization->id, $subject->id, [
+            'name' => 'MCP key',
+            'kind' => 'agent',
+            'mode' => 'read',
+            'scopes' => ['*'],
+        ]);
 
         $this->actingAs($admin)->postJson("/admin/users/{$subject->id}/ban", ['reason' => 'Chargeback abuse'])->assertOk();
         $this->assertNotNull($subject->fresh()->banned_at);
+        $this->assertNotNull(DB::table('mcp_access_tokens')->where('id', $token['record']->id)->value('revoked_at'));
         $this->assertDatabaseHas('platform_audit_logs', ['action' => 'user.banned', 'subject' => $subject->email]);
 
         $this->app['auth']->forgetGuards();

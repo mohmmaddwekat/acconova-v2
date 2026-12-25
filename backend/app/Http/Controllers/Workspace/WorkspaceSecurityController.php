@@ -94,7 +94,12 @@ final class WorkspaceSecurityController extends Controller
         ]);
 
         $target = User::query()->findOrFail($membershipRecord->user_id);
-        $credential = $this->passwords->issueTemporaryPassword(
+        // Workspace membership does not confer ownership of a global account.
+        // Only the recipient of the password-reset email may change its password.
+        $status = Password::sendResetLink(['email' => $target->email]);
+
+        $this->passwords->audit(
+            event: 'password.recovery_requested',
             actor: $actor,
             target: $target,
             organizationId: $this->context->id(),
@@ -102,10 +107,9 @@ final class WorkspaceSecurityController extends Controller
         );
 
         return response()->json([
-            'ok' => true,
-            'user' => ['id' => $target->id, 'name' => $target->name, 'email' => $target->email],
-            ...$credential,
-        ]);
+            'ok' => $status === Password::RESET_LINK_SENT,
+            'message' => __($status),
+        ], $status === Password::RESET_LINK_SENT ? 200 : 422);
     }
 
     public function updateRole(Request $request, int $membership): JsonResponse

@@ -3,7 +3,7 @@
 #
 #   pre   check PHP, back up the database, switch maintenance mode on
 #   post  migrate, rebuild framework caches, restart queue workers
-#   up    switch maintenance mode off (always run last, even after a failure)
+#   up    switch maintenance mode off only after a successful deployment
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-$HOME/domains/acconova.net/acconova}"
@@ -28,13 +28,13 @@ env_value() {
 
 backup_database() {
     if [ ! -f vendor/autoload.php ]; then
-        echo "::warning::vendor/ is missing, database backup skipped"
-        return 0
+        echo "::error::vendor/ is missing, cannot back up the database; deploy stopped"
+        return 1
     fi
 
     if ! command -v mysqldump >/dev/null 2>&1; then
-        echo "::warning::mysqldump is not available on the server, database backup skipped"
-        return 0
+        echo "::error::mysqldump is unavailable, cannot back up the database; deploy stopped"
+        return 1
     fi
 
     mkdir -p "$BACKUP_DIR"
@@ -74,8 +74,8 @@ backup_database() {
 
 case "${1:-}" in
     pre)
-        "$PHP_BIN" -r 'exit(PHP_VERSION_ID >= 80300 ? 0 : 1);' || {
-            echo "::error::The server CLI PHP is $("$PHP_BIN" -r 'echo PHP_VERSION;'), the app needs 8.3 or newer"
+        "$PHP_BIN" -r 'exit(PHP_VERSION_ID >= 80401 ? 0 : 1);' || {
+            echo "::error::The server CLI PHP is $("$PHP_BIN" -r 'echo PHP_VERSION;'), the app needs 8.4.1 or newer"
             exit 1
         }
 
@@ -85,7 +85,7 @@ case "${1:-}" in
         }
 
         backup_database
-        artisan down --retry=60 || true
+        artisan down --retry=60
         ;;
 
     post)
@@ -101,7 +101,7 @@ case "${1:-}" in
         ;;
 
     up)
-        artisan up || true
+        artisan up
         ;;
 
     *)

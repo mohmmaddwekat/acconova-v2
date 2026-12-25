@@ -6,19 +6,25 @@ use App\Enums\OrganizationRole;
 use App\Models\Organization;
 use App\Models\User;
 use App\Tenancy\OrganizationAccess;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class SecurityManagementTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_owner_can_issue_temporary_password_and_target_must_change_it(): void
+    public function test_owner_can_request_recovery_without_changing_a_shared_account_password(): void
     {
+        Notification::fake();
         [$owner, $organization] = $this->workspaceUser(OrganizationRole::Owner);
         [$employee] = $this->workspaceUser(OrganizationRole::Employee, $organization);
+        $otherOrganization = Organization::create(['name' => 'Other workspace']);
+        $otherOrganization->users()->attach($employee->id, ['role' => 'owner']);
+        $originalPassword = $employee->password;
         $membershipId = $this->membershipId($employee, $organization);
 
         $response = $this
@@ -29,13 +35,13 @@ class SecurityManagementTest extends TestCase
                 ['current_password' => 'Password!12345'],
             );
 
-        $response->assertOk()->assertJsonStructure(['temporary_password', 'expires_at']);
-        $temporary = $response->json('temporary_password');
+        $response->assertOk()->assertJsonPath('ok', true)->assertJsonMissingPath('temporary_password');
+        Notification::assertSentTo($employee, ResetPassword::class);
 
         $employee->refresh();
-        $this->assertTrue($employee->must_change_password);
-        $this->assertTrue(Hash::check($temporary, $employee->password));
-        $this->assertNotNull($employee->temporary_password_expires_at);
+        $this->assertFalse((bool) $employee->must_change_password);
+        $this->assertSame($originalPassword, $employee->password);
+        $this->assertNull($employee->temporary_password_expires_at);
     }
 
     public function test_admin_cannot_reset_owner_or_another_admin(): void

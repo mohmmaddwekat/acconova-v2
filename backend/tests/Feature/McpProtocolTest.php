@@ -178,6 +178,15 @@ class McpProtocolTest extends TestCase
         $this->mcp($token['token'], 'ping')->assertForbidden();
     }
 
+    public function test_suspended_token_owner_cannot_use_mcp(): void
+    {
+        [$user, $organization] = $this->workspace();
+        $token = $this->token($organization, $user, 'read', ['*']);
+        $user->forceFill(['banned_at' => now()])->save();
+
+        $this->mcp($token['token'], 'ping')->assertForbidden();
+    }
+
     /** @return array{0: User, 1: Organization} */
     private function workspace(): array
     {

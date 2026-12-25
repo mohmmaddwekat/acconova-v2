@@ -3,11 +3,10 @@
 namespace App\Actions\Auth;
 
 use App\Models\User;
+use App\Services\Security\PasswordSecurityService;
 use Illuminate\Auth\Events\PasswordReset;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -49,20 +48,9 @@ class ResetUserPassword
                     'remember_token' => Str::random(60),
                 ])->save();
 
-                if (
-                    config('session.driver') === 'database'
-                    && Schema::hasTable((string) config('session.table', 'sessions'))
-                ) {
-                    DB::table((string) config('session.table', 'sessions'))
-                        ->where('user_id', $user->id)
-                        ->delete();
-                }
-
-                if (Schema::hasTable('oauth_access_tokens')) {
-                    DB::table('oauth_access_tokens')
-                        ->where('user_id', $user->id)
-                        ->update(['revoked' => true]);
-                }
+                $passwords = app(PasswordSecurityService::class);
+                $passwords->revokeSessions($user);
+                $passwords->revokePassportTokens($user);
 
                 event(new PasswordReset($user));
             },

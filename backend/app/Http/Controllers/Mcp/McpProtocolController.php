@@ -58,15 +58,23 @@ final class McpProtocolController extends Controller
                 default => -32603,
             };
 
-            return $this->error($id, $rpcCode, $exception->getMessage() ?: 'MCP request failed.');
+            if ($exception->getStatusCode() >= 500) {
+                report($exception);
+            }
+
+            return $this->error($id, $rpcCode, $rpcCode === -32603 ? 'Internal MCP error.' : ($exception->getMessage() ?: 'MCP request failed.'));
         } catch (\RuntimeException $exception) {
             if ($exception->getMessage() === 'METHOD_NOT_FOUND') {
                 return $this->error($id, -32601, 'Method not found.');
             }
 
+            report($exception);
+
             return $this->error($id, -32603, 'Internal MCP error.');
         } catch (\Throwable $exception) {
-            return $this->error($id, -32603, $exception->getMessage() ?: 'MCP request failed.');
+            report($exception);
+
+            return $this->error($id, -32603, 'Internal MCP error.');
         }
     }
 
