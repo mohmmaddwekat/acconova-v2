@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -70,7 +71,7 @@ export default function CreditPolicyScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const changed = KEYS.filter((k) => values[k] !== original[k]);
 

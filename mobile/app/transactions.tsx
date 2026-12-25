@@ -1,3 +1,4 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { MovementRow } from '../components/MovementRow';
@@ -68,10 +69,7 @@ export default function TransactionsScreen() {
     }
   }, [direction, search]);
 
-  useEffect(() => {
-    setLoading(true);
-    void load();
-  }, [load]);
+  useLoadOnChange(load, setLoading);
 
   return (
     <View style={styles.flex}>

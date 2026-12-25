@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../components/ui/Button';
@@ -103,7 +104,7 @@ export default function InvoiceDetailScreen() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   async function pay() {
     if (!doc) return;

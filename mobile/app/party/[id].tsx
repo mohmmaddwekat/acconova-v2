@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { PartyPricingPanel } from '../../components/PartyPricingPanel';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -66,7 +67,7 @@ export default function PartyDetailScreen() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const name = account ? account.party.company_name || account.party.name : 'الطرف';
   const aging = account?.aging;

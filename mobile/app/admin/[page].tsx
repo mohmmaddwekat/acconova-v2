@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Gradient } from '../../components/ui/Gradient';
@@ -221,7 +222,7 @@ export default function AdminPage() {
     }
   }, [config]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const visible = useMemo(() => (view?.items ?? []).filter((i) => filter === 'all' || !i.filter || i.filter === filter), [view, filter]);
 

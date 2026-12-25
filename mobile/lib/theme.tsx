@@ -51,8 +51,7 @@ export function useTheme() {
 }
 
 /** Builds a screen's styles from the active palette; rebuilt only when the theme changes. */
-export function useStyles<T>(factory: () => T): T {
+export function useStyles<T>(factory: (mode: ThemeMode) => T): T {
   const { mode } = useTheme();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(factory, [mode]);
+  return useMemo(() => factory(mode), [mode, factory]);
 }

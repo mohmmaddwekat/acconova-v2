@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack, router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Gradient } from '../components/ui/Gradient';
@@ -70,7 +71,7 @@ export default function AnomaliesScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const warnings = items.filter((i) => i.severity === 'warning' || i.severity === 'critical').length;
 

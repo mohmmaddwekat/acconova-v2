@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from 'react-native';
 import { Button } from '../components/ui/Button';
 import { DateField } from '../components/ui/DateField';
@@ -82,7 +83,7 @@ export default function TaxesScreen() {
     }
   }, [toast]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const open = obligations.filter((o) => o.status !== 'paid' && o.status !== 'cancelled');
   const totalDue = open.reduce((s, o) => s + Number(o.balance_due), 0);

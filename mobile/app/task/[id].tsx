@@ -1,3 +1,4 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -58,7 +59,7 @@ export default function TaskDetailScreen() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   useEffect(() => {
     api

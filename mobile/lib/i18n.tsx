@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { I18nManager } from 'react-native';
 import { EN, EN_PATTERNS } from './en';
 
@@ -66,19 +66,23 @@ const I18nContext = createContext<I18nContextValue>({
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreferenceState] = useState<LanguagePreference>('ar');
-  const [needsRestart, setNeedsRestart] = useState(false);
+  const [selection, setSelection] = useState<{ preference: LanguagePreference; language: Language }>({ preference: 'ar', language: 'ar' });
+  const { preference, language } = selection;
+  const needsRestart = I18nManager.isRTL !== (language === 'ar');
+
+  const selectPreference = useCallback((next: LanguagePreference) => {
+    const nextLanguage = next === 'system' ? deviceLanguage() : next;
+    currentLanguage = nextLanguage;
+    setSelection({ preference: next, language: nextLanguage });
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
       .then((saved) => {
-        if (saved === 'ar' || saved === 'en' || saved === 'system') setPreferenceState(saved);
+        if (saved === 'ar' || saved === 'en' || saved === 'system') selectPreference(saved);
       })
       .catch(() => {});
-  }, []);
-
-  const language: Language = preference === 'system' ? deviceLanguage() : preference;
-  currentLanguage = language;
+  }, [selectPreference]);
 
   useEffect(() => {
     const wantRTL = language === 'ar';
@@ -90,9 +94,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         I18nManager.forceRTL(wantRTL);
         requestedRTL = wantRTL;
       }
-      setNeedsRestart(true);
-    } else {
-      setNeedsRestart(false);
     }
   }, [language]);
 
@@ -102,11 +103,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       preference,
       needsRestart,
       setPreference: (next) => {
-        setPreferenceState(next);
+        selectPreference(next);
         AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {});
       },
     }),
-    [language, preference, needsRestart],
+    [language, preference, needsRestart, selectPreference],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

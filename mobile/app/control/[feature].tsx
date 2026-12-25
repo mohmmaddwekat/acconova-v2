@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { autoRow, extract, formatScalar, humanKey } from '../../components/ResourceScreen';
 import { Button } from '../../components/ui/Button';
@@ -98,7 +99,7 @@ export default function ControlFeatureScreen() {
     }
   }, [feature]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   if (!config) return <EmptyState icon="alertCircle" title="الصفحة غير موجودة" />;
 

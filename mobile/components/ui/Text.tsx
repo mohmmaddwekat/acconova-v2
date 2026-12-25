@@ -1,8 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text as RNText, TextProps } from 'react-native';
 import { Colors } from '../../constants/theme';
-import { t } from '../../lib/i18n';
-import { useI18n } from '../../lib/i18n';
+import { t, useI18n } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
 
 function translateNode(node: React.ReactNode): React.ReactNode {

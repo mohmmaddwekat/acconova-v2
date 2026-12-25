@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { getUser, login, logout, type User } from './auth';
+import { useLoadOnChange } from './useLoadOnChange';
 
 type Session = {
   user: User | null;
@@ -22,7 +23,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     catch { setError('تعذّر استعادة الجلسة. تحقق من الاتصال وحاول مرة أخرى.'); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { void restore(); }, [restore]);
+  useLoadOnChange(restore);
 
   return <SessionContext.Provider value={{ user, loading, error, restore,
     signIn: async (email, password) => { setUser((await login(email.trim(), password)).user); },
