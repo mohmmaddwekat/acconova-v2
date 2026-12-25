@@ -122,13 +122,18 @@ final class PlatformAdminController extends Controller
     /** @return list<array<string, mixed>> */
     private function organizations(): array
     {
-        $billing = BillingAccount::query()->get()->keyBy('organization_id');
-
-        return Organization::query()
+        $organizations = Organization::query()
             ->withCount('memberships')
             ->latest('id')
             ->limit(100)
+            ->get();
+
+        $billing = BillingAccount::query()
+            ->whereIn('organization_id', $organizations->modelKeys())
             ->get()
+            ->keyBy('organization_id');
+
+        return $organizations
             ->map(function (Organization $organization) use ($billing): array {
                 $account = $billing->get($organization->id);
 

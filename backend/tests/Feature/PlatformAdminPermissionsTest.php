@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\BillingAccount;
 use App\Models\MarketingContactMessage;
+use App\Models\Organization;
 use App\Models\User;
 use App\Services\Platform\PlatformAdminFeed;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,6 +41,29 @@ class PlatformAdminPermissionsTest extends TestCase
     public function test_admin_without_restrictions_keeps_full_access(): void
     {
         $this->actingAs($this->admin(null))->get('/admin/team')->assertOk();
+    }
+
+    public function test_organizations_list_preserves_recent_workspace_order_and_billing_details(): void
+    {
+        for ($index = 0; $index <= 100; $index++) {
+            $organization = Organization::create(['name' => 'Workspace '.$index]);
+        }
+
+        BillingAccount::query()->create([
+            'organization_id' => $organization->id,
+            'billing_source' => 'manual',
+            'plan_key' => 'starter',
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($this->admin(null))->get('/admin/organizations')->assertOk()->assertInertia(
+            fn ($page) => $page->component('Admin/Platform')
+                ->has('organizations', 100)
+                ->where('organizations.0.name', 'Workspace 100')
+                ->where('organizations.0.plan', 'starter')
+                ->where('organizations.0.subscription_status', 'active')
+                ->where('organizations.99.name', 'Workspace 1'),
+        );
     }
 
     public function test_restricted_admin_only_opens_allowed_sections(): void
