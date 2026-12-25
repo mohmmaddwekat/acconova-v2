@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Workspace;
 
 use App\Enums\OrganizationRole;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Workspace\IndexWorkspaceNotificationRequest;
 use App\Http\Resources\WorkspaceNotificationResource;
 use App\Models\WorkspaceNotification;
 use App\Services\Notifications\ContractReminders;
@@ -15,7 +16,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Validation\Rule;
 
 class WorkspaceNotificationController extends Controller
 {
@@ -83,10 +83,9 @@ class WorkspaceNotificationController extends Controller
         return $query;
     }
 
-    public function index(Request $request, NotificationCenter $center): AnonymousResourceCollection
+    public function index(IndexWorkspaceNotificationRequest $request, NotificationCenter $center): AnonymousResourceCollection
     {
-        $data = $request->validate(['page' => ['sometimes', 'integer', 'min:1'], 'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'], 'unread' => ['sometimes', 'boolean'],
-            'category' => ['nullable', Rule::in(['stock', 'payments', 'activity', 'messages', 'product', ContractReminders::CATEGORY])]]);
+        $data = $request->validated();
         $center->syncDue(app(TenantContext::class)->id());
 
         return WorkspaceNotificationResource::collection($this->query($request)

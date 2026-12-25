@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\JsonResponse;
@@ -61,20 +60,7 @@ class EmailVerificationController extends Controller
      */
     private function destination(User $user): string
     {
-        $hasOrganization = Organization::query()
-            ->whereHas(
-                'users',
-                /**
-                 * Restrict the organization lookup to the verified user.
-                 */
-                fn ($query) => $query->where(
-                    'users.id',
-                    $user->id,
-                ),
-            )
-            ->exists();
-
-        return $hasOrganization
+        return $user->organizations()->exists()
             ? '/app'
             : '/onboarding/workspace';
     }

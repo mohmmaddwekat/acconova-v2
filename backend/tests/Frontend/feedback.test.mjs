@@ -148,7 +148,7 @@ test('browser dialogs are confined to the necessary synchronous safety boundarie
                     ? (callee.computed ? callee.property.value : callee.property.name) : null;
             if (method !== 'alert' && method !== 'confirm') return;
             const owner = ancestors.findLast(ancestor => ancestor.type === 'FunctionDeclaration');
-            const allowed = file === 'lib/confirmation.ts' && owner?.id?.name ===
+            const allowed = file.replaceAll('\\', '/') === 'lib/confirmation.ts' && owner?.id?.name ===
                 (method === 'confirm' ? 'confirmBeforeNavigationOrDraftRestore' : 'acknowledgePartialSave');
             assert.ok(allowed, `${file}: browser ${method}`);
         });

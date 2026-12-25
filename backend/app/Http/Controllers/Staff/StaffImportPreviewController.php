@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Staff;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Staff\StaffImportFileRequest;
 use App\Support\StaffImportWorksheetInspector;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -21,15 +22,9 @@ class StaffImportPreviewController extends Controller
     private const SAMPLE_SCAN_ROWS = 200;
 
     public function __invoke(
-        Request $request,
+        StaffImportFileRequest $request,
         StaffImportWorksheetInspector $worksheetInspector,
     ): JsonResponse {
-        abort_unless(StaffController::allowed('staff.import'), 403);
-
-        $request->validate([
-            'file' => ['required', 'file', 'max:20480', 'mimes:csv,txt,xls,xlsx'],
-        ]);
-
         $file = $request->file('file');
         $extension = strtolower($file->getClientOriginalExtension());
         $token = Str::uuid()->toString().'.'.$extension;

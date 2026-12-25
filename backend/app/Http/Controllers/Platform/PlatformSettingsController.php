@@ -3,25 +3,19 @@
 namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Platform\AnnouncementPlatformSettingsRequest;
+use App\Http\Requests\Platform\TeamDefaultsPlatformSettingsRequest;
 use App\Models\PlatformSetting;
 use App\Services\Platform\PlatformAnnouncement;
 use App\Services\Platform\PlatformAudit;
 use App\Services\Platform\PlatformTeamDefaults;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 final class PlatformSettingsController extends Controller
 {
-    public function announcement(Request $request): JsonResponse
+    public function announcement(AnnouncementPlatformSettingsRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'enabled' => ['required', 'boolean'],
-            'message_ar' => ['nullable', 'string', 'max:300'],
-            'message_en' => ['nullable', 'string', 'max:300'],
-            'level' => ['required', Rule::in(PlatformAnnouncement::LEVELS)],
-            'expires_at' => ['nullable', 'date', 'after:now'],
-        ]);
+        $data = $request->validated();
 
         abort_if(
             $data['enabled'] && blank($data['message_ar'] ?? null) && blank($data['message_en'] ?? null),
@@ -42,13 +36,9 @@ final class PlatformSettingsController extends Controller
         return response()->json(['ok' => true, 'announcement' => PlatformAnnouncement::settings()]);
     }
 
-    public function teamDefaults(Request $request): JsonResponse
+    public function teamDefaults(TeamDefaultsPlatformSettingsRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'commission_rate' => ['required', 'numeric', 'min:0', 'max:100'],
-            'commission_months' => ['nullable', 'integer', 'min:1', 'max:120'],
-            'currency' => ['required', 'string', 'size:3'],
-        ]);
+        $data = $request->validated();
 
         PlatformSetting::write([
             'team.commission_rate' => $data['commission_rate'],

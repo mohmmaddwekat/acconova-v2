@@ -3,67 +3,41 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Reports\ActualCashFlowPageRequest;
+use App\Http\Requests\Reports\ActualCashFlowRequest;
 use App\Services\Reports\ActualCashFlowService;
-use App\Services\Workspace\WorkspaceFeaturePermissions;
+use App\Services\Reports\ReportCsv;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class ActualCashFlowController extends Controller
 {
-    public function page(Request $request): Response
+    public function page(ActualCashFlowPageRequest $request): Response
     {
-        $this->authorizeReport($request);
-
         return Inertia::render('Reports/ActualCashFlow');
     }
 
-    public function index(Request $request, ActualCashFlowService $service): JsonResponse
+    public function index(ActualCashFlowRequest $request, ActualCashFlowService $service): JsonResponse
     {
-        $this->authorizeReport($request);
-
-        return response()->json(['data' => $service->summarize(app(TenantContext::class)->id(), $this->filters($request))]);
+        return response()->json(['data' => $service->summarize(app(TenantContext::class)->id(), $request->validated())]);
     }
 
-    public function export(Request $request, ActualCashFlowService $service): StreamedResponse
+    public function export(ActualCashFlowRequest $request, ActualCashFlowService $service): StreamedResponse
     {
-        $this->authorizeReport($request);
-        $filters = $this->filters($request);
-        $stream = tmpfile();
-        abort_unless($stream, 503);
-        fwrite($stream, "\xEF\xBB\xBF");
+        $filters = $request->validated();
         $ar = app()->getLocale() === 'ar';
-        fputcsv($stream, $ar ? ['السند', 'تاريخ التقرير', 'تاريخ السند', 'العملة', 'المبلغ', 'الاتجاه', 'الفرع', 'الفئة', 'التصنيف', 'وسيلة الدفع', 'القناة', 'الدليل', 'سبب الاستبعاد', 'تاريخ البنك', 'تاريخ التسوية'] : ['Voucher', 'Report date', 'Voucher date', 'Currency', 'Amount', 'Direction', 'Branch', 'Category', 'Classification', 'Method', 'Channel', 'Evidence', 'Exclusion reason', 'Bank date', 'Settlement date'], ',', '"', '');
-        $safe = fn ($value) => is_string($value) && preg_match('/^[\s\x00-\x20]*[=+\-@]/u', $value) ? "'".$value : $value;
-        foreach ($service->rows(app(TenantContext::class)->id(), $filters) as $r) {
-            fputcsv($stream, array_map($safe, [$r['number'], $r['date'], $r['voucher_date'], $r['currency'], $r['amount'], $r['direction'], $r['branch'], $r['category'], $r['class'], $r['method'], $r['channel'], $r['evidence'], $r['excluded_reason'], $r['bank_date'], $r['settled_on']]), ',', '"', '');
-        }
-        rewind($stream);
+        $header = $ar
+            ? ['السند', 'تاريخ التقرير', 'تاريخ السند', 'العملة', 'المبلغ', 'الاتجاه', 'الفرع', 'الفئة', 'التصنيف', 'وسيلة الدفع', 'القناة', 'الدليل', 'سبب الاستبعاد', 'تاريخ البنك', 'تاريخ التسوية']
+            : ['Voucher', 'Report date', 'Voucher date', 'Currency', 'Amount', 'Direction', 'Branch', 'Category', 'Classification', 'Method', 'Channel', 'Evidence', 'Exclusion reason', 'Bank date', 'Settlement date'];
+        $rows = (function () use ($service, $filters) {
+            foreach ($service->rows(app(TenantContext::class)->id(), $filters) as $r) {
+                yield [$r['number'], $r['date'], $r['voucher_date'], $r['currency'], $r['amount'], $r['direction'], $r['branch'], $r['category'], $r['class'], $r['method'], $r['channel'], $r['evidence'], $r['excluded_reason'], $r['bank_date'], $r['settled_on']];
+            }
+        })();
 
-        return response()->streamDownload(function () use ($stream): void {
-            fpassthru($stream);
-            fclose($stream);
-        }, 'actual-cash-flow-'.$filters['from'].'-'.$filters['to'].'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
-    }
-
-    private function filters(Request $request): array
-    {
-        return $request->validate([
-            'from' => ['required', 'date_format:Y-m-d'],
-            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:today'],
-            'currency' => ['nullable', 'regex:/^[A-Z]{3}$/'],
-            'branch' => ['nullable', 'string', 'max:120'],
-        ]);
-    }
-
-    private function authorizeReport(Request $request): void
-    {
-        WorkspaceFeaturePermissions::authorize($request->user(), 'reports.actual_cash_flow.view');
-        WorkspaceFeaturePermissions::authorize($request->user(), 'reports.view');
-        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.cash.view');
-        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.reconciliation.view');
+        return ReportCsv::download('actual-cash-flow-'.$filters['from'].'-'.$filters['to'].'.csv', $header, $rows);
     }
 }

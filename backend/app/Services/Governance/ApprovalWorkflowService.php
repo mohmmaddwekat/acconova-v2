@@ -5,7 +5,6 @@ namespace App\Services\Governance;
 use App\Exceptions\SafeValidationException;
 use App\Models\CashMovement;
 use App\Models\FinancialDocument;
-use App\Services\Notifications\NotificationRuleService;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -54,7 +53,7 @@ class ApprovalWorkflowService
         }
 
         $documentFingerprint =
-            $this->documentFingerprint(
+            app(ApprovalFingerprints::class)->documentFingerprint(
                 $document,
             );
 
@@ -129,7 +128,7 @@ class ApprovalWorkflowService
 
             if (
                 $actual === null
-                || ! $this->ruleMatches(
+                || ! app(ApprovalReviewerNotifier::class)->ruleMatches(
                     $actual,
                     (string) $rule->operator,
                     (string) $rule->threshold,
@@ -208,7 +207,7 @@ class ApprovalWorkflowService
 
         $requirements = [];
         $fingerprint =
-            $this->movementFingerprint(
+            app(ApprovalFingerprints::class)->movementFingerprint(
                 $movement,
             );
 
@@ -262,7 +261,7 @@ class ApprovalWorkflowService
 
             if (
                 $actual === null
-                || ! $this->ruleMatches(
+                || ! app(ApprovalReviewerNotifier::class)->ruleMatches(
                     $actual,
                     (string) $rule->operator,
                     (string) $rule->threshold,
@@ -454,7 +453,7 @@ class ApprovalWorkflowService
                 'updated_at' => now(),
             ]);
 
-        $this->notifyReviewers(
+        app(ApprovalReviewerNotifier::class)->notifyReviewers(
             $organizationId,
             $id,
             $reason,
@@ -463,238 +462,6 @@ class ApprovalWorkflowService
         );
 
         return $id;
-    }
-
-    /**
-     * @param  array<string, mixed>  $snapshot
-     */
-    private function notifyReviewers(
-        int $organizationId,
-        int $approvalId,
-        string $reason,
-        int $requesterId,
-        array $snapshot,
-    ): void {
-        $reviewers = DB::table('memberships as memberships')
-            ->leftJoin(
-                'workspace_roles as workspace_roles',
-                'workspace_roles.id',
-                '=',
-                'memberships.workspace_role_id',
-            )
-            ->where(
-                'memberships.organization_id',
-                $organizationId,
-            )
-            ->where(
-                'memberships.user_id',
-                '!=',
-                $requesterId,
-            )
-            ->get([
-                'memberships.user_id',
-                'memberships.role',
-                'workspace_roles.permissions',
-                'workspace_roles.is_custom',
-            ])
-            ->filter(function ($membership): bool {
-                if (
-                    in_array(
-                        $membership->role,
-                        [
-                            'owner',
-                            'admin',
-                            'manager',
-                        ],
-                        true,
-                    )
-                ) {
-                    return true;
-                }
-
-                if (! $membership->is_custom) {
-                    return false;
-                }
-
-                $permissions =
-                    $membership->permissions
-                        ? json_decode(
-                            $membership->permissions,
-                            true,
-                        )
-                        : [];
-
-                return is_array(
-                    $permissions,
-                )
-                    && in_array(
-                        'finance.approvals.review',
-                        $permissions,
-                        true,
-                    );
-            })
-            ->pluck('user_id')
-            ->unique()
-            ->values();
-
-        foreach ($reviewers as $userId) {
-            $data = [
-                'name' => 'Approval required',
-                'detail' => $reason,
-                'invoice_total' => $snapshot['total']
-                    ?? (
-                        ($snapshot['field'] ?? null) === 'total'
-                            ? ($snapshot['actual'] ?? null)
-                            : null
-                    ),
-                'amount_value' => $snapshot['amount']
-                    ?? (
-                        ($snapshot['field'] ?? null) === 'amount'
-                            ? ($snapshot['actual'] ?? null)
-                            : null
-                    ),
-            ];
-
-            if (! app(NotificationRuleService::class)->allows(
-                $organizationId,
-                (int) $userId,
-                'approval_required',
-                'activity',
-                $data,
-            )) {
-                continue;
-            }
-
-            DB::table('workspace_notifications')
-                ->insertOrIgnore([
-                    'organization_id' => $organizationId,
-                    'user_id' => $userId,
-                    'event_key' => 'approval-required:'.$approvalId.':'.$userId,
-                    'kind' => 'approval_required',
-                    'category' => 'activity',
-                    'data' => json_encode(
-                        $data,
-                        JSON_THROW_ON_ERROR,
-                    ),
-                    'url' => '/app/finance/approvals',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-        }
-    }
-
-    private function ruleMatches(
-        float|string $actual,
-        string $operator,
-        string $threshold,
-    ): bool {
-        if (
-            is_string($actual)
-            && ! is_numeric($actual)
-        ) {
-            return $operator === 'eq'
-                && mb_strtolower($actual)
-                    === mb_strtolower($threshold);
-        }
-
-        if (! is_numeric($threshold)) {
-            return false;
-        }
-
-        $left = (float) $actual;
-        $right = (float) $threshold;
-
-        return match ($operator) {
-            'gte' => $left >= $right,
-            'gt' => $left > $right,
-            'lte' => $left <= $right,
-            'lt' => $left < $right,
-            'eq' => abs($left - $right) < 0.00005,
-            default => false,
-        };
-    }
-
-    private function documentFingerprint(
-        FinancialDocument $document,
-    ): string {
-        $document->loadMissing('lines');
-
-        $lines = $document->lines
-            ->sortBy('position')
-            ->values()
-            ->map(
-                fn ($line): array => [
-                    'product_id' => $line->product_id,
-                    'warehouse_id' => $line->warehouse_id,
-                    'description' => $line->description,
-                    'quantity' => $line->quantity,
-                    'unit_price' => $line->unit_price,
-                    'discount_type' => $line->discount_type,
-                    'discount_value' => $line->discount_value,
-                    'tax_rate' => $line->tax_rate,
-                    'line_total' => $line->line_total,
-                ],
-            )
-            ->all();
-
-        return hash(
-            'sha256',
-            json_encode(
-                [
-                    'party_id' => $document->party_id,
-                    'kind' => $document->kind,
-                    'issue_date' => $document->issue_date?->format('Y-m-d'),
-                    'due_date' => $document->due_date?->format('Y-m-d'),
-                    'currency' => $document->currency,
-                    'exchange_rate' => $document->exchange_rate,
-                    'shipping_total' => $document->shipping_total,
-                    'total' => $document->total,
-                    'lines' => $lines,
-                ],
-                JSON_THROW_ON_ERROR,
-            ),
-        );
-    }
-
-    private function movementFingerprint(
-        CashMovement $movement,
-    ): string {
-        $movement->loadMissing(
-            'allocations',
-        );
-
-        $allocations = $movement->allocations
-            ->sortBy('financial_document_id')
-            ->values()
-            ->map(
-                fn ($allocation): array => [
-                    'financial_document_id' => $allocation->financial_document_id,
-                    'amount' => $allocation->amount,
-                ],
-            )
-            ->all();
-
-        return hash(
-            'sha256',
-            json_encode(
-                [
-                    'party_id' => $movement->party_id,
-                    'direction' => $movement->direction,
-                    'category' => $movement->category,
-                    'amount' => $movement->amount,
-                    'currency' => $movement->currency,
-                    'movement_date' => $movement->movement_date?->format('Y-m-d'),
-                    'method' => $movement->method,
-                    'account_label' => $movement->account_label,
-                    'reference' => $movement->reference,
-                    'check_number' => $movement->check_number,
-                    'check_bank' => $movement->check_bank,
-                    'check_due_date' => $movement->check_due_date?->format('Y-m-d'),
-                    'allocations' => $allocations,
-                ],
-                JSON_THROW_ON_ERROR,
-            ),
-        );
     }
 
     /**

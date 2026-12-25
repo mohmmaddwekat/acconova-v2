@@ -6,11 +6,13 @@ use App\Enums\OrganizationRole;
 use App\Models\Department;
 use App\Models\Organization;
 use App\Models\StaffMember;
+use App\Models\Task;
 use App\Models\User;
 use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -655,5 +657,73 @@ class TaskManagementTest extends TestCase
                 .$attachmentId,
             )
             ->assertOk();
+    }
+
+    public function test_task_comments_and_checklist_subtasks_can_be_added_and_toggled(): void
+    {
+        $this->workspace();
+
+        $projectId = $this->postJson('/api/task-management/projects', ['name' => 'Collaboration project', 'color' => 'blue'])->assertCreated()->json('project.id');
+
+        $taskId = $this->postJson('/api/task-management/tasks', [
+            'title' => 'Collaboration task',
+            'project_id' => $projectId,
+            'status' => 'idea',
+            'priority' => 'medium',
+            'assignees' => [],
+            'checklist' => [],
+            'tags' => [],
+            'progress' => 0,
+            'starts_on' => '2026-09-20',
+            'due_on' => '2026-09-21',
+            'estimated_hours' => 1,
+            'visibility' => 'workspace',
+        ])->assertCreated()->json('task.id');
+
+        $this->postJson('/api/task-management/tasks/'.$taskId.'/comments', ['body' => ''])->assertUnprocessable();
+        $commentId = $this->postJson('/api/task-management/tasks/'.$taskId.'/comments', ['body' => 'Looks good'])->assertCreated()->json('id');
+        $this->assertDatabaseHas('task_comments', ['id' => $commentId, 'task_id' => $taskId, 'body' => 'Looks good']);
+
+        $subtaskId = $this->postJson('/api/task-management/tasks/'.$taskId.'/subtasks', ['title' => 'First step'])->assertCreated()->json('id');
+        $this->assertDatabaseHas('task_subtasks', ['id' => $subtaskId, 'position' => 1, 'is_completed' => false]);
+
+        $this->patchJson('/api/task-management/tasks/'.$taskId.'/subtasks/'.$subtaskId)->assertOk();
+        $this->assertDatabaseHas('task_subtasks', ['id' => $subtaskId, 'is_completed' => true]);
+        $this->patchJson('/api/task-management/tasks/'.$taskId.'/subtasks/999999')->assertNotFound();
+    }
+
+    public function test_deleting_a_task_archives_it_without_destroying_history(): void
+    {
+        $this->workspace();
+
+        $projectId = $this
+            ->postJson('/api/task-management/projects', ['name' => 'Archive project', 'color' => 'blue'])
+            ->assertCreated()
+            ->json('project.id');
+
+        $taskId = $this
+            ->postJson('/api/task-management/tasks', [
+                'title' => 'Task to archive',
+                'project_id' => $projectId,
+                'status' => 'idea',
+                'priority' => 'medium',
+                'assignees' => [],
+                'checklist' => [],
+                'tags' => [],
+                'progress' => 0,
+                'starts_on' => '2026-09-20',
+                'due_on' => '2026-09-22',
+                'estimated_hours' => 1,
+                'visibility' => 'workspace',
+            ])
+            ->assertCreated()
+            ->json('task.id');
+
+        $this
+            ->deleteJson("/api/task-management/tasks/{$taskId}")
+            ->assertOk()
+            ->assertJsonPath('archived', true);
+
+        $this->assertNotNull(DB::table((new Task)->getTable())->where('id', $taskId)->value('archived_at'));
     }
 }

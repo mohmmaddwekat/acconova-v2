@@ -2,209 +2,114 @@
 
 namespace App\Http\Controllers\Billing;
 
+use App\Actions\Billing\PurchaseBillingAddon;
+use App\Actions\Billing\StartAiCreditPurchase;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Billing\CancelSubscriptionRequest;
+use App\Http\Requests\Billing\CreateReferralRequest;
+use App\Http\Requests\Billing\ManageBillingRequest;
+use App\Http\Requests\Billing\PauseSubscriptionRequest;
+use App\Http\Requests\Billing\PurchaseAddonRequest;
+use App\Http\Requests\Billing\PurchaseAiCreditsRequest;
+use App\Http\Requests\Billing\RedeemOfferRequest;
+use App\Http\Requests\Billing\SetPaymentMethodRequest;
+use App\Http\Requests\Billing\SetSpendCapRequest;
+use App\Http\Requests\Billing\ViewBillingRequest;
 use App\Models\BillingInvoice;
-use App\Services\Billing\AiCreditService;
-use App\Services\Billing\BillingAddonService;
-use App\Services\Billing\BillingFlowException;
+use App\Services\Billing\BillingActionResponder;
 use App\Services\Billing\BillingGrowthService;
 use App\Services\Billing\BillingPaymentPreference;
-use App\Services\Workspace\WorkspaceFeaturePermissions;
+use App\Services\Billing\InvoiceHtmlResponse;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Validation\Rule;
-use Throwable;
 
+/**
+ * Subscription growth tools: add-ons, AI credits, trial, pause, cancel, spend cap and referrals.
+ */
 final class BillingGrowthController extends Controller
 {
-    public function show(Request $request, BillingGrowthService $growth): JsonResponse
-    {
-        $this->authorizeView($request);
+    public function __construct(
+        private TenantContext $tenant,
+        private BillingActionResponder $responder,
+    ) {}
 
-        return response()->json([
-            'data' => $growth->snapshot(app(TenantContext::class)->organization()),
-        ]);
+    public function show(ViewBillingRequest $request, BillingGrowthService $growth): JsonResponse
+    {
+        return response()->json(['data' => $growth->snapshot($this->tenant->organization())]);
     }
 
-    public function purchaseAddon(Request $request, BillingAddonService $addons): JsonResponse
+    public function purchaseAddon(PurchaseAddonRequest $request, PurchaseBillingAddon $action): JsonResponse
     {
-        $this->authorizeManage($request);
-        $keys = array_keys((array) config('billing_growth.addons', []));
-        $data = $request->validate([
-            'addon' => ['required', 'string', Rule::in($keys)],
-            'quantity' => ['nullable', 'integer', 'min:1', 'max:10000'],
-            'target_quantity' => ['nullable', 'integer', 'min:0', 'max:10000'],
-        ]);
-
-        try {
-            $organization = app(TenantContext::class)->organization();
-
-            if ($addons->usesManualBilling($organization)) {
-                $current = (int) ($addons->activeForOrganization((int) $organization->id)[(string) $data['addon']]['quantity'] ?? 0);
-                $target = isset($data['target_quantity'])
-                    ? (int) $data['target_quantity']
-                    : $current + (int) ($data['quantity'] ?? 1);
-
-                return response()->json(['data' => $addons->requestManual(
-                    $organization,
-                    (string) $data['addon'],
-                    $target,
-                    $request->user()?->id,
-                )]);
-            }
-
-            if (! $addons->hasSubscription($organization)) {
-                return response()->json([
-                    'message' => 'Subscribe to a plan before adding extra seats or storage.',
-                    'code' => 'ADDON_REQUIRES_SUBSCRIPTION',
-                ], 422);
-            }
-
-            $result = isset($data['target_quantity'])
-                ? $addons->setQuantity(
-                    $organization,
-                    (string) $data['addon'],
-                    (int) $data['target_quantity'],
-                )
-                : $addons->purchase(
-                    $organization,
-                    (string) $data['addon'],
-                    (int) ($data['quantity'] ?? 1),
-                );
-
-            return response()->json(['data' => $result]);
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return response()->json([
-                'message' => $exception->getMessage() !== ''
-                    ? $exception->getMessage()
-                    : 'Could not update the add-on.',
-                'code' => 'BILLING_ADDON_PURCHASE_FAILED',
-            ], 422);
-        }
+        return $this->responder->respond(
+            fn () => ['data' => $action->execute($this->tenant->organization(), $request->user(), $request->validated())],
+            'BILLING_ADDON_PURCHASE_FAILED',
+            'Could not update the add-on.',
+        );
     }
 
-    public function setPaymentMethod(Request $request, BillingPaymentPreference $preference): JsonResponse
+    public function setPaymentMethod(SetPaymentMethodRequest $request, BillingPaymentPreference $preference): JsonResponse
     {
-        $this->authorizeManage($request);
-        $data = $request->validate(['method' => ['required', Rule::in(['card', 'manual'])]]);
-        $organization = app(TenantContext::class)->organization();
+        $organization = $this->tenant->organization();
 
-        try {
-            $preference->set($organization, (string) $data['method']);
-        } catch (BillingFlowException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => $exception->errorCode,
-            ], 422);
-        } catch (Throwable $exception) {
-            report($exception);
+        return $this->responder->respond(
+            function () use ($request, $preference, $organization): array {
+                $preference->set($organization, (string) $request->validated('method'));
 
-            return response()->json([
-                'message' => 'The payment method was not changed because the card provider could not be updated.',
-                'code' => 'PAYMENT_SWITCH_FAILED',
-            ], 422);
-        }
-
-        return response()->json(['data' => ['method' => $preference->current($organization)]]);
+                return ['data' => ['method' => $preference->current($organization)]];
+            },
+            'PAYMENT_SWITCH_FAILED',
+            'The payment method was not changed because the card provider could not be updated.',
+            showMessage: false,
+        );
     }
 
-    public function purchaseAiCredits(Request $request, AiCreditService $credits): JsonResponse
+    public function purchaseAiCredits(PurchaseAiCreditsRequest $request, StartAiCreditPurchase $action): JsonResponse
     {
-        $this->authorizeManage($request);
-        $data = $request->validate([
-            'amount_minor' => ['required', 'integer', 'min:100', 'max:10000000'],
-            'auto_recharge' => ['required', 'boolean'],
-            'threshold_tokens' => ['required', 'integer', 'min:1', 'max:1000000000'],
-        ]);
-
-        try {
-            $organization = app(TenantContext::class)->organization();
-
-            if (app(BillingAddonService::class)->usesManualBilling($organization)) {
-                return response()->json(['data' => $credits->requestManual(
-                    $organization,
-                    (int) $data['amount_minor'],
-                    $request->user()?->id,
-                )]);
-            }
-
-            return response()->json([
-                'data' => $credits->checkout(
-                    app(TenantContext::class)->organization(),
-                    (int) $data['amount_minor'],
-                    (bool) $data['auto_recharge'],
-                    (int) $data['threshold_tokens'],
-                ),
-            ]);
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return response()->json([
-                'message' => $exception->getMessage() !== ''
-                    ? $exception->getMessage()
-                    : 'Could not start AI credit checkout.',
-                'code' => 'AI_CREDIT_CHECKOUT_FAILED',
-            ], 422);
-        }
+        return $this->responder->respond(
+            fn () => ['data' => $action->execute($this->tenant->organization(), $request->user(), $request->validated())],
+            'AI_CREDIT_CHECKOUT_FAILED',
+            'Could not start AI credit checkout.',
+            refusals: false,
+        );
     }
 
-    public function extendTrial(Request $request, BillingGrowthService $growth): JsonResponse
+    public function extendTrial(ManageBillingRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-
-        return $this->run(fn () => $growth->requestTrialExtension(app(TenantContext::class)->organization()));
+        return $this->subscriptionChange(fn () => $growth->requestTrialExtension($this->tenant->organization()));
     }
 
-    public function cancel(Request $request, BillingGrowthService $growth): JsonResponse
+    public function cancel(CancelSubscriptionRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-        $data = $request->validate([
-            'reason' => ['required', 'string', Rule::in(['too_expensive', 'not_using', 'missing_feature', 'temporary', 'other'])],
-            'feedback' => ['nullable', 'string', 'max:1000'],
-        ]);
+        $data = $request->validated();
 
-        return $this->run(fn () => $growth->scheduleCancellation(
-            app(TenantContext::class)->organization(),
+        return $this->subscriptionChange(fn () => $growth->scheduleCancellation(
+            $this->tenant->organization(),
             (string) $data['reason'],
             isset($data['feedback']) ? (string) $data['feedback'] : null,
         ));
     }
 
-    public function resumeRenewal(Request $request, BillingGrowthService $growth): JsonResponse
+    public function resumeRenewal(ManageBillingRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-
-        return $this->run(fn () => $growth->resumeRenewal(app(TenantContext::class)->organization()));
+        return $this->subscriptionChange(fn () => $growth->resumeRenewal($this->tenant->organization()));
     }
 
-    public function pause(Request $request, BillingGrowthService $growth): JsonResponse
+    public function pause(PauseSubscriptionRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-        $data = $request->validate(['days' => ['required', 'integer', Rule::in([30, 60, 90])]]);
-
-        return $this->run(fn () => $growth->pause(app(TenantContext::class)->organization(), (int) $data['days']));
+        return $this->subscriptionChange(fn () => $growth->pause($this->tenant->organization(), (int) $request->validated('days')));
     }
 
-    public function resume(Request $request, BillingGrowthService $growth): JsonResponse
+    public function resume(ManageBillingRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-
-        return $this->run(fn () => $growth->resume(app(TenantContext::class)->organization()));
+        return $this->subscriptionChange(fn () => $growth->resume($this->tenant->organization()));
     }
 
-    public function spendCap(Request $request, BillingGrowthService $growth): JsonResponse
+    public function spendCap(SetSpendCapRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-        $data = $request->validate([
-            'amount_minor' => ['nullable', 'integer', 'min:0', 'max:100000000'],
-            'currency' => ['required', 'string', 'size:3'],
-        ]);
+        $data = $request->validated();
         $growth->setSpendCap(
-            app(TenantContext::class)->organization(),
+            $this->tenant->organization(),
             isset($data['amount_minor']) ? (int) $data['amount_minor'] : null,
             (string) $data['currency'],
         );
@@ -212,74 +117,42 @@ final class BillingGrowthController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    public function referral(Request $request, BillingGrowthService $growth): JsonResponse
+    public function referral(CreateReferralRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-        $data = $request->validate(['email' => ['nullable', 'email:rfc', 'max:254']]);
-        $code = $growth->createReferral(
-            app(TenantContext::class)->organization(),
-            isset($data['email']) ? (string) $data['email'] : null,
-        );
+        $email = $request->validated('email');
+        $code = $growth->createReferral($this->tenant->organization(), $email !== null ? (string) $email : null);
 
         return response()->json(['data' => ['code' => $code]]);
     }
 
-    public function redeem(Request $request, BillingGrowthService $growth): JsonResponse
+    public function redeem(RedeemOfferRequest $request, BillingGrowthService $growth): JsonResponse
     {
-        $this->authorizeManage($request);
-        $data = $request->validate(['code' => ['required', 'string', 'max:80']]);
-        $redeemed = $growth->redeemOfferCode(
-            app(TenantContext::class)->organization(),
-            (string) $data['code'],
-        );
+        $redeemed = $growth->redeemOfferCode($this->tenant->organization(), (string) $request->validated('code'));
 
         return response()->json(['data' => ['redeemed' => $redeemed]], $redeemed ? 200 : 422);
     }
 
-    public function invoice(Request $request, BillingInvoice $invoice): Response
+    public function invoice(ViewBillingRequest $request, BillingInvoice $invoice, InvoiceHtmlResponse $page): Response
     {
-        $this->authorizeView($request);
-        $organization = app(TenantContext::class)->organization();
-        abort_unless((int) $invoice->organization_id === (int) $organization->id, 404);
-
-        $number = e($invoice->number ?: '#'.$invoice->id);
-        $status = e($invoice->status ?: '—');
-        $currency = e(strtoupper((string) ($invoice->currency ?: 'USD')));
-        $issued = e($invoice->issued_at?->format('Y-m-d') ?: '—');
-        $due = e($invoice->due_at?->format('Y-m-d') ?: '—');
-        $amount = number_format(((int) $invoice->amount_due_minor) / 100, 2);
-        $paid = number_format(((int) $invoice->amount_paid_minor) / 100, 2);
-        $workspace = e((string) ($organization->name ?? 'Workspace'));
-        $nonce = base64_encode(random_bytes(16));
-
-        return response("<!doctype html><html><head><meta charset=\"utf-8\"><title>AccoNova Invoice {$number}</title><style>body{font-family:Arial,sans-serif;background:#f6f8fb;color:#162235;margin:0;padding:40px}.sheet{max-width:820px;margin:auto;background:#fff;border:1px solid #dfe6ef;border-radius:18px;padding:36px}.top{display:flex;justify-content:space-between;gap:20px;border-bottom:1px solid #e7ecf2;padding-bottom:22px}.brand{font-size:26px;font-weight:800}.muted{color:#6b7a90;font-size:13px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:24px 0}.box{border:1px solid #e5eaf0;border-radius:12px;padding:14px}.total{font-size:28px;font-weight:800}.print{margin-top:22px;border:1px solid #1f6fcb;background:transparent;color:#1f6fcb;border-radius:10px;padding:9px 16px;cursor:pointer}@media print{body{background:#fff;padding:0}.sheet{border:0}.print{display:none}}</style></head><body><div class=\"sheet\"><div class=\"top\"><div><div class=\"brand\">AccoNova</div><div class=\"muted\">Subscription invoice</div></div><div><strong>Invoice {$number}</strong><div class=\"muted\">{$workspace}</div></div></div><div class=\"grid\"><div class=\"box\"><div class=\"muted\">Status</div><strong>{$status}</strong></div><div class=\"box\"><div class=\"muted\">Issued</div><strong>{$issued}</strong></div><div class=\"box\"><div class=\"muted\">Due</div><strong>{$due}</strong></div><div class=\"box\"><div class=\"muted\">Paid</div><strong>{$currency} {$paid}</strong></div></div><div class=\"muted\">Total</div><div class=\"total\">{$currency} {$amount}</div><button class=\"print\" id=\"print-invoice\">Print / Save PDF</button></div><script nonce=\"{$nonce}\">document.getElementById(\"print-invoice\").addEventListener(\"click\",function(){window.print()})</script></body></html>")
-            ->header('Content-Type', 'text/html; charset=UTF-8')
-            ->header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{$nonce}'; base-uri 'none'; frame-ancestors 'self'");
+        return $page->make($invoice, $this->tenant->organization());
     }
 
-    private function authorizeView(Request $request): void
+    /**
+     * Run a subscription change; any failure is reported as the service being temporarily unavailable.
+     */
+    private function subscriptionChange(callable $change): JsonResponse
     {
-        WorkspaceFeaturePermissions::authorize($request->user(), 'workspace.settings.view');
-    }
+        return $this->responder->respond(
+            function () use ($change): array {
+                $change();
 
-    private function authorizeManage(Request $request): void
-    {
-        WorkspaceFeaturePermissions::authorize($request->user(), 'workspace.settings.manage');
-    }
-
-    private function run(callable $callback): JsonResponse
-    {
-        try {
-            $callback();
-
-            return response()->json(['ok' => true]);
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return response()->json([
-                'message' => 'Subscription management is temporarily unavailable.',
-                'code' => 'BILLING_GROWTH_ACTION_FAILED',
-            ], 503);
-        }
+                return ['ok' => true];
+            },
+            'BILLING_GROWTH_ACTION_FAILED',
+            'Subscription management is temporarily unavailable.',
+            showMessage: false,
+            refusals: false,
+            status: 503,
+        );
     }
 }

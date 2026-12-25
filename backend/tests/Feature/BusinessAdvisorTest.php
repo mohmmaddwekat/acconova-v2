@@ -90,6 +90,25 @@ class BusinessAdvisorTest extends TestCase
         $this->assertDatabaseHas('ai_messages', ['organization_id' => $organization->id, 'role' => 'assistant', 'total_tokens' => 52]);
     }
 
+    public function test_analysis_errors_keep_their_codes_and_messages(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Advisor errors');
+        $this->actingInWorkspace($owner, $organization);
+        $period = ['from' => today()->subDays(2)->toDateString(), 'to' => today()->toDateString(), 'focus' => 'sales'];
+        Http::preventStrayRequests();
+
+        config(['ai.enabled' => false, 'ai.providers' => []]);
+        $this->postJson('/api/ai/business-advisor', $period)
+            ->assertStatus(503)
+            ->assertExactJson(['message' => 'The AI service is not configured.', 'code' => 'AI_UNAVAILABLE']);
+
+        $this->configureProvider();
+        Http::fake(['https://ai.example.test/*' => Http::response(['error' => 'boom'], 500)]);
+        $this->postJson('/api/ai/business-advisor', $period)
+            ->assertStatus(502)
+            ->assertExactJson(['message' => 'The AI service is temporarily unavailable.', 'code' => 'AI_UNAVAILABLE']);
+    }
+
     public function test_inbound_pipeline_evidence_uses_aggregates_and_rechecks_its_source_permission(): void
     {
         [$foreign, $other] = $this->workspace('owner', 'Foreign inbound workspace');

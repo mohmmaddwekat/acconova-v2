@@ -1,0 +1,255 @@
+<?php
+
+namespace App\Services\Workspace\Roles;
+
+/**
+ * Role presets for sales supervision, collections, customer service, warehouse, logistics and production floor roles.
+ */
+final class CustomerAndWarehouseRolePresets
+{
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public static function presets(): array
+    {
+        return [
+            'sales_supervisor' => [
+                'name_ar' => 'مشرف مبيعات',
+                'name_en' => 'Sales Supervisor',
+                'description_ar' => 'متابعة فريق المبيعات والعملاء والعروض والتحصيل.',
+                'description_en' => 'Supervises sales staff, customers, quotations, pipeline, and collections.',
+                'category' => 'sales',
+                'permissions' => [
+                    'products.view',
+                    'parties.view',
+                    'parties.create',
+                    'parties.update',
+                    'finance.sales.view',
+                    'finance.sales.manage',
+                    'finance.cash.view',
+                    'operations.quotations.view',
+                    'operations.quotations.manage',
+                    'operations.pipeline.view',
+                    'operations.pipeline.manage',
+                    'operations.collections.view',
+                    'operations.ar_aging.view',
+                    'staff.team_view',
+                    'teams.view',
+                    'teams.view_workload',
+                    'tasks.create',
+                    'tasks.view_team',
+                    'tasks.assign_team',
+                    'tasks.update_team',
+                ],
+            ],
+
+            'collections_officer' => [
+                'name_ar' => 'موظف تحصيل',
+                'name_en' => 'Collections Officer',
+                'description_ar' => 'متابعة الذمم ووعود الدفع والتحصيل وتسجيل المقبوضات.',
+                'description_en' => 'Tracks receivables, payment promises, collections, and receipts.',
+                'category' => 'sales',
+                'permissions' => [
+                    'parties.view',
+                    'parties.update',
+                    'finance.sales.view',
+                    'finance.cash.view',
+                    'finance.cash.receive',
+                    'operations.collections.view',
+                    'operations.ar_aging.view',
+                    'operations.promises.view',
+                    'operations.promises.manage',
+                    'collaboration.comments.manage',
+                    'collaboration.reminders.manage',
+                ],
+            ],
+
+            'customer_service' => [
+                'name_ar' => 'خدمة عملاء',
+                'name_en' => 'Customer Service',
+                'description_ar' => 'عرض وتحديث بيانات العملاء والتعليقات والتذكيرات والضمانات.',
+                'description_en' => 'Customer records, comments, reminders, warranties, and service follow-up.',
+                'category' => 'sales',
+                'permissions' => [
+                    'parties.view',
+                    'parties.update',
+                    'parties.insights.view',
+                    'products.view',
+                    'products.service_operations.view',
+                    'operations.warranties.view',
+                    'operations.promises.view',
+                    'collaboration.view',
+                    'collaboration.comments.manage',
+                    'collaboration.reminders.manage',
+                    'collaboration.attachments.manage',
+                ],
+            ],
+
+            'crm_specialist' => [
+                'name_ar' => 'مسؤول CRM',
+                'name_en' => 'CRM Specialist',
+                'description_ar' => 'إدارة قاعدة العملاء والفرص والمتابعات والعلاقات.',
+                'description_en' => 'Manages customer records, opportunities, follow-ups, and relationships.',
+                'category' => 'sales',
+                'permissions' => [
+                    'parties.view',
+                    'parties.create',
+                    'parties.update',
+                    'parties.insights.view',
+                    'operations.pipeline.view',
+                    'operations.pipeline.manage',
+                    'operations.promises.view',
+                    'collaboration.view',
+                    'collaboration.comments.manage',
+                    'collaboration.reminders.manage',
+                    'collaboration.relationships.manage',
+                    'intelligence.customers.view',
+                ],
+            ],
+
+            'storekeeper' => [
+                'name_ar' => 'أمين مستودع',
+                'name_en' => 'Storekeeper',
+                'description_ar' => 'حركات المخزون اليومية والاستلام والتحويل والتسوية.',
+                'description_en' => 'Daily warehouse stock, transfers, opening stock, and adjustments.',
+                'category' => 'inventory',
+                'permissions' => [
+                    'products.view',
+                    'inventory.view',
+                    'inventory.product.view',
+                    'inventory.opening_stock.manage',
+                    'inventory.adjustments.manage',
+                    'inventory.stock_transfer.manage',
+                    'inventory.transfer_requests.view',
+                    'inventory.transfer_requests.create',
+                    'inventory.warehouses.view',
+                ],
+            ],
+
+            'warehouse_supervisor' => [
+                'name_ar' => 'مشرف مستودع',
+                'name_en' => 'Warehouse Supervisor',
+                'description_ar' => 'إشراف على المستودعات والتحويلات والتسويات والأرصدة.',
+                'description_en' => 'Supervises warehouses, stock transfers, adjustments, and balances.',
+                'category' => 'inventory',
+                'permissions' => [
+                    'products.view',
+                    'inventory.view',
+                    'inventory.overview.view',
+                    'inventory.product.view',
+                    'inventory.adjustments.manage',
+                    'inventory.stock_transfer.manage',
+                    'inventory.transfer_requests.view',
+                    'inventory.transfer_requests.create',
+                    'inventory.transfer_requests.review',
+                    'inventory.warehouses.view',
+                    'inventory.warehouses.manage',
+                    'staff.team_view',
+                    'teams.view',
+                    'teams.view_workload',
+                ],
+            ],
+
+            'stock_controller' => [
+                'name_ar' => 'مراقب مخزون',
+                'name_en' => 'Stock Controller',
+                'description_ar' => 'متابعة الأرصدة والذكاء والتنبيهات وجودة بيانات المخزون.',
+                'description_en' => 'Monitors stock balances, intelligence, alerts, and inventory data quality.',
+                'category' => 'inventory',
+                'permissions' => [
+                    'products.view',
+                    'products.insights.view',
+                    'inventory.view',
+                    'inventory.overview.view',
+                    'inventory.intelligence.view',
+                    'inventory.product.view',
+                    'operations.serials.view',
+                    'operations.batches.view',
+                    'controls.expiry_alerts.view',
+                    'controls.data_quality.view',
+                    'reports.view',
+                ],
+            ],
+
+            'logistics_coordinator' => [
+                'name_ar' => 'منسق لوجستي',
+                'name_en' => 'Logistics Coordinator',
+                'description_ar' => 'تنسيق التحويلات والمخزون والأوامر المتأخرة والتنفيذ.',
+                'description_en' => 'Coordinates transfers, inventory, backorders, and fulfillment.',
+                'category' => 'inventory',
+                'permissions' => [
+                    'products.view',
+                    'inventory.view',
+                    'inventory.transfer_requests.view',
+                    'inventory.transfer_requests.create',
+                    'operations.backorders.view',
+                    'finance.fulfillments.view',
+                    'finance.fulfillments.manage',
+                    'operations.sales_orders.view',
+                    'operations.purchase_orders.view',
+                    'collaboration.comments.manage',
+                    'collaboration.reminders.manage',
+                ],
+            ],
+
+            'production_operator' => [
+                'name_ar' => 'مشغل إنتاج',
+                'name_en' => 'Production Operator',
+                'description_ar' => 'تنفيذ تشغيلات الإنتاج اليومية دون إدارة واسعة للمخزون.',
+                'description_en' => 'Executes day-to-day production runs without broad inventory administration.',
+                'category' => 'production',
+                'permissions' => [
+                    'products.view',
+                    'inventory.view',
+                    'production.view',
+                    'production.runs.view',
+                    'production.runs.create',
+                    'production.runs.update',
+                    'production.runs.post',
+                ],
+            ],
+
+            'production_planner' => [
+                'name_ar' => 'مخطط إنتاج',
+                'name_en' => 'Production Planner',
+                'description_ar' => 'تخطيط الإنتاج والوصفات ومتابعة المخزون والتشغيلات.',
+                'description_en' => 'Plans production, recipes, stock requirements, and production runs.',
+                'category' => 'production',
+                'permissions' => [
+                    'products.view',
+                    'inventory.view',
+                    'inventory.intelligence.view',
+                    'production.view',
+                    'production.recipes.view',
+                    'production.recipes.manage',
+                    'production.runs.view',
+                    'production.runs.create',
+                    'tasks.create',
+                    'tasks.view_team',
+                    'tasks.assign_team',
+                ],
+            ],
+
+            'quality_controller' => [
+                'name_ar' => 'مراقب جودة',
+                'name_en' => 'Quality Controller',
+                'description_ar' => 'عرض الإنتاج والدفعات والبيانات والمرفقات لمتابعة الجودة.',
+                'description_en' => 'Reviews production, batches, data quality, attachments, and audit information.',
+                'category' => 'production',
+                'permissions' => [
+                    'products.view',
+                    'inventory.view',
+                    'production.view',
+                    'production.runs.view',
+                    'operations.batches.view',
+                    'operations.serials.view',
+                    'controls.data_quality.view',
+                    'collaboration.view',
+                    'collaboration.comments.manage',
+                    'collaboration.attachments.manage',
+                    'audit.center.view',
+                ],
+            ],
+        ];
+    }
+}

@@ -4,16 +4,18 @@ namespace App\Http\Controllers\Workspace;
 
 use App\Enums\OrganizationRole;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Workspace\ChangeMemberRoleRequest;
+use App\Http\Requests\Workspace\ChangeRequiredPasswordWorkspaceSecurityRequest;
+use App\Http\Requests\Workspace\IssueTemporaryPasswordRequest;
+use App\Http\Requests\Workspace\MemberSecurityRequest;
 use App\Models\Membership;
 use App\Models\User;
+use App\Queries\Workspace\SecurityEventsQuery;
 use App\Services\Security\PasswordSecurityService;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password as PasswordRule;
 
 final class WorkspaceSecurityController extends Controller
 {
@@ -38,23 +40,7 @@ final class WorkspaceSecurityController extends Controller
                 ->all()
             : [];
 
-        $events = DB::table('security_events')
-            ->where('organization_id', $this->context->id())
-            ->when(! $canManageMembers, fn ($query) => $query->where(function ($own) use ($user): void {
-                $own->where('actor_user_id', $user->id)->orWhere('target_user_id', $user->id);
-            }))
-            ->latest('id')
-            ->limit(25)
-            ->get()
-            ->map(fn ($event): array => [
-                'id' => (int) $event->id,
-                'event' => (string) $event->event,
-                'actor_user_id' => $event->actor_user_id ? (int) $event->actor_user_id : null,
-                'target_user_id' => $event->target_user_id ? (int) $event->target_user_id : null,
-                'ip_address' => $event->ip_address,
-                'created_at' => $event->created_at,
-            ])
-            ->all();
+        $events = app(SecurityEventsQuery::class)->recent($this->context->id(), (int) $user->id, $canManageMembers);
 
         return response()->json([
             'account' => [
@@ -78,20 +64,10 @@ final class WorkspaceSecurityController extends Controller
         ]);
     }
 
-    public function issueTemporaryPassword(Request $request, int $membership): JsonResponse
+    public function issueTemporaryPassword(IssueTemporaryPasswordRequest $request, int $membership): JsonResponse
     {
         $actor = $request->user();
-        $actorRole = $this->context->role();
-        $membershipRecord = Membership::query()->findOrFail($membership);
-
-        abort_unless(in_array($actorRole, [OrganizationRole::Owner, OrganizationRole::Admin], true), 403);
-        abort_unless((int) $membershipRecord->organization_id === $this->context->id(), 404);
-        abort_if((int) $membershipRecord->user_id === (int) $actor->id, 422, 'Use account security to change your own password.');
-        abort_unless($this->canResetRole($actorRole, $membershipRecord->role), 403);
-
-        $request->validate([
-            'current_password' => ['required', 'current_password'],
-        ]);
+        $membershipRecord = $request->membership();
 
         $target = User::query()->findOrFail($membershipRecord->user_id);
         // Workspace membership does not confer ownership of a global account.
@@ -112,18 +88,10 @@ final class WorkspaceSecurityController extends Controller
         ], $status === Password::RESET_LINK_SENT ? 200 : 422);
     }
 
-    public function updateRole(Request $request, int $membership): JsonResponse
+    public function updateRole(ChangeMemberRoleRequest $request, int $membership): JsonResponse
     {
-        $membershipRecord = Membership::query()->findOrFail($membership);
-
-        abort_unless($this->context->role() === OrganizationRole::Owner, 403);
-        abort_unless((int) $membershipRecord->organization_id === $this->context->id(), 404);
-        abort_if($membershipRecord->role === OrganizationRole::Owner, 403);
-
-        $data = $request->validate([
-            'role' => ['required', Rule::in(OrganizationRole::assignableBy(OrganizationRole::Owner))],
-            'current_password' => ['required', 'current_password'],
-        ]);
+        $membershipRecord = $request->membership();
+        $data = $request->validated();
 
         $previous = $membershipRecord->role->value;
         $membershipRecord->role = OrganizationRole::from($data['role']);
@@ -143,15 +111,9 @@ final class WorkspaceSecurityController extends Controller
         return response()->json(['ok' => true, 'role' => $data['role']]);
     }
 
-    public function changeRequiredPassword(Request $request): JsonResponse
+    public function changeRequiredPassword(ChangeRequiredPasswordWorkspaceSecurityRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'password' => [
-                'required',
-                'confirmed',
-                PasswordRule::min(12)->mixedCase()->numbers()->symbols(),
-            ],
-        ]);
+        $data = $request->validated();
 
         abort_unless($request->user()->must_change_password, 409, 'A required password change is not active.');
 
@@ -182,24 +144,6 @@ final class WorkspaceSecurityController extends Controller
         ], $status === Password::RESET_LINK_SENT ? 200 : 422);
     }
 
-    private function canResetRole(OrganizationRole $actorRole, OrganizationRole $targetRole): bool
-    {
-        if ($targetRole === OrganizationRole::Owner) {
-            return false;
-        }
-
-        if ($actorRole === OrganizationRole::Owner) {
-            return true;
-        }
-
-        return $actorRole === OrganizationRole::Admin
-            && in_array($targetRole, [
-                OrganizationRole::Manager,
-                OrganizationRole::Accountant,
-                OrganizationRole::Employee,
-            ], true);
-    }
-
     private function presentMember(Membership $membership, User $actor, OrganizationRole $actorRole): array
     {
         return [
@@ -212,7 +156,7 @@ final class WorkspaceSecurityController extends Controller
             'temporary_password_expires_at' => $membership->user?->temporary_password_expires_at?->toIso8601String(),
             'password_changed_at' => $membership->user?->password_changed_at?->toIso8601String(),
             'can_reset_password' => (int) $membership->user_id !== (int) $actor->id
-                && $this->canResetRole($actorRole, $membership->role),
+                && MemberSecurityRequest::canResetRole($actorRole, $membership->role),
             'can_change_role' => $actorRole === OrganizationRole::Owner
                 && $membership->role !== OrganizationRole::Owner,
         ];

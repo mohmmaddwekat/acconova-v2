@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\ProductType;
 use App\Models\Product;
+use App\Services\Workspace\WorkspaceFeaturePermissions;
 use Illuminate\Foundation\Http\FormRequest;
 use LogicException;
 
@@ -35,10 +36,14 @@ class RecordProductionRequest extends FormRequest
             404,
         );
 
-        return $this->user()?->can(
-            'manageInventory',
-            $this->resolvedProduct,
-        ) ?? false;
+        if (! ($this->user()?->can('manageInventory', $this->resolvedProduct) ?? false)) {
+            return false;
+        }
+
+        WorkspaceFeaturePermissions::authorize($this->user(), 'production.runs.create');
+        WorkspaceFeaturePermissions::authorize($this->user(), 'production.runs.post');
+
+        return true;
     }
 
     /**

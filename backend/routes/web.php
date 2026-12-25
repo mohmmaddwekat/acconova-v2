@@ -1,7 +1,12 @@
 <?php
 
+use App\Http\Controllers\Account\ProfileAvatarController;
 use App\Http\Controllers\Account\ProfileCenterController;
 use App\Http\Controllers\Account\ProfileController;
+use App\Http\Controllers\Account\ProfileEmailController;
+use App\Http\Controllers\Account\ProfileFileController;
+use App\Http\Controllers\Account\ProfilePreferenceController;
+use App\Http\Controllers\Account\ProfileSecurityController;
 use App\Http\Controllers\Account\PublicProfileController;
 use App\Http\Controllers\Analytics\BusinessControlController;
 use App\Http\Controllers\Analytics\BusinessPulseController;
@@ -11,7 +16,10 @@ use App\Http\Controllers\Auth\MobileAuthController;
 use App\Http\Controllers\Billing\BillingCheckoutController;
 use App\Http\Controllers\Billing\BillingOverviewController;
 use App\Http\Controllers\Billing\BillingWebhookController;
+use App\Http\Controllers\Collaboration\PartyRelationshipController;
+use App\Http\Controllers\Collaboration\RecordAttachmentController;
 use App\Http\Controllers\Collaboration\RecordCollaborationController;
+use App\Http\Controllers\Collaboration\RecordReminderController;
 use App\Http\Controllers\Documents\DocumentFulfillmentController;
 use App\Http\Controllers\Finance\AccountingPeriodController;
 use App\Http\Controllers\Finance\AutoAllocationController;
@@ -1187,44 +1195,44 @@ Route::prefix(
 
         Route::post(
             'records/{type}/{record}/attachments',
-            [RecordCollaborationController::class, 'upload'],
+            [RecordAttachmentController::class, 'upload'],
         )->whereNumber('record');
 
         Route::get(
             'records/{type}/{record}/attachments/{attachment}/preview',
-            [RecordCollaborationController::class, 'preview'],
+            [RecordAttachmentController::class, 'preview'],
         )
             ->whereNumber(['record', 'attachment'])
             ->name('record-collaboration.attachment.preview');
 
         Route::delete(
             'records/{type}/{record}/attachments/{attachment}',
-            [RecordCollaborationController::class, 'deleteAttachment'],
+            [RecordAttachmentController::class, 'destroy'],
         )->whereNumber(['record', 'attachment']);
 
         Route::post(
             'records/{type}/{record}/reminders',
-            [RecordCollaborationController::class, 'reminder'],
+            [RecordReminderController::class, 'store'],
         )->whereNumber('record');
 
         Route::patch(
             'records/{type}/{record}/reminders/{reminder}/complete',
-            [RecordCollaborationController::class, 'completeReminder'],
+            [RecordReminderController::class, 'complete'],
         )->whereNumber(['record', 'reminder']);
 
         Route::get(
             'records/party/{record}/relationship-options',
-            [RecordCollaborationController::class, 'relationshipOptions'],
+            [PartyRelationshipController::class, 'options'],
         )->whereNumber('record');
 
         Route::post(
             'records/party/{record}/relationships',
-            [RecordCollaborationController::class, 'addRelationship'],
+            [PartyRelationshipController::class, 'store'],
         )->whereNumber('record');
 
         Route::delete(
             'records/party/{record}/relationships/{relationship}',
-            [RecordCollaborationController::class, 'deleteRelationship'],
+            [PartyRelationshipController::class, 'destroy'],
         )->whereNumber(['record', 'relationship']);
 
         Route::get(
@@ -2029,19 +2037,19 @@ Route::prefix(
 
 Route::middleware(['auth', 'throttle:30,1'])->prefix('api/profile')->group(function (): void {
     Route::get('/center', [ProfileCenterController::class, 'show']);
-    Route::get('/preferences', [ProfileCenterController::class, 'preferenceSettings']);
-    Route::put('/preferences', [ProfileCenterController::class, 'preferences']);
-    Route::post('/files', [ProfileCenterController::class, 'upload']);
-    Route::patch('/files/{file}', [ProfileCenterController::class, 'updateFile'])->whereNumber('file');
-    Route::get('/files/{file}/download', [ProfileCenterController::class, 'download'])->whereNumber('file')->name('profile.files.download');
+    Route::get('/preferences', [ProfilePreferenceController::class, 'show']);
+    Route::put('/preferences', [ProfilePreferenceController::class, 'update']);
+    Route::post('/files', [ProfileFileController::class, 'store']);
+    Route::patch('/files/{file}', [ProfileFileController::class, 'update'])->whereNumber('file');
+    Route::get('/files/{file}/download', [ProfileFileController::class, 'download'])->whereNumber('file')->name('profile.files.download');
     Route::get('/', [ProfileController::class, 'show']);
     Route::patch('/', [ProfileController::class, 'update']);
-    Route::get('/avatar', [ProfileController::class, 'avatar'])->name('profile.avatar');
-    Route::post('/avatar', [ProfileController::class, 'uploadAvatar']);
-    Route::patch('/password', [ProfileController::class, 'password'])->middleware('throttle:6,1');
-    Route::delete('/sessions', [ProfileController::class, 'sessions'])->middleware('throttle:6,1');
-    Route::post('/email', [ProfileController::class, 'email'])->middleware('throttle:6,1');
-    Route::get('/email/confirm', [ProfileController::class, 'confirmEmail'])->middleware('signed')->name('profile.email.confirm');
+    Route::get('/avatar', [ProfileAvatarController::class, 'show'])->name('profile.avatar');
+    Route::post('/avatar', [ProfileAvatarController::class, 'store']);
+    Route::patch('/password', [ProfileSecurityController::class, 'password'])->middleware('throttle:6,1');
+    Route::delete('/sessions', [ProfileSecurityController::class, 'sessions'])->middleware('throttle:6,1');
+    Route::post('/email', [ProfileEmailController::class, 'store'])->middleware('throttle:6,1');
+    Route::get('/email/confirm', [ProfileEmailController::class, 'confirm'])->middleware('signed')->name('profile.email.confirm');
     Route::patch('/privacy', [ProfileController::class, 'privacy']);
     Route::get('/people/{user}', [PublicProfileController::class, 'show'])->whereNumber('user');
     Route::get('/people/{user}/avatar', [PublicProfileController::class, 'avatar'])->whereNumber('user')->name('profile.people.avatar');

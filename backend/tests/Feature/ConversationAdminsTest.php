@@ -45,6 +45,21 @@ class ConversationAdminsTest extends TestCase
         $this->putJson("/api/team-space/$direct/people/$member->id/admin", ['is_admin' => true])->assertForbidden();
     }
 
+    public function test_personal_conversation_settings_validate_per_action_and_library_lists(): void
+    {
+        [$owner, $member, $admin, $group] = $this->workspace();
+
+        $this->postJson("/api/team-space/$group/settings", ['action' => 'nonsense'])->assertUnprocessable();
+        $this->postJson("/api/team-space/$group/settings", ['action' => 'theme', 'value' => 'neon'])->assertUnprocessable();
+        $this->postJson("/api/team-space/$group/settings", ['action' => 'theme', 'value' => 'blue'])->assertOk();
+        $this->postJson("/api/team-space/$group/settings", ['action' => 'nickname', 'user_id' => $member->id, 'nickname' => 'Sam'])->assertOk();
+        $this->postJson("/api/team-space/$group/settings", ['action' => 'receipts', 'enabled' => false])->assertOk();
+        $this->getJson("/api/team-space/$group/settings")->assertJsonPath('theme', 'blue')->assertJsonPath('read_receipts', false)->assertJsonPath('nicknames.'.$member->id, 'Sam');
+        $this->actingAs($member)->postJson("/api/team-space/$group/settings", ['action' => 'name', 'name' => 'X'])->assertForbidden();
+        $this->getJson("/api/team-space/$group/library")->assertUnprocessable();
+        $this->getJson("/api/team-space/$group/library?kind=links")->assertOk();
+    }
+
     public function test_reports_reach_all_admins_and_group_leave_prefers_existing_admin(): void
     {
         [$owner, $member, $admin, $group] = $this->workspace();

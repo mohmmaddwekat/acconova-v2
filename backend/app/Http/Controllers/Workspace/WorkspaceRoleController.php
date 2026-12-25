@@ -2,7 +2,11 @@
 
 namespace App\Http\Controllers\Workspace;
 
+use App\Actions\Workspace\AssignWorkspaceRole;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Workspace\AssignWorkspaceRoleRequest;
+use App\Http\Requests\Workspace\PreviewRoleAssignmentRequest;
+use App\Http\Requests\Workspace\SaveWorkspaceRoleRequest;
 use App\Models\Membership;
 use App\Models\User;
 use App\Models\WorkspaceRole;
@@ -11,9 +15,6 @@ use App\Services\Workspace\WorkspacePermissions;
 use App\Services\Workspace\WorkspaceRoleCatalog;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 
 class WorkspaceRoleController extends Controller
 {
@@ -175,78 +176,11 @@ class WorkspaceRoleController extends Controller
     /**
      * Create or update one custom role.
      */
-    public function store(
-        Request $request,
-    ): JsonResponse {
-        $this->authorizeOwner();
+    public function store(SaveWorkspaceRoleRequest $request): JsonResponse
+    {
+        $roleId = $request->route('workspaceRole');
 
-        $roleId =
-            $request->route(
-                'workspaceRole',
-            );
-
-        $data =
-            $request->validate([
-                'name' => [
-                    'required',
-                    'string',
-                    'max:100',
-
-                    Rule::unique(
-                        'workspace_roles',
-                        'name',
-                    )
-                        ->where(
-                            'organization_id',
-                            app(
-                                TenantContext::class,
-                            )->id(),
-                        )
-                        ->ignore(
-                            $roleId,
-                        ),
-                ],
-
-                'is_custom' => [
-                    'sometimes',
-                    'boolean',
-                ],
-
-                'base_role' => [
-                    'required',
-
-                    Rule::in([
-                        'manager',
-                        'accountant',
-                        'employee',
-                    ]),
-                ],
-
-                'preset_key' => [
-                    'nullable',
-                    'string',
-
-                    Rule::in(
-                        array_keys(
-                            WorkspaceRoleCatalog::presets(),
-                        ),
-                    ),
-                ],
-
-                'permissions' => [
-                    'present',
-                    'array',
-                ],
-
-                'permissions.*' => [
-                    'string',
-                    'distinct',
-
-                    Rule::in(
-                        WorkspacePermissions::keys(),
-                    ),
-                ],
-            ]);
+        $data = $request->validated();
 
         $presetKey =
             $data['preset_key']
@@ -328,18 +262,9 @@ class WorkspaceRoleController extends Controller
     /**
      * Resolve one account before role assignment.
      */
-    public function preview(
-        Request $request,
-    ): JsonResponse {
-        $this->authorizeOwner();
-
-        $data =
-            $request->validate([
-                'email' => [
-                    'required',
-                    'email',
-                ],
-            ]);
+    public function preview(PreviewRoleAssignmentRequest $request): JsonResponse
+    {
+        $data = $request->validated();
 
         $user =
             User::where(
@@ -367,33 +292,9 @@ class WorkspaceRoleController extends Controller
      * may grant access to sensitive company, payroll, inventory, or financial
      * information.
      */
-    public function assign(
-        Request $request,
-    ): JsonResponse {
-        $this->authorizeOwner();
-
-        $data =
-            $request->validate([
-                'confirmed_user_id' => [
-                    'required',
-                    'integer',
-                ],
-
-                'email' => [
-                    'required',
-                    'email',
-                ],
-
-                'workspace_role_id' => [
-                    'required',
-                    'integer',
-                ],
-
-                'current_password' => [
-                    'required',
-                    'current_password',
-                ],
-            ]);
+    public function assign(AssignWorkspaceRoleRequest $request, AssignWorkspaceRole $assignment): JsonResponse
+    {
+        $data = $request->validated();
 
         $role =
             WorkspaceRole::findOrFail(
@@ -416,39 +317,7 @@ class WorkspaceRoleController extends Controller
             409,
         );
 
-        DB::transaction(
-            function () use (
-                $user,
-                $role,
-            ): void {
-                $membership =
-                    Membership::where(
-                        'user_id',
-                        $user->id,
-                    )
-                        ->lockForUpdate()
-                        ->firstOrFail();
-
-                /*
-                 * Workspace ownership is never assignable or replaceable through
-                 * the employee promotion workflow.
-                 */
-                abort_if(
-                    $membership->role->value ===
-                        'owner',
-                    403,
-                );
-
-                $membership->role =
-                    $role->base_role;
-
-                $membership->workspace_role_id =
-                    $role->id;
-
-                $membership->save();
-            },
-            3,
-        );
+        $assignment->execute($user, $role);
 
         return response()->json([
             'ok' => true,

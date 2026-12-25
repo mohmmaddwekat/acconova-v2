@@ -8,6 +8,8 @@ use Illuminate\Validation\ValidationException;
 
 class AuthenticateUser
 {
+    public function __construct(private AssertUserMayLogin $mayLogin) {}
+
     /**
      * Authenticate validated credentials and return the authenticated user.
      *
@@ -42,25 +44,12 @@ class AuthenticateUser
         /** @var User $user */
         $user = Auth::user();
 
-        if ($user->banned_at !== null) {
+        try {
+            $this->mayLogin->execute($user);
+        } catch (ValidationException $exception) {
             Auth::logout();
 
-            throw ValidationException::withMessages([
-                'email' => ['This account has been suspended. Contact support.'],
-            ]);
-        }
-
-        if (
-            $user->must_change_password
-            && $user->temporary_password_expires_at?->isPast()
-        ) {
-            Auth::logout();
-
-            throw ValidationException::withMessages([
-                'email' => [
-                    'The temporary password has expired. Request a recovery link or ask an administrator for a new temporary password.',
-                ],
-            ]);
+            throw $exception;
         }
 
         return $user;

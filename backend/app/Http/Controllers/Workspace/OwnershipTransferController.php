@@ -3,12 +3,10 @@
 namespace App\Http\Controllers\Workspace;
 
 use App\Actions\Organizations\TransferOrganizationOwnership;
-use App\Enums\OrganizationRole;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Workspace\TransferOwnershipRequest;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class OwnershipTransferController extends Controller
 {
@@ -20,72 +18,14 @@ class OwnershipTransferController extends Controller
      * caller's Owner privileges.
      */
     public function store(
-        Request $request,
+        TransferOwnershipRequest $request,
         TenantContext $context,
         TransferOrganizationOwnership $transferOwnership,
     ): JsonResponse {
-        abort_unless(
-            $context->role()
-                === OrganizationRole::Owner,
-            403,
-        );
-
         $organization =
             $context->organization();
 
-        $data =
-            $request->validate([
-                'target_membership_id' => [
-                    'required',
-                    'integer',
-
-                    Rule::exists(
-                        'memberships',
-                        'id',
-                    )->where(
-                        'organization_id',
-                        $organization->id,
-                    ),
-                ],
-
-                'previous_owner_role' => [
-                    'required',
-
-                    Rule::in([
-                        OrganizationRole::Admin->value,
-                        OrganizationRole::Manager->value,
-                        OrganizationRole::Accountant->value,
-                        OrganizationRole::Employee->value,
-                    ]),
-                ],
-
-                'previous_owner_workspace_role_id' => [
-                    'nullable',
-                    'integer',
-
-                    Rule::exists(
-                        'workspace_roles',
-                        'id',
-                    )->where(
-                        'organization_id',
-                        $organization->id,
-                    ),
-                ],
-
-                'current_password' => [
-                    'required',
-                    'current_password',
-                ],
-
-                'confirmation' => [
-                    'required',
-                    'string',
-
-                    Rule::in([
-                        $organization->name,
-                    ]),
-                ],
-            ]);
+        $data = $request->validated();
 
         $result =
             $transferOwnership->execute(

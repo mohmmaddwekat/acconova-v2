@@ -3,59 +3,42 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Finance\Period\AccountingPeriodRequest;
+use App\Http\Requests\Finance\Period\CloseAccountingPeriodRequest;
+use App\Http\Requests\Finance\Period\ManageAccountingPeriodRequest;
+use App\Http\Requests\Finance\Period\ReopenAccountingPeriodRequest;
 use App\Services\Finance\AccountingPeriodService;
-use App\Services\Workspace\WorkspaceFeaturePermissions;
-use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
+/**
+ * Month-end review and closing of the books.
+ */
 class AccountingPeriodController extends Controller
 {
-    public function index(Request $request, AccountingPeriodService $periods): JsonResponse
+    public function index(AccountingPeriodRequest $request, AccountingPeriodService $periods): JsonResponse
     {
-        $this->authorizeView($request);
-
         return response()->json(['data' => [
             'months' => $periods->months(),
-            'can_manage' => $this->canManage(),
+            'can_manage' => ManageAccountingPeriodRequest::canManage(),
         ]]);
     }
 
-    public function review(Request $request, AccountingPeriodService $periods, string $month): JsonResponse
+    public function review(AccountingPeriodRequest $request, AccountingPeriodService $periods, string $month): JsonResponse
     {
-        $this->authorizeView($request);
+        return response()->json(['data' => $periods->review($month)]);
+    }
+
+    public function close(CloseAccountingPeriodRequest $request, AccountingPeriodService $periods, string $month): JsonResponse
+    {
+        $periods->close($month, (int) $request->user()->id, (bool) $request->validated('acknowledge_open_items', false));
 
         return response()->json(['data' => $periods->review($month)]);
     }
 
-    public function close(Request $request, AccountingPeriodService $periods, string $month): JsonResponse
+    public function reopen(ReopenAccountingPeriodRequest $request, AccountingPeriodService $periods, string $month): JsonResponse
     {
-        abort_unless($this->canManage(), 403);
-
-        $data = $request->validate(['acknowledge_open_items' => ['sometimes', 'boolean']]);
-        $periods->close($month, (int) $request->user()->id, (bool) ($data['acknowledge_open_items'] ?? false));
+        $periods->reopen($month, (int) $request->user()->id, $request->validated('reason'));
 
         return response()->json(['data' => $periods->review($month)]);
-    }
-
-    public function reopen(Request $request, AccountingPeriodService $periods, string $month): JsonResponse
-    {
-        abort_unless($this->canManage(), 403);
-
-        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:500']]);
-        $periods->reopen($month, (int) $request->user()->id, $data['reason']);
-
-        return response()->json(['data' => $periods->review($month)]);
-    }
-
-    private function authorizeView(Request $request): void
-    {
-        abort_unless(WorkspaceFeaturePermissions::allows($request->user(), 'reports.view'), 403);
-    }
-
-    /** Only an owner or an admin may close or reopen the books. */
-    private function canManage(): bool
-    {
-        return in_array(app(TenantContext::class)->role()->value, ['owner', 'admin'], true);
     }
 }

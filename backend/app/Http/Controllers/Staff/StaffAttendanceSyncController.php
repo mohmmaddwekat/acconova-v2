@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Staff;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Staff\StaffCorrectionRequest;
 use App\Models\StaffMember;
 use App\Services\Staff\StaffMonthlyEntitlementService;
 use Illuminate\Http\JsonResponse;
@@ -34,7 +35,7 @@ class StaffAttendanceSyncController extends Controller
      * Correct or delete attendance and immediately recalculate salary.
      */
     public function correct(
-        Request $request,
+        StaffCorrectionRequest $request,
         string $staff,
         string $attendance,
         StaffCorrectionController $corrections,

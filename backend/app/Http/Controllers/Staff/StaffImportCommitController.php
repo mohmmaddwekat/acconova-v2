@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Staff;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Staff\StaffImportCommitRequest;
 use App\Support\StaffImportWorksheetInspector;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -21,10 +22,8 @@ class StaffImportCommitController extends Controller
 {
     private const DEFAULT_CHUNK_SIZE = 500;
 
-    private const MAX_CHUNK_SIZE = 1000;
-
     public function __invoke(
-        Request $request,
+        StaffImportCommitRequest $request,
         StaffImportController $importer,
         StaffTransactionImportController $transactionImporter,
         StaffImportWorksheetInspector $worksheetInspector,
@@ -48,11 +47,6 @@ class StaffImportCommitController extends Controller
                 null,
             );
         }
-
-        $request->validate([
-            'cursor' => ['required', 'integer', 'min:0'],
-            'chunk_size' => ['nullable', 'integer', 'min:100', 'max:'.self::MAX_CHUNK_SIZE],
-        ]);
 
         return $this->commitChunk(
             $request,
@@ -79,7 +73,7 @@ class StaffImportCommitController extends Controller
         $token = (string) $request->input('token');
         $sheetName = (string) $request->input('sheet');
         $chunkSize = min(
-            self::MAX_CHUNK_SIZE,
+            StaffImportCommitRequest::MAX_CHUNK_SIZE,
             max(100, (int) $request->input('chunk_size', self::DEFAULT_CHUNK_SIZE)),
         );
         $directory = storage_path(

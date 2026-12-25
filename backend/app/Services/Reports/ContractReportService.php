@@ -137,4 +137,14 @@ final class ContractReportService
                 $join->on('p.id', '=', 'c.supplier_id')->on('p.organization_id', '=', 'c.organization_id');
             })->select('p.id', 'p.name', 'p.company_name')->distinct()->orderBy('p.id')->limit(1000)->get();
     }
+
+    /**
+     * Currencies that appear on the organization's contracts.
+     *
+     * @return Collection<int, string>
+     */
+    public function currencies(int $organization): Collection
+    {
+        return DB::table('procurement_contracts')->where('organization_id', $organization)->distinct()->orderBy('currency')->pluck('currency');
+    }
 }

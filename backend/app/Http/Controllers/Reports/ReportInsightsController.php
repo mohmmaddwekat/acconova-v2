@@ -3,16 +3,19 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Reports\CashForecastRequest;
+use App\Http\Requests\Reports\ComparisonRequest;
+use App\Http\Requests\Reports\DiscountReportRequest;
+use App\Http\Requests\Reports\PurchaseReportRequest;
+use App\Http\Requests\Reports\ReportRangeRequest;
 use App\Services\Reports\CashForecastService;
 use App\Services\Reports\DiscountReportService;
 use App\Services\Reports\PaymentBehaviorService;
 use App\Services\Reports\PeriodComparisonService;
 use App\Services\Reports\ProductionReportService;
 use App\Services\Reports\PurchaseReportService;
-use App\Services\Workspace\WorkspaceFeaturePermissions;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 /**
  * The plain-language reports: is this period better than the last, did my purchase prices rise, from whom do I buy,
@@ -20,76 +23,50 @@ use Illuminate\Http\Request;
  */
 class ReportInsightsController extends Controller
 {
-    use ResolvesReportRange;
-
-    public function comparison(Request $request, PeriodComparisonService $comparison): JsonResponse
+    public function comparison(ComparisonRequest $request, PeriodComparisonService $comparison): JsonResponse
     {
-        $this->authorizeReports($request);
-        $this->authorizeLegacyManagementSources($request);
+        [$from, $to] = $request->range(CarbonImmutable::today()->startOfMonth());
 
-        $against = $request->validate(['against' => ['nullable', 'in:previous,last_year']])['against'] ?? 'previous';
-        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfMonth());
-
-        return response()->json(['data' => $comparison->compare($from, $to, $against)]);
+        return response()->json(['data' => $comparison->compare($from, $to, $request->against())]);
     }
 
-    public function purchasePrices(Request $request, PurchaseReportService $purchases): JsonResponse
+    public function purchasePrices(PurchaseReportRequest $request, PurchaseReportService $purchases): JsonResponse
     {
-        $this->authorizeReports($request);
-        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.purchases.view');
-        $currency = $request->validate(['currency' => ['nullable', 'regex:/^[A-Z]{3}$/']])['currency'] ?? null;
+        [$from, $to] = $request->range(CarbonImmutable::today()->startOfYear());
 
-        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
-
-        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->priceChanges($from, $to, $currency)]]);
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->priceChanges($from, $to, $request->currency())]]);
     }
 
-    public function production(Request $request, ProductionReportService $production): JsonResponse
+    public function production(ReportRangeRequest $request, ProductionReportService $production): JsonResponse
     {
-        $this->authorizeReports($request);
-
-        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+        [$from, $to] = $request->range(CarbonImmutable::today()->startOfYear());
 
         return response()->json(['data' => $production->forRange($from, $to)]);
     }
 
-    public function suppliers(Request $request, PurchaseReportService $purchases): JsonResponse
+    public function suppliers(PurchaseReportRequest $request, PurchaseReportService $purchases): JsonResponse
     {
-        $this->authorizeReports($request);
-        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.purchases.view');
-        $currency = $request->validate(['currency' => ['nullable', 'regex:/^[A-Z]{3}$/']])['currency'] ?? null;
+        [$from, $to] = $request->range(CarbonImmutable::today()->startOfYear());
 
-        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
-
-        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->suppliers($from, $to, $currency)]]);
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$purchases->suppliers($from, $to, $request->currency())]]);
     }
 
-    public function paymentBehavior(Request $request, PaymentBehaviorService $behavior): JsonResponse
+    public function paymentBehavior(ReportRangeRequest $request, PaymentBehaviorService $behavior): JsonResponse
     {
-        $this->authorizeReports($request);
-
-        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
+        [$from, $to] = $request->range(CarbonImmutable::today()->startOfYear());
 
         return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$behavior->customers($from, $to)]]);
     }
 
-    public function cashForecast(Request $request, CashForecastService $forecast): JsonResponse
+    public function cashForecast(CashForecastRequest $request, CashForecastService $forecast): JsonResponse
     {
-        $this->authorizeReports($request);
-
-        $weeks = (int) ($request->validate(['weeks' => ['nullable', 'integer', 'min:1', 'max:26']])['weeks'] ?? 8);
-
-        return response()->json(['data' => $forecast->forecast(CarbonImmutable::today(), $weeks)]);
+        return response()->json(['data' => $forecast->forecast(CarbonImmutable::today(), $request->weeks())]);
     }
 
-    public function discounts(Request $request, DiscountReportService $discounts): JsonResponse
+    public function discounts(DiscountReportRequest $request, DiscountReportService $discounts): JsonResponse
     {
-        $this->authorizeReports($request);
-        WorkspaceFeaturePermissions::authorize($request->user(), 'finance.sales.view');
-        $currency = $request->validate(['currency' => ['nullable', 'regex:/^[A-Z]{3}$/']])['currency'] ?? null;
+        [$from, $to] = $request->range(CarbonImmutable::today()->startOfYear());
 
-        [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
-
-        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$discounts->forRange($from, $to, $currency)]]);
+        return response()->json(['data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), ...$discounts->forRange($from, $to, $request->currency())]]);
     }
 }

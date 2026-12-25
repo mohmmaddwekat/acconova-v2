@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Controllers\Tasks\TaskCollaborationController;
 use App\Http\Controllers\Tasks\TaskManagementController;
+use App\Http\Controllers\Tasks\TaskProjectController;
+use App\Http\Controllers\Tasks\TaskTeamController;
 use App\Http\Middleware\ResolveOrganization;
 use Illuminate\Support\Facades\Route;
 
@@ -179,7 +182,7 @@ Route::middleware([
         Route::post(
             'tasks/{task}/comments',
             [
-                TaskManagementController::class,
+                TaskCollaborationController::class,
                 'comment',
             ],
         )->whereNumber(
@@ -189,7 +192,7 @@ Route::middleware([
         Route::post(
             'tasks/{task}/subtasks',
             [
-                TaskManagementController::class,
+                TaskCollaborationController::class,
                 'subtask',
             ],
         )->whereNumber(
@@ -199,7 +202,7 @@ Route::middleware([
         Route::patch(
             'tasks/{task}/subtasks/{subtask}',
             [
-                TaskManagementController::class,
+                TaskCollaborationController::class,
                 'toggleSubtask',
             ],
         )->whereNumber([
@@ -210,7 +213,7 @@ Route::middleware([
         Route::post(
             'tasks/{task}/attachments',
             [
-                TaskManagementController::class,
+                TaskCollaborationController::class,
                 'attachment',
             ],
         )->whereNumber(
@@ -220,7 +223,7 @@ Route::middleware([
         Route::get(
             'tasks/{task}/attachments/{attachment}',
             [
-                TaskManagementController::class,
+                TaskCollaborationController::class,
                 'downloadAttachment',
             ],
         )
@@ -235,7 +238,7 @@ Route::middleware([
         Route::get(
             'projects',
             [
-                TaskManagementController::class,
+                TaskProjectController::class,
                 'projects',
             ],
         );
@@ -243,7 +246,7 @@ Route::middleware([
         Route::post(
             'projects',
             [
-                TaskManagementController::class,
+                TaskProjectController::class,
                 'storeProject',
             ],
         );
@@ -251,7 +254,7 @@ Route::middleware([
         Route::get(
             'team',
             [
-                TaskManagementController::class,
+                TaskTeamController::class,
                 'team',
             ],
         );
@@ -259,7 +262,7 @@ Route::middleware([
         Route::get(
             'departments-summary',
             [
-                TaskManagementController::class,
+                TaskTeamController::class,
                 'departmentsSummary',
             ],
         );

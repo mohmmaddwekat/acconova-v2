@@ -4,7 +4,7 @@ Controllers are grouped by business/domain ownership. Keep `Controller.php` at t
 When adding a controller, place it in the closest domain folder and use the matching PSR-4 namespace.
 
 - **AI** — AiAssistantController, AiCreditSettingsController
-- **Account** — ProfileCenterController, ProfileController
+- **Account** — ProfileAvatarController, ProfileCenterController, ProfileController, ProfileEmailController, ProfileFileController, ProfilePreferenceController, ProfileSecurityController
 - **Analytics** — BusinessControlController, BusinessPulseController, DashboardIntelligenceController
 - **Auth** — AuthController
 - **Billing** — BillingCheckoutController, BillingGrowthController, BillingOverviewController, BillingPlanController, BillingWebhookController

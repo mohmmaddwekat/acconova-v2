@@ -2,33 +2,28 @@
 
 namespace App\Services\Finance;
 
+use App\Actions\Finance\SaveFinancePartnerEntry;
+use App\Actions\Finance\SaveSavingsEntry;
 use App\Exceptions\SafeValidationException;
-use App\Http\Controllers\Finance\FinancePartnerController;
-use App\Http\Controllers\Finance\FinanceSavingsController;
-use App\Http\Controllers\Finance\PettyExpenseController;
-use App\Http\Controllers\Staff\StaffController;
+use App\Http\Requests\Finance\Funds\SavePartnerEntryRequest;
+use App\Http\Requests\Finance\Funds\SaveSavingsEntryRequest;
 use App\Models\CashMovement;
-use App\Models\FinancialDocument;
 use App\Models\GovernmentObligation;
 use App\Models\Party;
 use App\Models\Product;
-use App\Models\StaffEntry;
-use App\Models\StaffMember;
 use App\Models\TaxRule;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Finance\QuickEntry\QuickEntryOperationalRows;
+use App\Services\Finance\QuickEntry\QuickEntryPayments;
 use App\Services\Governance\ApprovalWorkflowService;
 use App\Services\Production\QuickProductionEntryService;
-use App\Services\Staff\StaffAttendanceExtraService;
 use App\Services\Staff\StaffBulkAttendanceService;
-use App\Support\InventoryQuantity as Decimal;
-use App\Support\ProductionRunAccess;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
-use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
@@ -43,9 +38,9 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  */
 class QuickEntryService
 {
-    private const EPSILON = 0.00005;
+    public const EPSILON = 0.00005;
 
-    private const METHODS = [
+    public const METHODS = [
         'cash' => 'cash',
         'transfer' => 'bank_transfer',
         'check' => 'check',
@@ -167,13 +162,13 @@ class QuickEntryService
         return match ($row['type']) {
             'misc' => $this->miscSale($row, $user),
             'sale', 'purchase' => $this->invoice($row, $user),
-            'petty' => $this->pettyExpense($row, $user),
-            'prod' => $this->productionRun($row, $user),
-            'staff' => $this->staffEntry($row, $user),
-            'attendance' => $this->attendanceEntry($row, $user),
+            'petty' => app(QuickEntryOperationalRows::class)->pettyExpense($row, $user),
+            'prod' => app(QuickEntryOperationalRows::class)->productionRun($row, $user),
+            'staff' => app(QuickEntryOperationalRows::class)->staffEntry($row, $user),
+            'attendance' => app(QuickEntryOperationalRows::class)->attendanceEntry($row, $user),
             'partner', 'savings', 'tax' => $this->financialEntry($row, $user),
             'cheque_return' => $this->chequeReturn($row, $user),
-            default => $this->standalonePayment($row, $user),
+            default => app(QuickEntryPayments::class)->standalonePayment($row, $user),
         };
     }
 
@@ -217,7 +212,7 @@ class QuickEntryService
 
         $party = $this->party($row);
         $kind = $sale ? 'sale_invoice' : 'purchase_invoice';
-        if ($this->wantsPayment($row)) {
+        if (app(QuickEntryPayments::class)->wantsPayment($row)) {
             $this->allow($user, $sale ? 'finance.cash.receive' : 'finance.cash.pay');
         }
 
@@ -258,48 +253,13 @@ class QuickEntryService
             'advance' => '0.0000',
         ];
 
-        $parts = $this->paymentParts($row, $addedTotal ?? (float) $invoice->total);
+        $parts = app(QuickEntryPayments::class)->paymentParts($row, $addedTotal ?? (float) $invoice->total);
 
         if ($parts === []) {
             return $result;
         }
 
-        return [...$result, ...$this->settleParts($row, $party, $kind, $parts, $sale, $user)];
-    }
-
-    /**
-     * Settle each payment part (cash, transfer or one cheque each) as its own posted movement.
-     *
-     * @param  array<string, mixed>  $row
-     * @param  list<array<string, mixed>>  $parts
-     * @return array<string, mixed>
-     */
-    private function settleParts(array $row, Party $party, string $kind, array $parts, bool $incoming, User $user): array
-    {
-        $paid = 0.0;
-        $allocated = 0.0;
-        $advance = 0.0;
-        $numbers = [];
-        $firstId = null;
-
-        foreach ($parts as $part) {
-            $movement = $this->settle($row, $party, $kind, $part, $incoming, $user);
-
-            $paid += (float) $movement['amount'];
-            $allocated += (float) $movement['allocated'];
-            $advance += (float) $movement['advance'];
-            $numbers[] = $movement['movement_number'];
-            $firstId ??= $movement['movement_id'];
-        }
-
-        return [
-            'movement_id' => $firstId,
-            'movement_number' => implode(' + ', $numbers),
-            'payments' => count($parts),
-            'paid' => number_format($paid, 4, '.', ''),
-            'allocated' => number_format($allocated, 4, '.', ''),
-            'advance' => number_format($advance, 4, '.', ''),
-        ];
+        return [...$result, ...app(QuickEntryPayments::class)->settleParts($row, $party, $kind, $parts, $sale, $user)];
     }
 
     /**
@@ -315,19 +275,7 @@ class QuickEntryService
      */
     public function pettyItemNames(): array
     {
-        return CashMovement::query()
-            ->whereNull('party_id')
-            ->where('direction', 'outgoing')
-            ->whereIn('category', PettyExpenseController::CATEGORIES)
-            ->whereNotNull('cost_center')
-            ->where('cost_center', '!=', '')
-            ->selectRaw('cost_center as name, COUNT(*) as uses, MAX(category) as category')
-            ->groupBy('cost_center')
-            ->orderByDesc('uses')
-            ->limit(300)
-            ->get()
-            ->map(fn ($row): array => ['name' => (string) $row->name, 'count' => (int) $row->uses, 'category' => (string) $row->category])
-            ->all();
+        return app(QuickEntryOperationalRows::class)->pettyItemNames();
     }
 
     /**
@@ -336,21 +284,7 @@ class QuickEntryService
      */
     public function canonicalPettyItem(mixed $item): ?string
     {
-        $name = trim(preg_replace('/\s+/u', ' ', (string) $item) ?? '');
-
-        if ($name === '') {
-            return null;
-        }
-
-        $key = self::itemKey($name);
-
-        foreach ($this->pettyItemNames() as $known) {
-            if (self::itemKey($known['name']) === $key) {
-                return $known['name'];
-            }
-        }
-
-        return $name;
+        return app(QuickEntryOperationalRows::class)->canonicalPettyItem($item);
     }
 
     public static function itemKey(string $value): string
@@ -409,12 +343,14 @@ class QuickEntryService
             } elseif (! empty($row['reference'])) {
                 $payload['notes'] = trim($row['reference'].' '.($payload['notes'] ?? ''));
             }
-            $request = Request::create('/', 'POST', $payload);
-            $request->setUserResolver(fn () => $user);
-            $controller = $partner ? app(FinancePartnerController::class) : app(FinanceSavingsController::class);
-            $response = $controller->saveEntry($request, app(AccountingPeriodService::class));
+            FinanceAuthorization::authorize($user, 'finance.cash.view');
+            abort_unless(FundsWorkspace::canManage($user), 403);
+            $rules = $partner ? (new SavePartnerEntryRequest)->rules() : (new SaveSavingsEntryRequest)->rules();
+            $payload = Validator::make($payload, $rules)->validate();
 
-            return ['movement_id' => $response->getData(true)['data']['id']];
+            return ['movement_id' => $partner
+                ? app(SaveFinancePartnerEntry::class)->execute($user, $payload, null)
+                : app(SaveSavingsEntry::class)->execute($user, $payload, null)];
         }
 
         if (! in_array($kind, ['tax_payment', 'government_fee'], true) || ! in_array($method, ['cash', 'bank_transfer'], true)) {
@@ -445,410 +381,6 @@ class QuickEntryService
         $posted = $this->cash->post($movement, $user->id);
 
         return ['movement_id' => $posted->id, 'movement_number' => $posted->number];
-    }
-
-    private function pettyExpense(array $row, User $user): array
-    {
-        $this->allow($user, 'finance.cash.pay');
-
-        $category = (string) ($row['category'] ?? '');
-        $amount = (float) ($row['amount'] ?? 0);
-
-        if (! in_array($category, PettyExpenseController::CATEGORIES, true) || $amount <= 0) {
-            throw ValidationException::withMessages(['amount' => ['أدخل تصنيف النثرية ومبلغها.']]);
-        }
-
-        $movement = $this->cash->createDraft([
-            'direction' => 'outgoing',
-            'party_id' => null,
-            'government_obligation_id' => null,
-            'department_id' => null,
-            'category' => $category,
-            'amount' => number_format($amount, 4, '.', ''),
-            'currency' => $this->currency(),
-            'movement_date' => $row['date'],
-            'method' => 'cash',
-            'account_label' => null,
-            'branch_label' => null,
-            'cost_center' => $this->canonicalPettyItem($row['item'] ?? null),
-            'reference' => 'PETTY-'.str_replace('-', '', $row['date']).'-'.$category,
-            'check_number' => null,
-            'check_bank' => null,
-            'check_due_date' => null,
-            'check_status' => null,
-            'notes' => filled($row['notes'] ?? null) ? $row['notes'] : null,
-            'allocations' => [],
-        ], $user->id);
-
-        $this->approvals->assertPaymentApproved($movement, $user->id);
-
-        $posted = $this->cash->post($movement, $user->id);
-
-        return [
-            'movement_id' => $posted->id,
-            'movement_number' => $posted->number,
-            'paid' => number_format($amount, 4, '.', ''),
-            'allocated' => '0.0000',
-            'advance' => '0.0000',
-        ];
-    }
-
-    /**
-     * One production run from the product's active recipe.
-     *
-     * @param  array<string, mixed>  $row
-     * @return array<string, mixed>
-     */
-    private function productionRun(array $row, User $user): array
-    {
-        if (! ProductionRunAccess::canManage($user)) {
-            throw ValidationException::withMessages(['permission' => ['ليس لديك صلاحية الإنتاج.']]);
-        }
-
-        $warehouseId = (int) ($row['warehouse_id'] ?? 0)
-            ?: (int) (Warehouse::query()->where('is_default', true)->value('id') ?? Warehouse::query()->value('id'));
-
-        if (! $warehouseId) {
-            throw ValidationException::withMessages(['warehouse_id' => ['لا يوجد مستودع لتسجيل الإنتاج فيه.']]);
-        }
-
-        $result = $this->production->enter([[
-            'occurred_on' => $row['date'],
-            'product_id' => (int) ($row['product_id'] ?? 0),
-            'quantity' => $row['quantity'] ?? 0,
-        ]], $warehouseId, true, $user->id)[0];
-
-        if ($result['status'] === 'failed') {
-            $reasons = [
-                'no_active_recipe' => 'لا توجد وصفة فعّالة لهذا المنتج.',
-                'product_not_found' => 'المنتج غير موجود.',
-                'no_materials_available' => 'لا توجد مواد متاحة في الوصفة.',
-            ];
-
-            throw ValidationException::withMessages(['product_id' => [$reasons[$result['message']] ?? (string) $result['message']]]);
-        }
-
-        if ($result['status'] === 'draft' && $result['message']) {
-            // Roll the draft back: the row is retried after the other rows, and
-            // reported as failed when the material is still missing.
-            throw ValidationException::withMessages(['stock' => [(string) $result['message']]]);
-        }
-
-        return [
-            'run_id' => $result['run_id'],
-            'document_number' => $result['run_number'],
-            'status' => $result['status'],
-            'message' => $result['message'],
-        ];
-    }
-
-    /**
-     * One payroll transaction (advance, deduction, bonus…) for an employee.
-     *
-     * @param  array<string, mixed>  $row
-     * @return array<string, mixed>
-     */
-    private function staffEntry(array $row, User $user): array
-    {
-        $all = StaffController::allowed('staff.pay');
-
-        if (! $all && ! StaffController::allowed('staff.team_pay')) {
-            throw ValidationException::withMessages(['permission' => ['ليس لديك صلاحية دفعات الموظفين.']]);
-        }
-
-        $kind = (string) ($row['staff_kind'] ?? '');
-        $amount = (string) ($row['amount'] ?? '');
-
-        if (! in_array($kind, ['payment', 'bonus', 'allowance', 'deduction', 'advance'], true) || ! preg_match('/^\d+(\.\d{1,4})?$/', $amount) || (float) $amount <= 0) {
-            throw ValidationException::withMessages(['amount' => ['أدخل نوع الحركة ومبلغاً صحيحاً.']]);
-        }
-
-        $member = StaffMember::query()
-            ->when(! $all, fn ($query) => $query->whereIn('department_id', StaffController::managedDepartmentIds()))
-            ->find((int) ($row['staff_id'] ?? 0));
-
-        if (! $member || ! StaffController::canPay($member)) {
-            throw ValidationException::withMessages(['staff_id' => ['اختر موظفاً مسموحاً لك بالدفع له.']]);
-        }
-
-        $units = Decimal::toUnits($amount);
-        $negative = in_array($kind, ['deduction', 'payment', 'advance'], true);
-
-        $entry = StaffEntry::create([
-            'staff_member_id' => $member->id,
-            'created_by' => $user->id,
-            'request_id' => Uuid::uuid4()->toString(),
-            'kind' => $kind,
-            'occurred_on' => $row['date'],
-            'amount' => Decimal::fromUnits($negative ? -$units : $units),
-            'quantity' => null,
-            'rate' => null,
-            'notes' => filled($row['notes'] ?? null) ? $row['notes'] : null,
-            'terms' => [
-                'basis' => $member->basis,
-                'unit' => $member->unit,
-                'currency' => $member->currency,
-                'monthly_allowance' => $member->monthly_allowance,
-                'bulk' => true,
-            ],
-        ]);
-
-        return ['staff_entry_id' => $entry->id, 'document_number' => $member->name];
-    }
-
-    /**
-     * Present or absent for one employee on one day. Saving the same day again
-     * updates the existing attendance row instead of duplicating it.
-     *
-     * @param  array<string, mixed>  $row
-     * @return array<string, mixed>
-     */
-    private function attendanceEntry(array $row, User $user): array
-    {
-        $all = StaffController::allowed('staff.attendance');
-
-        if (! $all && ! StaffController::allowed('staff.team_attendance')) {
-            throw ValidationException::withMessages(['permission' => ['ليس لديك صلاحية الحضور والغياب.']]);
-        }
-
-        $status = (string) ($row['attendance_status'] ?? '');
-
-        if (! in_array($status, ['present', 'absent'], true)) {
-            throw ValidationException::withMessages(['attendance_status' => ['اختر حاضر أو غائب.']]);
-        }
-
-        $member = StaffMember::query()
-            ->where('active', true)
-            ->whereDate('started_on', '<=', $row['date'])
-            ->when(! $all, fn ($query) => $query->whereIn('department_id', StaffController::managedDepartmentIds()))
-            ->find((int) ($row['staff_id'] ?? 0));
-
-        if (! $member) {
-            throw ValidationException::withMessages(['staff_id' => ['الموظف غير متاح في هذا التاريخ (غير فعّال أو بدأ بعده).']]);
-        }
-
-        $quantity = (float) ($row['quantity'] ?? 0);
-
-        $result = $this->attendance->save(
-            collect([$member]),
-            $row['date'],
-            [
-                'status' => $status,
-                'quantity' => $quantity > 0 ? (string) $quantity : '0',
-                'overtime_hours' => (string) ($row['overtime_hours'] ?? 0),
-                'overtime_rate' => (string) ($row['overtime_rate'] ?? 0),
-                'notes' => filled($row['notes'] ?? null) ? $row['notes'] : null,
-                'day_amount_override' => $row['day_amount_override'] ?? null,
-                'deduction_override' => $row['deduction_override'] ?? null,
-            ],
-            [],
-            $user->id,
-        );
-
-        if ($result['skipped'] !== []) {
-            throw ValidationException::withMessages(['staff_id' => ['تعذّر تسجيل الحضور: '.($result['skipped'][0]['reason'] ?? 'غير مسموح')]]);
-        }
-
-        app(StaffAttendanceExtraService::class)->sync(
-            $member,
-            $row['date'],
-            (string) ($row['extra_pieces'] ?? 0),
-            (string) ($row['extra_piece_rate'] ?? 0),
-            $user->id,
-        );
-
-        return ['document_number' => $member->name];
-    }
-
-    /**
-     * @param  array<string, mixed>  $row
-     * @return array<string, mixed>
-     */
-    private function standalonePayment(array $row, User $user): array
-    {
-        $sale = $row['type'] === 'receipt';
-        $this->allow($user, $sale ? 'finance.cash.receive' : 'finance.cash.pay');
-
-        $party = $this->party($row);
-        $parts = $this->paymentParts($row);
-
-        if ($parts === []) {
-            throw ValidationException::withMessages([
-                'payment' => ['أدخل مبلغ السند.'],
-            ]);
-        }
-
-        $result = $this->settleParts($row, $party, $sale ? 'sale_invoice' : 'purchase_invoice', $parts, $sale, $user);
-        $discount = $this->settlementDiscount($row, $party, $sale, $user);
-
-        return [...$result, 'discount' => number_format($discount, 4, '.', '')];
-    }
-
-    /**
-     * @param  array<string, mixed>  $row
-     */
-    private function settlementDiscount(array $row, Party $party, bool $sale, User $user): float
-    {
-        return $this->discounts->apply(
-            $party,
-            $sale,
-            $row['date'],
-            (float) ($row['settlement_discount'] ?? 0),
-            filled($row['reference'] ?? null) ? 'إدخال سريع — '.$row['reference'] : 'إدخال سريع',
-            $user,
-        );
-    }
-
-    /**
-     * Create and post one cash movement and allocate it to the party's open
-     * invoices, newest first from the movement date backwards.
-     *
-     * @param  array<string, mixed>  $row
-     * @param  array{amount: float, method: string, endorsed_id: ?int, check_bank: ?string, check_number: ?string, check_due_date: ?string}  $payment
-     * @return array<string, mixed>
-     */
-    private function settle(array $row, Party $party, string $kind, array $payment, bool $incoming, User $user): array
-    {
-        [$allocations, $advance] = $this->allocate($party->id, $kind, $row['date'], $payment['amount']);
-
-        $movement = $this->cash->createDraft([
-            'direction' => $incoming ? 'incoming' : 'outgoing',
-            'party_id' => $party->id,
-            'government_obligation_id' => null,
-            'department_id' => null,
-            'category' => $incoming ? 'customer_receipt' : 'supplier_payment',
-            'amount' => number_format($payment['amount'], 4, '.', ''),
-            'currency' => $this->currency(),
-            'movement_date' => $row['date'],
-            'method' => self::METHODS[$payment['method']],
-            'account_label' => null,
-            'branch_label' => null,
-            'cost_center' => null,
-            'reference' => $row['reference'] ?? null,
-            'check_number' => $payment['check_number'],
-            'check_bank' => $payment['check_bank'] ?? null,
-            'check_due_date' => $payment['check_due_date'],
-            'method_details' => $payment['endorsed_id'] !== null && ! $incoming
-                ? ['endorsed_movement_id' => $payment['endorsed_id']]
-                : null,
-            'notes' => 'إدخال سريع من مستندات ورقية',
-            'allocations' => $allocations,
-        ], $user->id);
-
-        $this->approvals->assertPaymentApproved($movement, $user->id);
-
-        $posted = $this->cash->post($movement, $user->id);
-
-        return [
-            'movement_id' => $posted->id,
-            'movement_number' => $posted->number,
-            'amount' => number_format($payment['amount'], 4, '.', ''),
-            'allocated' => number_format(collect($allocations)->sum(fn (array $allocation): float => (float) $allocation['amount']), 4, '.', ''),
-            'advance' => number_format($advance, 4, '.', ''),
-        ];
-    }
-
-    /**
-     * @return array{0: list<array{financial_document_id: int, amount: string}>, 1: float}
-     */
-    private function allocate(int $partyId, string $kind, string $date, float $amount): array
-    {
-        $open = FinancialDocument::query()
-            ->where('party_id', $partyId)
-            ->where('kind', $kind)
-            ->whereIn('status', ['issued', 'partially_paid'])
-            ->where('balance_due', '>', 0)
-            ->whereDate('issue_date', '<=', $date)
-            ->orderByDesc('issue_date')
-            ->orderByDesc('id')
-            ->get();
-
-        $remaining = round($amount, 4);
-        $allocations = [];
-
-        foreach ($open as $document) {
-            if ($remaining <= self::EPSILON) {
-                break;
-            }
-
-            $part = round(min($remaining, (float) $document->balance_due), 4);
-
-            $allocations[] = [
-                'financial_document_id' => $document->id,
-                'amount' => number_format($part, 4, '.', ''),
-            ];
-
-            $remaining = round($remaining - $part, 4);
-        }
-
-        return [$allocations, max($remaining, 0)];
-    }
-
-    /**
-     * @param  array<string, mixed>  $row
-     * @return list<array{amount: float, method: string, endorsed_id: ?int, check_bank: ?string, check_number: ?string, check_due_date: ?string}>
-     */
-    private function paymentParts(array $row, ?float $invoiceTotal = null): array
-    {
-        $extras = collect($row['payment']['extra'] ?? [])
-            ->map(fn (array $extra): ?array => $this->payment(['payment' => $extra]))
-            ->filter()
-            ->values()
-            ->all();
-
-        $extrasTotal = round((float) collect($extras)->sum('amount'), 4);
-
-        // "Full" pays what the invoice total leaves after the extra cheques or cash parts.
-        $main = $this->payment($row, $invoiceTotal !== null ? round($invoiceTotal - $extrasTotal, 4) : null);
-
-        return array_values(array_filter([$main, ...$extras]));
-    }
-
-    /**
-     * @param  array<string, mixed>  $row
-     * @return array{amount: float, method: string, endorsed_id: ?int, check_bank: ?string, check_number: ?string, check_due_date: ?string}|null
-     */
-    private function payment(array $row, ?float $invoiceTotal = null): ?array
-    {
-        $payment = $row['payment'] ?? null;
-        $amount = ($payment['full'] ?? false) && $invoiceTotal !== null
-            ? round($invoiceTotal, 4)
-            : round((float) ($payment['amount'] ?? 0), 4);
-
-        if ($amount <= 0) {
-            return null;
-        }
-
-        $method = $payment['method'] ?? 'cash';
-
-        $endorsedId = $method === 'check' && filled($payment['endorsed_movement_id'] ?? null) ? (int) $payment['endorsed_movement_id'] : null;
-
-        if ($method === 'check' && $endorsedId === null && (blank($payment['check_number'] ?? null) || blank($payment['check_due_date'] ?? null))) {
-            throw ValidationException::withMessages([
-                'payment' => ['أدخل رقم الشيك وتاريخ استحقاقه.'],
-            ]);
-        }
-
-        return [
-            'amount' => $amount,
-            'method' => $method,
-            'endorsed_id' => $endorsedId,
-            'check_bank' => $method === 'check' ? (trim((string) ($payment['check_bank'] ?? '')) ?: null) : null,
-            'check_number' => $method === 'check' ? (string) ($payment['check_number'] ?? '') : null,
-            'check_due_date' => $method === 'check' ? (string) ($payment['check_due_date'] ?? '') : null,
-        ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $row
-     */
-    private function wantsPayment(array $row): bool
-    {
-        $payment = $row['payment'] ?? null;
-
-        return (bool) ($payment['full'] ?? false)
-            || (float) ($payment['amount'] ?? 0) > 0
-            || collect($payment['extra'] ?? [])->contains(fn (array $extra): bool => (float) ($extra['amount'] ?? 0) > 0);
     }
 
     /**
@@ -909,28 +441,16 @@ class QuickEntryService
      */
     private function party(array $row): Party
     {
-        if (blank($row['party_id'] ?? null)) {
-            throw ValidationException::withMessages([
-                'party_id' => ['اختر الطرف.'],
-            ]);
-        }
-
-        return Party::query()
-            ->usableForNewBusiness()
-            ->findOrFail((int) $row['party_id']);
+        return app(QuickEntryPayments::class)->party($row);
     }
 
     private function allow(User $user, string $permission): void
     {
-        if (! FinanceAuthorization::allows($user, $permission)) {
-            throw ValidationException::withMessages([
-                'permission' => ['ليس لديك صلاحية لهذا النوع من المستندات.'],
-            ]);
-        }
+        app(QuickEntryPayments::class)->allow($user, $permission);
     }
 
     private function currency(): string
     {
-        return strtoupper((string) ($this->tenant->organization()->preferences['currency'] ?? 'ILS'));
+        return app(QuickEntryPayments::class)->currency();
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Exceptions\AiRequestFailed;
 use App\Exceptions\SafeValidationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -25,6 +26,14 @@ class SafeErrorResponse
     ): Response {
         $status =
             $response->getStatusCode();
+
+        // AiRequestFailed carries fixed, app-authored messages and codes that
+        // clients depend on (credits, unavailable service); they are safe as-is.
+        if (
+            $exception instanceof AiRequestFailed
+        ) {
+            return $response;
+        }
 
         if (
             $status < 400

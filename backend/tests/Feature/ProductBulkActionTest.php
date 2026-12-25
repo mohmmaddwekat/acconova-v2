@@ -307,6 +307,30 @@ class ProductBulkActionTest extends TestCase
      *
      * @return array<string, mixed>
      */
+    public function test_bulk_edit_updates_products_logs_it_and_the_360_view_loads(): void
+    {
+        $user = User::factory()->create();
+        $organization = Organization::create(['name' => 'Bulk Edit Products']);
+        $organization->users()->attach($user->id, ['role' => 'owner']);
+        $this->actingAs($user)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+
+        $first = $this->postJson('/api/products', $this->productPayload('Edit One', 'ED-001'))->assertCreated()->json('data.id');
+        $second = $this->postJson('/api/products', $this->productPayload('Edit Two', 'ED-002'))->assertCreated()->json('data.id');
+
+        $this->postJson('/api/products/bulk-edit', ['product_ids' => [$first, $second], 'changes' => ['unit' => ' box ', 'tax_rate' => '5']])
+            ->assertOk()
+            ->assertJsonPath('data.affected', 2)
+            ->assertJsonPath('data.changes.unit', 'box');
+
+        $this->assertDatabaseHas('products', ['id' => $first, 'unit' => 'box']);
+        $this->assertDatabaseHas('bulk_action_history', ['entity_type' => 'product', 'action' => 'bulk_edit', 'record_count' => 2]);
+
+        $this->postJson('/api/products/bulk-edit', ['product_ids' => [$first], 'changes' => []])->assertUnprocessable();
+        $this->postJson('/api/products/bulk-edit', ['product_ids' => [$first, 999999], 'changes' => ['unit' => 'kg']])->assertNotFound();
+
+        $this->getJson("/api/products/{$first}/360")->assertOk()->assertJsonStructure(['data']);
+    }
+
     private function productPayload(
         string $name,
         string $sku,

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Actions\Auth\AuthenticateUser;
+use App\Actions\Auth\RecordUserLogin;
 use App\Actions\Auth\RegisterUser;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
@@ -34,32 +35,16 @@ class AuthController extends Controller
     public function register(
         RegisterRequest $request,
         RegisterUser $registerUser,
+        RecordUserLogin $recordLogin,
     ): JsonResponse {
-        $user = $registerUser->execute(
-            $request->validated(),
-        );
+        $user = $registerUser->execute($request->validated());
 
         Auth::login($user);
-
-        $user->forceFill([
-            'previous_login_at' => $user->last_login_at,
-            'last_login_at' => now(),
-        ])->save();
-
-        /*
-         * A newly authenticated identity must never inherit an active tenant
-         * selection that belonged to a previous session identity.
-         */
-        $request->session()->forget(
-            OrganizationAccess::SESSION_KEY,
-        );
-
-        // Rotate the session ID after authentication to prevent fixation.
-        $request->session()->regenerate();
+        $recordLogin->execute($user);
+        $this->startFreshSession($request);
 
         return response()->json([
-            'user' => (new UserResource($user))
-                ->resolve($request),
+            'user' => (new UserResource($user))->resolve($request),
         ], 201);
     }
 
@@ -70,30 +55,15 @@ class AuthController extends Controller
     public function login(
         LoginRequest $request,
         AuthenticateUser $authenticateUser,
+        RecordUserLogin $recordLogin,
     ): JsonResponse {
-        $user = $authenticateUser->execute(
-            $request->validated(),
-        );
+        $user = $authenticateUser->execute($request->validated());
 
-        $user->forceFill([
-            'previous_login_at' => $user->last_login_at,
-            'last_login_at' => now(),
-        ])->save();
-
-        /*
-         * Active organization state belongs to the authenticated identity and
-         * must not survive a login transition from a previous identity.
-         */
-        $request->session()->forget(
-            OrganizationAccess::SESSION_KEY,
-        );
-
-        // Rotate the session ID after successful authentication.
-        $request->session()->regenerate();
+        $recordLogin->execute($user);
+        $this->startFreshSession($request);
 
         return response()->json([
-            'user' => (new UserResource($user))
-                ->resolve($request),
+            'user' => (new UserResource($user))->resolve($request),
         ]);
     }
 
@@ -115,5 +85,16 @@ class AuthController extends Controller
         $request->session()->regenerateToken();
 
         return response()->noContent();
+    }
+
+    /**
+     * Active organization state belongs to the authenticated identity and must
+     * not survive a login transition from a previous identity; the session ID
+     * is then rotated to prevent fixation.
+     */
+    private function startFreshSession(Request $request): void
+    {
+        $request->session()->forget(OrganizationAccess::SESSION_KEY);
+        $request->session()->regenerate();
     }
 }

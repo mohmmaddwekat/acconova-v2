@@ -49,6 +49,20 @@ class PublicProfileTest extends TestCase
             ->assertJsonPath('phone_hidden', true);
     }
 
+    public function test_profile_reports_role_organization_and_a_plain_member_since_date(): void
+    {
+        [$viewer, $colleague] = $this->workspace();
+
+        $response = $this->actingAs($viewer)->getJson("/api/profile/people/{$colleague->id}")
+            ->assertOk()
+            ->assertJsonPath('role', 'employee')
+            ->assertJsonPath('organization', 'Profile workspace')
+            ->assertJsonPath('is_online', false)
+            ->assertJsonPath('avatar_url', null);
+
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $response->json('member_since'));
+    }
+
     public function test_people_outside_the_active_workspace_are_not_found(): void
     {
         [$viewer] = $this->workspace();

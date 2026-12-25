@@ -3,11 +3,12 @@
 namespace App\Http\Controllers\Staff;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Staff\StaffAttendanceHistoryRequest;
 use App\Models\StaffMember;
+use App\Services\Staff\Screens\StaffAttendanceHistoryScreen;
 use App\Services\Staff\StaffAttendanceEntitlementRepairService;
 use App\Services\Staff\StaffMonthlyEntitlementService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 class StaffEntitlementWorkforceController extends Controller
 {
@@ -15,9 +16,9 @@ class StaffEntitlementWorkforceController extends Controller
      * Refresh only the selected employee before building attendance/payroll rows.
      */
     public function __invoke(
-        Request $request,
+        StaffAttendanceHistoryRequest $request,
         string $staff,
-        StaffAttendanceHistoryController $historyController,
+        StaffAttendanceHistoryScreen $history,
         StaffAttendanceEntitlementRepairService $attendanceRepair,
         StaffMonthlyEntitlementService $monthlyEntitlements,
     ): JsonResponse {
@@ -40,6 +41,6 @@ class StaffEntitlementWorkforceController extends Controller
             $createdBy,
         );
 
-        return $historyController($request, $staff, $monthlyEntitlements);
+        return $history->handle($request, $staff);
     }
 }

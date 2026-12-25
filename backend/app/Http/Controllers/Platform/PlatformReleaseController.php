@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Platform\SavePlatformReleaseRequest;
 use App\Models\PlatformRelease;
 use App\Services\Platform\PlatformAudit;
 use App\Services\Platform\PlatformReleaseService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -27,9 +27,9 @@ final class PlatformReleaseController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(SavePlatformReleaseRequest $request): JsonResponse
     {
-        $release = PlatformRelease::query()->create($this->validated($request));
+        $release = PlatformRelease::query()->create($request->release());
         $this->releases->deliver($release);
 
         PlatformAudit::record('release.created', $release->title_en, ['status' => $release->status, 'notified' => $release->notified_count]);
@@ -37,9 +37,9 @@ final class PlatformReleaseController extends Controller
         return response()->json(['ok' => true, 'release' => $this->row($release->refresh())], 201);
     }
 
-    public function update(Request $request, PlatformRelease $release): JsonResponse
+    public function update(SavePlatformReleaseRequest $request, PlatformRelease $release): JsonResponse
     {
-        $release->fill($this->validated($request))->save();
+        $release->fill($request->release())->save();
         $this->releases->deliver($release);
 
         PlatformAudit::record('release.updated', $release->title_en);
@@ -65,31 +65,6 @@ final class PlatformReleaseController extends Controller
         PlatformAudit::record('release.deleted', $release->title_en);
 
         return response()->json(['ok' => true]);
-    }
-
-    /** @return array<string, mixed> */
-    private function validated(Request $request): array
-    {
-        $data = $request->validate([
-            'title_ar' => ['required', 'string', 'max:140'],
-            'title_en' => ['required', 'string', 'max:140'],
-            'body_ar' => ['nullable', 'string', 'max:1000'],
-            'body_en' => ['nullable', 'string', 'max:1000'],
-            'link_url' => ['nullable', 'string', 'max:255', 'regex:/^\/[^\s]*$/'],
-            'feature_path' => ['nullable', 'string', 'max:120', 'regex:/^\/[^\s]*$/'],
-            'status' => ['required', Rule::in(PlatformRelease::STATUSES)],
-            'delivery' => ['required', Rule::in(PlatformRelease::DELIVERIES)],
-            'audience_type' => ['required', Rule::in(['all', 'plans'])],
-            'plan_keys' => ['nullable', 'array', 'required_if:audience_type,plans'],
-            'plan_keys.*' => ['string', Rule::in(array_keys((array) config('billing.plans', [])))],
-            'release_at' => ['nullable', 'date'],
-            'new_days' => ['required', 'integer', 'min:1', 'max:365'],
-            'banner_days' => ['required', 'integer', 'min:1', 'max:90'],
-        ]);
-
-        $data['plan_keys'] = $data['audience_type'] === 'plans' ? array_values($data['plan_keys'] ?? []) : null;
-
-        return $data;
     }
 
     /** @return array<string, mixed> */

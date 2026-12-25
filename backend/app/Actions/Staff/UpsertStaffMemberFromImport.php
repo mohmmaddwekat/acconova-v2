@@ -5,6 +5,7 @@ namespace App\Actions\Staff;
 use App\Models\Department;
 use App\Models\Membership;
 use App\Models\StaffMember;
+use App\Support\Parsing\ImportValue;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -59,15 +60,15 @@ class UpsertStaffMemberFromImport
 
             $payload = [
                 'name' => $validated['name'],
-                'job_title' => $this->stringOrNull($row['job_title'] ?? null),
+                'job_title' => ImportValue::stringOrNull($row['job_title'] ?? null),
                 'phone' => $validated['phone'],
                 'user_id' => $userId,
                 'department_id' => $departmentId,
                 'basis' => $validated['basis'],
-                'unit' => $this->stringOrNull($row['unit'] ?? null),
+                'unit' => ImportValue::stringOrNull($row['unit'] ?? null),
                 'rate' => $validated['rate'],
-                'monthly_allowance' => $this->decimal($row['monthly_allowance'] ?? null) ?? '0',
-                'currency' => $this->stringOrNull($row['currency'] ?? null) ?? $this->defaultCurrency(),
+                'monthly_allowance' => ImportValue::decimal($row['monthly_allowance'] ?? null) ?? '0',
+                'currency' => ImportValue::stringOrNull($row['currency'] ?? null) ?? $this->defaultCurrency(),
                 'started_on' => $validated['startedOn'],
                 'active' => $this->boolean($row['active'] ?? null, true),
             ];
@@ -136,15 +137,15 @@ class UpsertStaffMemberFromImport
     {
         $name = trim((string) ($row['name'] ?? ''));
         $basis = $this->normalizeBasis($row['basis'] ?? null);
-        $rate = $this->decimal($row['rate'] ?? null);
+        $rate = ImportValue::decimal($row['rate'] ?? null);
         $startedOn = $this->date($row['started_on'] ?? null);
 
         if ($name === '' || $basis === null || $rate === null || $startedOn === null) {
             throw new InvalidArgumentException('Name, pay basis, rate, and start date are required.');
         }
 
-        $phone = $this->stringOrNull($row['phone'] ?? null);
-        $email = strtolower((string) ($this->stringOrNull($row['email'] ?? null) ?? ''));
+        $phone = ImportValue::stringOrNull($row['phone'] ?? null);
+        $email = strtolower((string) (ImportValue::stringOrNull($row['email'] ?? null) ?? ''));
         $matchValue = match ($matchBy) {
             'email' => $email,
             'name' => $name,
@@ -192,7 +193,7 @@ class UpsertStaffMemberFromImport
      */
     private function resolveDepartmentId(array $row): ?int
     {
-        return $this->departmentId($this->stringOrNull($row['department'] ?? null));
+        return $this->departmentId(ImportValue::stringOrNull($row['department'] ?? null));
     }
 
     /**
@@ -262,43 +263,6 @@ class UpsertStaffMemberFromImport
         return app(TenantContext::class)->organization()->preferences['currency'] ?? 'ILS';
     }
 
-    private function stringOrNull(mixed $value): ?string
-    {
-        $string = trim((string) ($value ?? ''));
-
-        return $string === '' ? null : $string;
-    }
-
-    private function decimal(mixed $value): ?string
-    {
-        if ($value === null || trim((string) $value) === '') {
-            return null;
-        }
-
-        $normalized = str_replace([',', ' '], '', $this->normalizeArabicNumerals((string) $value));
-
-        if (! is_numeric($normalized)) {
-            return null;
-        }
-
-        return number_format((float) $normalized, 4, '.', '');
-    }
-
-    /**
-     * Excel/AI-extracted values from Arabic-locale sources can render numbers
-     * with Arabic-Indic digits and separators (٠١٢٣٤٥٦٧٨٩ ، ٫) instead of
-     * ASCII. Normalize them first, mirroring the spreadsheet importer.
-     */
-    private function normalizeArabicNumerals(string $value): string
-    {
-        return strtr($value, [
-            "\u{0660}" => '0', "\u{0661}" => '1', "\u{0662}" => '2', "\u{0663}" => '3',
-            "\u{0664}" => '4', "\u{0665}" => '5', "\u{0666}" => '6', "\u{0667}" => '7',
-            "\u{0668}" => '8', "\u{0669}" => '9',
-            "\u{066B}" => '.', "\u{066C}" => '',
-        ]);
-    }
-
     private function date(mixed $value): ?string
     {
         if ($value === null || trim((string) $value) === '') {
@@ -306,7 +270,7 @@ class UpsertStaffMemberFromImport
         }
 
         try {
-            return CarbonImmutable::parse($this->normalizeArabicNumerals((string) $value))->toDateString();
+            return CarbonImmutable::parse(ImportValue::normalizeArabicNumerals((string) $value))->toDateString();
         } catch (Throwable) {
             return null;
         }

@@ -171,6 +171,14 @@ class TradeDocumentWriter
         });
     }
 
+    /**
+     * Update a trade document and everything it touches in one transaction.
+     */
+    public function updateAtomically(Request $request, int $organizationId, int $record, string $kind): object
+    {
+        return DB::transaction(fn () => $this->update($request, $organizationId, $record, $kind));
+    }
+
     public function update(
         Request $request,
         int $organizationId,

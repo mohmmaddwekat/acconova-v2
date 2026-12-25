@@ -1,11 +1,12 @@
 <?php
 
-use App\Http\Controllers\Inventory\InventoryDataTransferController;
 use App\Http\Controllers\Inventory\InventoryIntelligenceController;
 use App\Http\Controllers\Inventory\InventoryOverviewController;
 use App\Http\Controllers\Inventory\InventoryTransferWorkflowController;
 use App\Http\Controllers\Inventory\ProductInventoryController;
+use App\Http\Controllers\Inventory\ProductionRunDataTransferController;
 use App\Http\Controllers\Inventory\WarehouseController;
+use App\Http\Controllers\Inventory\WarehouseDataTransferController;
 use App\Http\Controllers\Inventory\WarehouseInventoryController;
 use App\Http\Controllers\Production\ProductionRunController;
 use App\Http\Middleware\EnsureInventoryPermission;
@@ -233,14 +234,14 @@ Route::middleware([
         'product',
     );
 
-    Route::get('warehouses/export/{format}', [InventoryDataTransferController::class, 'exportWarehouses']);
-    Route::get('warehouses/import-template', [InventoryDataTransferController::class, 'warehouseTemplate']);
-    Route::post('warehouses/import/preview', [InventoryDataTransferController::class, 'previewWarehouses'])->middleware('throttle:20,1');
-    Route::post('warehouses/import', [InventoryDataTransferController::class, 'importWarehouses'])->middleware('throttle:10,1');
-    Route::get('production-runs/export/{format}', [InventoryDataTransferController::class, 'exportRuns']);
-    Route::get('production-runs/import-template', [InventoryDataTransferController::class, 'runTemplate']);
-    Route::post('production-runs/import/preview', [InventoryDataTransferController::class, 'previewRuns'])->middleware('throttle:20,1');
-    Route::post('production-runs/import', [InventoryDataTransferController::class, 'importRuns'])->middleware('throttle:10,1');
+    Route::get('warehouses/export/{format}', [WarehouseDataTransferController::class, 'export']);
+    Route::get('warehouses/import-template', [WarehouseDataTransferController::class, 'template']);
+    Route::post('warehouses/import/preview', [WarehouseDataTransferController::class, 'preview'])->middleware('throttle:20,1');
+    Route::post('warehouses/import', [WarehouseDataTransferController::class, 'import'])->middleware('throttle:10,1');
+    Route::get('production-runs/export/{format}', [ProductionRunDataTransferController::class, 'export']);
+    Route::get('production-runs/import-template', [ProductionRunDataTransferController::class, 'template']);
+    Route::post('production-runs/import/preview', [ProductionRunDataTransferController::class, 'preview'])->middleware('throttle:20,1');
+    Route::post('production-runs/import', [ProductionRunDataTransferController::class, 'import'])->middleware('throttle:10,1');
 
     Route::get(
         'warehouses',

@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Controllers\Tasks\TaskCollaborationController;
 use App\Http\Controllers\Tasks\TaskManagementController;
+use App\Http\Controllers\Tasks\TaskProjectController;
+use App\Http\Controllers\Tasks\TaskTeamController;
 use App\Http\Middleware\ResolveOrganization;
 use Illuminate\Support\Facades\Route;
 
@@ -22,19 +25,19 @@ Route::middleware(['auth', 'verified', ResolveOrganization::class])->group(funct
         Route::get('/', [TaskManagementController::class, 'index']);
         Route::get('/search', [TaskManagementController::class, 'index']);
         Route::post('/tasks', [TaskManagementController::class, 'store'])->middleware('throttle:30,1');
-        Route::post('/projects', [TaskManagementController::class, 'storeProject'])->middleware('throttle:30,1');
-        Route::patch('/projects/{project}', [TaskManagementController::class, 'updateProject'])->whereNumber('project')->middleware('throttle:60,1');
-        Route::delete('/projects/{project}', [TaskManagementController::class, 'destroyProject'])->whereNumber('project')->middleware('throttle:20,1');
-        Route::post('/teams', [TaskManagementController::class, 'storeTeam'])->middleware('throttle:20,1');
-        Route::patch('/teams/{team}', [TaskManagementController::class, 'updateTeam'])->whereNumber('team')->middleware('throttle:60,1');
-        Route::post('/teams/{team}/transfer-member', [TaskManagementController::class, 'transferTeamMember'])->whereNumber('team')->middleware('throttle:30,1');
-        Route::delete('/teams/{team}', [TaskManagementController::class, 'destroyTeam'])->whereNumber('team')->middleware('throttle:20,1');
+        Route::post('/projects', [TaskProjectController::class, 'storeProject'])->middleware('throttle:30,1');
+        Route::patch('/projects/{project}', [TaskProjectController::class, 'updateProject'])->whereNumber('project')->middleware('throttle:60,1');
+        Route::delete('/projects/{project}', [TaskProjectController::class, 'destroyProject'])->whereNumber('project')->middleware('throttle:20,1');
+        Route::post('/teams', [TaskTeamController::class, 'storeTeam'])->middleware('throttle:20,1');
+        Route::patch('/teams/{team}', [TaskTeamController::class, 'updateTeam'])->whereNumber('team')->middleware('throttle:60,1');
+        Route::post('/teams/{team}/transfer-member', [TaskTeamController::class, 'transferTeamMember'])->whereNumber('team')->middleware('throttle:30,1');
+        Route::delete('/teams/{team}', [TaskTeamController::class, 'destroyTeam'])->whereNumber('team')->middleware('throttle:20,1');
         Route::get('/tasks/{task}', [TaskManagementController::class, 'show'])->whereNumber('task');
         Route::patch('/tasks/{task}', [TaskManagementController::class, 'update'])->whereNumber('task')->middleware('throttle:60,1');
-        Route::delete('/tasks/{task}', [TaskManagementController::class, 'destroy'])->whereNumber('task');
-        Route::post('/tasks/{task}/comments', [TaskManagementController::class, 'comment'])->whereNumber('task')->middleware('throttle:30,1');
-        Route::post('/tasks/{task}/attachments', [TaskManagementController::class, 'attachment'])->whereNumber('task')->middleware('throttle:20,1');
-        Route::get('/tasks/{task}/attachments/{attachment}', [TaskManagementController::class, 'downloadAttachment'])->whereNumber(['task', 'attachment'])->name('tasks.attachments.download');
+        Route::delete('/tasks/{task}', [TaskManagementController::class, 'archive'])->whereNumber('task');
+        Route::post('/tasks/{task}/comments', [TaskCollaborationController::class, 'comment'])->whereNumber('task')->middleware('throttle:30,1');
+        Route::post('/tasks/{task}/attachments', [TaskCollaborationController::class, 'attachment'])->whereNumber('task')->middleware('throttle:20,1');
+        Route::get('/tasks/{task}/attachments/{attachment}', [TaskCollaborationController::class, 'downloadAttachment'])->whereNumber(['task', 'attachment'])->name('tasks.attachments.download');
     });
 });
 

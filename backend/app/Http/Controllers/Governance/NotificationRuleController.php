@@ -2,245 +2,47 @@
 
 namespace App\Http\Controllers\Governance;
 
+use App\Actions\Governance\DeleteNotificationRule;
+use App\Actions\Governance\SaveNotificationRule;
 use App\Http\Controllers\Controller;
-use App\Tenancy\TenantContext;
+use App\Http\Requests\Governance\OwnedNotificationRuleRequest;
+use App\Http\Requests\Governance\SaveNotificationRuleRequest;
+use App\Queries\Governance\NotificationRuleQuery;
+use App\Services\Governance\NotificationRuleOptions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 
+/**
+ * A user's own rules for when to be notified.
+ */
 class NotificationRuleController extends Controller
 {
-    public function index(
-        Request $request,
-    ): JsonResponse {
+    public function index(Request $request, NotificationRuleQuery $rules): JsonResponse
+    {
         return response()->json([
-            'data' => DB::table(
-                'notification_rules',
-            )
-                ->where(
-                    'organization_id',
-                    app(
-                        TenantContext::class,
-                    )->id(),
-                )
-                ->where(
-                    'user_id',
-                    $request->user()->id,
-                )
-                ->latest('id')
-                ->get(),
+            'data' => $rules->forUser($request->user()),
             'meta' => [
-                'categories' => [
-                    'stock',
-                    'payments',
-                    'activity',
-                    'messages',
-                ],
-                'kinds' => [
-                    'low_stock',
-                    'out_of_stock',
-                    'inventory_expiry',
-                    'payment_due',
-                    'payment_soon',
-                    'payment_recorded',
-                    'approval_required',
-                    'contract_expiry',
-                    'document_expiry',
-                    'follow_up_due',
-                ],
-                'fields' => [
-                    'amount',
-                    'stock_quantity',
-                    'invoice_total',
-                    'count',
-                ],
+                'categories' => NotificationRuleOptions::CATEGORIES,
+                'kinds' => NotificationRuleOptions::KINDS,
+                'fields' => NotificationRuleOptions::FIELDS,
             ],
         ]);
     }
 
-    public function store(
-        Request $request,
-    ): JsonResponse {
-        $data =
-            $this->validated(
-                $request,
-            );
-
-        $id = DB::table(
-            'notification_rules',
-        )->insertGetId([
-            'organization_id' => app(
-                TenantContext::class,
-            )->id(),
-            'user_id' => $request->user()->id,
-            ...$data,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return response()->json([
-            'data' => DB::table(
-                'notification_rules',
-            )
-                ->where(
-                    'id',
-                    $id,
-                )
-                ->first(),
-        ], 201);
+    public function store(SaveNotificationRuleRequest $request, SaveNotificationRule $action): JsonResponse
+    {
+        return response()->json(['data' => $action->execute($request->user(), $request->payload(), null)], 201);
     }
 
-    public function update(
-        Request $request,
-        string $rule,
-    ): JsonResponse {
-        $row =
-            $this->ownedRule(
-                $request,
-                (int) $rule,
-            );
-
-        $data =
-            $this->validated(
-                $request,
-            );
-
-        DB::table(
-            'notification_rules',
-        )
-            ->where(
-                'id',
-                $row->id,
-            )
-            ->update([
-                ...$data,
-                'updated_at' => now(),
-            ]);
-
-        return response()->json([
-            'data' => DB::table(
-                'notification_rules',
-            )
-                ->where(
-                    'id',
-                    $row->id,
-                )
-                ->first(),
-        ]);
+    public function update(SaveNotificationRuleRequest $request, string $rule, SaveNotificationRule $action): JsonResponse
+    {
+        return response()->json(['data' => $action->execute($request->user(), $request->payload(), $request->rule())]);
     }
 
-    public function destroy(
-        Request $request,
-        string $rule,
-    ): JsonResponse {
-        $row =
-            $this->ownedRule(
-                $request,
-                (int) $rule,
-            );
+    public function destroy(OwnedNotificationRuleRequest $request, string $rule, DeleteNotificationRule $action): JsonResponse
+    {
+        $action->execute($request->rule());
 
-        DB::table(
-            'notification_rules',
-        )
-            ->where(
-                'id',
-                $row->id,
-            )
-            ->delete();
-
-        return response()->json([
-            'ok' => true,
-        ]);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function validated(
-        Request $request,
-    ): array {
-        return $request->validate([
-            'name' => [
-                'required',
-                'string',
-                'max:160',
-            ],
-            'category' => [
-                'nullable',
-                Rule::in([
-                    'stock',
-                    'payments',
-                    'activity',
-                    'messages',
-                ]),
-            ],
-            'kind' => [
-                'nullable',
-                'string',
-                'max:80',
-            ],
-            'field' => [
-                'required',
-                Rule::in([
-                    'amount',
-                    'stock_quantity',
-                    'invoice_total',
-                    'count',
-                ]),
-            ],
-            'operator' => [
-                'required',
-                Rule::in([
-                    'gt',
-                    'gte',
-                    'lt',
-                    'lte',
-                    'eq',
-                ]),
-            ],
-            'threshold' => [
-                'required',
-                'string',
-                'max:160',
-            ],
-            'active' => [
-                'nullable',
-                'boolean',
-            ],
-        ]) + [
-            'active' => true,
-        ];
-    }
-
-    private function ownedRule(
-        Request $request,
-        int $id,
-    ): object {
-        $row = DB::table(
-            'notification_rules',
-        )
-            ->where(
-                'organization_id',
-                app(
-                    TenantContext::class,
-                )->id(),
-            )
-            ->where(
-                'user_id',
-                $request->user()->id,
-            )
-            ->where(
-                'id',
-                $id,
-            )
-            ->first();
-
-        abort_unless(
-            $row,
-            404,
-        );
-
-        return $row;
+        return response()->json(['ok' => true]);
     }
 }

@@ -304,7 +304,7 @@ final class McpExecutor
     {
         $limit = min(max((int) ($arguments['limit'] ?? 50), 1), 100);
 
-        return Product::query()->withSum('inventoryBalances as available_stock', 'available')->where('active', true)->orderBy('name')->limit($limit)->get()->map(fn (Product $p) => [
+        return Product::query()->withSum('inventoryBalances as available_stock', DB::raw('on_hand - reserved'))->where('active', true)->orderBy('name')->limit($limit)->get()->map(fn (Product $p) => [
             'id' => $p->id, 'sku' => $p->sku, 'name' => $p->name, 'available' => (float) ($p->available_stock ?? 0),
             'low_stock_threshold' => (float) ($p->low_stock_threshold ?? 0), 'reorder_level' => (float) ($p->reorder_level ?? 0), 'reorder_qty' => (float) ($p->reorder_qty ?? 0),
         ])->all();

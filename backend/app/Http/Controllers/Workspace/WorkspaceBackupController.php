@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Workspace;
 
 use App\Enums\OrganizationRole;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Workspace\InspectBackupRestoreRequest;
+use App\Http\Requests\Workspace\RestoreBackupRequest;
+use App\Http\Requests\Workspace\SaveBackupJobRequest;
 use App\Models\BackupJob;
 use App\Models\BackupRun;
 use App\Services\Backup\WorkspaceBackupService;
@@ -14,7 +17,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -37,19 +39,15 @@ final class WorkspaceBackupController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(SaveBackupJobRequest $request): JsonResponse
     {
-        $this->authorizeManager();
-
         $job = new BackupJob(['organization_id' => $this->context->id(), 'created_by' => $request->user()->id]);
 
         return $this->save($job, $request);
     }
 
-    public function update(Request $request, int $job): JsonResponse
+    public function update(SaveBackupJobRequest $request, int $job): JsonResponse
     {
-        $this->authorizeManager();
-
         return $this->save($this->findJob($job), $request);
     }
 
@@ -95,11 +93,8 @@ final class WorkspaceBackupController extends Controller
     }
 
     /** Reads an uploaded ZIP or a saved backup and tells the owner what it holds, before anything changes. */
-    public function inspectRestore(Request $request): JsonResponse
+    public function inspectRestore(InspectBackupRestoreRequest $request): JsonResponse
     {
-        $this->authorizeOwner();
-
-        $request->validate(['file' => ['nullable', 'file', 'max:'.config('backup.max_restore_upload_kb')], 'run_id' => ['nullable', 'integer']]);
         $token = null;
 
         if ($request->hasFile('file')) {
@@ -123,11 +118,9 @@ final class WorkspaceBackupController extends Controller
         return response()->json($summary + ['token' => $token, 'workspace' => $this->context->organization()->name]);
     }
 
-    public function restore(Request $request): JsonResponse
+    public function restore(RestoreBackupRequest $request): JsonResponse
     {
-        $this->authorizeOwner();
-
-        $data = $request->validate(['token' => ['nullable', 'string', 'size:40', 'regex:/^[A-Za-z0-9]+$/'], 'run_id' => ['nullable', 'integer'], 'groups' => ['required', 'array', 'min:1'], 'groups.*' => ['string'], 'confirm' => ['required', 'string']]);
+        $data = $request->validated();
         $organization = $this->context->organization();
 
         if (trim($data['confirm']) !== $organization->name) {
@@ -152,22 +145,9 @@ final class WorkspaceBackupController extends Controller
         return response()->json($this->presentRun($run), 202);
     }
 
-    private function save(BackupJob $job, Request $request): JsonResponse
+    private function save(BackupJob $job, SaveBackupJobRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'run_type' => ['required', Rule::in(['manual', 'scheduler'])],
-            'schedule_type' => ['required_if:run_type,scheduler', 'nullable', Rule::in(['daily', 'weekly', 'monthly'])],
-            'day_of_week' => ['nullable', 'integer', 'between:0,6'],
-            'day_of_month' => ['nullable', 'integer', 'between:1,31'],
-            'hour' => ['nullable', 'integer', 'between:0,23'],
-            'minute' => ['nullable', 'integer', 'between:0,59'],
-            'groups' => ['required', 'array', 'min:1'],
-            'groups.*' => ['string'],
-            'keep_last' => ['nullable', 'integer', 'between:1,60'],
-            'email_to' => ['nullable', 'email', 'max:190'],
-            'email_only_errors' => ['sometimes', 'boolean'],
-        ]);
+        $data = $request->validated();
 
         $groups = $this->backups->validGroups($data['groups']);
 

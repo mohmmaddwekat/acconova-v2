@@ -5,8 +5,8 @@ namespace App\Services\Billing;
 use App\Models\BillingAccount;
 use App\Models\BillingInvoice;
 use App\Models\Organization;
+use App\Services\Billing\Webhooks\BillingWebhookPayload;
 use App\Services\Marketplace\MarketplaceInstallService;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -115,7 +115,7 @@ final class BillingWebhookService
             return null;
         }
 
-        $subscriptionId = $this->id($object['subscription'] ?? null);
+        $subscriptionId = app(BillingWebhookPayload::class)->id($object['subscription'] ?? null);
 
         if (! $subscriptionId) {
             return null;
@@ -287,7 +287,7 @@ final class BillingWebhookService
             return;
         }
 
-        $organizationId = $this->positiveInt(
+        $organizationId = app(BillingWebhookPayload::class)->positiveInt(
             $session['metadata']['organization_id']
                 ?? $session['client_reference_id']
                 ?? null,
@@ -301,10 +301,10 @@ final class BillingWebhookService
             return;
         }
 
-        $customerId = $this->id(
+        $customerId = app(BillingWebhookPayload::class)->id(
             $session['customer'] ?? null,
         );
-        $subscriptionId = $this->id(
+        $subscriptionId = app(BillingWebhookPayload::class)->id(
             $session['subscription'] ?? null,
         );
 
@@ -315,10 +315,10 @@ final class BillingWebhookService
             [
                 'provider_customer_id' => $customerId,
                 'provider_subscription_id' => $subscriptionId,
-                'plan_key' => $this->stringOrNull(
+                'plan_key' => app(BillingWebhookPayload::class)->stringOrNull(
                     $session['metadata']['plan'] ?? null,
                 ),
-                'billing_interval' => $this->stringOrNull(
+                'billing_interval' => app(BillingWebhookPayload::class)->stringOrNull(
                     $session['metadata']['interval'] ?? null,
                 ),
             ],
@@ -338,7 +338,7 @@ final class BillingWebhookService
     private function subscriptionChanged(
         array $subscription,
     ): void {
-        $subscriptionId = $this->id(
+        $subscriptionId = app(BillingWebhookPayload::class)->id(
             $subscription['id'] ?? null,
         );
 
@@ -353,7 +353,7 @@ final class BillingWebhookService
          */
         $this->syncSubscription(
             $subscription,
-            $this->positiveInt(
+            app(BillingWebhookPayload::class)->positiveInt(
                 $subscription['metadata']['organization_id']
                     ?? null,
             ),
@@ -367,15 +367,15 @@ final class BillingWebhookService
         array $subscription,
         ?int $preferredOrganizationId = null,
     ): void {
-        $subscriptionId = $this->id(
+        $subscriptionId = app(BillingWebhookPayload::class)->id(
             $subscription['id'] ?? null,
         );
-        $customerId = $this->id(
+        $customerId = app(BillingWebhookPayload::class)->id(
             $subscription['customer'] ?? null,
         );
 
         $organizationId = $preferredOrganizationId
-            ?: $this->positiveInt(
+            ?: app(BillingWebhookPayload::class)->positiveInt(
                 $subscription['metadata']['organization_id']
                     ?? null,
             );
@@ -415,7 +415,7 @@ final class BillingWebhookService
         $price = $item['price'] ?? [];
         $price = is_array($price) ? $price : [];
 
-        $priceId = $this->id(
+        $priceId = app(BillingWebhookPayload::class)->id(
             $price['id'] ?? null,
         );
 
@@ -438,7 +438,7 @@ final class BillingWebhookService
             ? $paymentMethod['card']
             : [];
 
-        $planKey = $this->stringOrNull(
+        $planKey = app(BillingWebhookPayload::class)->stringOrNull(
             $subscription['metadata']['plan'] ?? null,
         ) ?: $this->gateway->planForPrice($priceId);
 
@@ -450,12 +450,12 @@ final class BillingWebhookService
                 'provider_customer_id' => $customerId,
                 'provider_subscription_id' => $subscriptionId,
                 'plan_key' => $planKey,
-                'billing_interval' => $this->stringOrNull(
+                'billing_interval' => app(BillingWebhookPayload::class)->stringOrNull(
                     $price['recurring']['interval'] ?? null,
-                ) ?: $this->stringOrNull(
+                ) ?: app(BillingWebhookPayload::class)->stringOrNull(
                     $subscription['metadata']['interval'] ?? null,
                 ),
-                'status' => $this->stringOrNull(
+                'status' => app(BillingWebhookPayload::class)->stringOrNull(
                     $subscription['status'] ?? null,
                 ),
                 'price_id' => $priceId,
@@ -469,12 +469,12 @@ final class BillingWebhookService
                 'currency' => isset($price['currency'])
                     ? strtoupper((string) $price['currency'])
                     : null,
-                'current_period_start' => $this->timestamp(
+                'current_period_start' => app(BillingWebhookPayload::class)->timestamp(
                     $subscription['current_period_start']
                         ?? $item['current_period_start']
                         ?? null,
                 ),
-                'current_period_end' => $this->timestamp(
+                'current_period_end' => app(BillingWebhookPayload::class)->timestamp(
                     $subscription['current_period_end']
                         ?? $item['current_period_end']
                         ?? null,
@@ -483,16 +483,16 @@ final class BillingWebhookService
                     $subscription['cancel_at_period_end']
                         ?? false
                 ),
-                'trial_ends_at' => $this->timestamp(
+                'trial_ends_at' => app(BillingWebhookPayload::class)->timestamp(
                     $subscription['trial_end'] ?? null,
                 ),
-                'canceled_at' => $this->timestamp(
+                'canceled_at' => app(BillingWebhookPayload::class)->timestamp(
                     $subscription['canceled_at'] ?? null,
                 ),
-                'payment_brand' => $this->stringOrNull(
+                'payment_brand' => app(BillingWebhookPayload::class)->stringOrNull(
                     $card['brand'] ?? null,
                 ),
-                'payment_last4' => $this->stringOrNull(
+                'payment_last4' => app(BillingWebhookPayload::class)->stringOrNull(
                     $card['last4'] ?? null,
                 ),
                 'payment_exp_month' => isset($card['exp_month'])
@@ -511,7 +511,7 @@ final class BillingWebhookService
     private function invoiceChanged(
         array $invoice,
     ): void {
-        $invoiceId = $this->id(
+        $invoiceId = app(BillingWebhookPayload::class)->id(
             $invoice['id'] ?? null,
         );
 
@@ -519,11 +519,11 @@ final class BillingWebhookService
             return;
         }
 
-        $customerId = $this->id(
+        $customerId = app(BillingWebhookPayload::class)->id(
             $invoice['customer'] ?? null,
         );
 
-        $subscriptionId = $this->id(
+        $subscriptionId = app(BillingWebhookPayload::class)->id(
             $invoice['subscription'] ?? null,
         );
 
@@ -566,10 +566,10 @@ final class BillingWebhookService
             ],
             [
                 'organization_id' => $account->organization_id,
-                'number' => $this->stringOrNull(
+                'number' => app(BillingWebhookPayload::class)->stringOrNull(
                     $invoice['number'] ?? null,
                 ),
-                'status' => $this->stringOrNull(
+                'status' => app(BillingWebhookPayload::class)->stringOrNull(
                     $invoice['status'] ?? null,
                 ),
                 'amount_due_minor' => max(
@@ -583,19 +583,19 @@ final class BillingWebhookService
                 'currency' => isset($invoice['currency'])
                     ? strtoupper((string) $invoice['currency'])
                     : null,
-                'hosted_invoice_url' => $this->stringOrNull(
+                'hosted_invoice_url' => app(BillingWebhookPayload::class)->stringOrNull(
                     $invoice['hosted_invoice_url'] ?? null,
                 ),
-                'invoice_pdf_url' => $this->stringOrNull(
+                'invoice_pdf_url' => app(BillingWebhookPayload::class)->stringOrNull(
                     $invoice['invoice_pdf'] ?? null,
                 ),
-                'issued_at' => $this->timestamp(
+                'issued_at' => app(BillingWebhookPayload::class)->timestamp(
                     $invoice['created'] ?? null,
                 ),
-                'due_at' => $this->timestamp(
+                'due_at' => app(BillingWebhookPayload::class)->timestamp(
                     $invoice['due_date'] ?? null,
                 ),
-                'paid_at' => $this->timestamp(
+                'paid_at' => app(BillingWebhookPayload::class)->timestamp(
                     $invoice['status_transitions']['paid_at']
                         ?? null,
                 ),
@@ -609,7 +609,7 @@ final class BillingWebhookService
     private function paymentMethodAttached(
         array $method,
     ): void {
-        $customerId = $this->id(
+        $customerId = app(BillingWebhookPayload::class)->id(
             $method['customer'] ?? null,
         );
 
@@ -624,10 +624,10 @@ final class BillingWebhookService
         BillingAccount::query()
             ->where('provider_customer_id', $customerId)
             ->update([
-                'payment_brand' => $this->stringOrNull(
+                'payment_brand' => app(BillingWebhookPayload::class)->stringOrNull(
                     $card['brand'] ?? null,
                 ),
-                'payment_last4' => $this->stringOrNull(
+                'payment_last4' => app(BillingWebhookPayload::class)->stringOrNull(
                     $card['last4'] ?? null,
                 ),
                 'payment_exp_month' => isset($card['exp_month'])
@@ -646,7 +646,7 @@ final class BillingWebhookService
     private function customerUpdated(
         array $customer,
     ): void {
-        $customerId = $this->id(
+        $customerId = app(BillingWebhookPayload::class)->id(
             $customer['id'] ?? null,
         );
 
@@ -654,7 +654,7 @@ final class BillingWebhookService
             return;
         }
 
-        $paymentMethodId = $this->id(
+        $paymentMethodId = app(BillingWebhookPayload::class)->id(
             $customer['invoice_settings']['default_payment_method']
                 ?? null,
         );
@@ -671,56 +671,5 @@ final class BillingWebhookService
             $method['customer'] = $customerId;
             $this->paymentMethodAttached($method);
         }
-    }
-
-    private function id(mixed $value): ?string
-    {
-        if (is_array($value)) {
-            $value = $value['id'] ?? null;
-        }
-
-        return $this->stringOrNull($value);
-    }
-
-    private function stringOrNull(
-        mixed $value,
-    ): ?string {
-        if (! is_scalar($value)) {
-            return null;
-        }
-
-        $value = trim((string) $value);
-
-        return $value === '' ? null : $value;
-    }
-
-    private function positiveInt(
-        mixed $value,
-    ): ?int {
-        if (! is_numeric($value)) {
-            return null;
-        }
-
-        $value = (int) $value;
-
-        return $value > 0 ? $value : null;
-    }
-
-    private function timestamp(
-        mixed $value,
-    ): ?CarbonImmutable {
-        if (! is_numeric($value)) {
-            return null;
-        }
-
-        $value = (int) $value;
-
-        if ($value <= 0) {
-            return null;
-        }
-
-        return CarbonImmutable::createFromTimestampUTC(
-            $value,
-        );
     }
 }
