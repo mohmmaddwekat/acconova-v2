@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { KeepOpenToggle, SavedNote, useKeepOpenPreference } from '@/components/data/KeepOpenToggle';
 import {
     useDialog,
@@ -460,18 +461,18 @@ export function ProductEditorDrawer({
     /**
      * Close only while no catalog mutation is running.
      */
-    function closeDialog(): void {
+    async function closeDialog(): Promise<void> {
         if (busy) {
             return;
         }
 
         if (
             dirty
-            && ! window.confirm(
+            && ! (await requestConfirmation(
                 ar
                     ? 'لديك تغييرات غير محفوظة. هل تريد إغلاق النموذج؟'
                     : 'You have unsaved changes. Close the form?',
-            )
+            ))
         ) {
             return;
         }

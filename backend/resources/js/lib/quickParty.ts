@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { itemKey, similarItem } from '@/components/data/PettyItemPicker';
 import { apiRequest } from '@/lib/http';
 import { emitDataChanged } from '@/lib/live';
@@ -55,11 +56,13 @@ export async function quickCreateParty(name: string, role: Role, allParties: Qui
                 ? '«' + match.name + '» مسجّل عندك كـ ' + existingAs + '. هل هو نفس الشخص؟\nموافق = يُستخدم ويصبح ' + roleName(role, ar) + ' أيضاً (عميل ومورد في نفس الوقت).'
                 : '"' + match.name + '" is already saved as ' + existingAs + '. Is it the same person?\nOK = use it and make it a ' + roleName(role, ar) + ' too (customer and supplier at once).');
 
-        if (window.confirm(question)) {
+        const decision = await requestConfirmation(question);
+        if (decision === null) return null;
+        if (decision) {
             return has ? match : addRole(match, role);
         }
 
-        if (! window.confirm(ar ? 'إنشاء ' + roleName(role, ar) + ' جديد مختلف باسم «' + typed + '»؟' : 'Create a separate new ' + roleName(role, ar) + ' named "' + typed + '"?')) {
+        if (! (await requestConfirmation(ar ? 'إنشاء ' + roleName(role, ar) + ' جديد مختلف باسم «' + typed + '»؟' : 'Create a separate new ' + roleName(role, ar) + ' named "' + typed + '"?'))) {
             return null;
         }
     }

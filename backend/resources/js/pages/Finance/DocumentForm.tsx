@@ -1,3 +1,4 @@
+import { confirmBeforeNavigationOrDraftRestore, requestConfirmation } from '@/lib/confirmation';
 import { SearchableSelect } from '@/components/data/SearchableSelect';
 import { MarketplaceInline } from '@/components/marketplace/MarketplaceSlot';
 import { KeepOpenToggle, SavedNote, useKeepOpenPreference } from '@/components/data/KeepOpenToggle';
@@ -1238,7 +1239,7 @@ export function DocumentForm({
 
         if (
             meaningful
-            && window.confirm(
+            && confirmBeforeNavigationOrDraftRestore(
                 text(
                     'وجدت مسودة محفوظة تلقائياً لهذه الفاتورة. هل تريد استعادتها؟',
                     'An autosaved invoice draft was found. Restore it?',
@@ -2624,7 +2625,7 @@ export function DocumentForm({
 
         if (
             issue
-            && ! window.confirm(
+            && ! (await requestConfirmation(
                 text(
                     'تأكيد الإصدار: إجمالي الفاتورة '
                     + new Intl.NumberFormat().format(calculated.total)
@@ -2648,7 +2649,7 @@ export function DocumentForm({
                         : '')
                     + '. After issue, the record cannot be silently edited; later mistakes require a documented correction. Did you review the amount?',
                 ),
-            )
+            ))
         ) {
             return;
         }
@@ -2870,12 +2871,12 @@ export function DocumentForm({
             return;
         }
 
-        if (! window.confirm(
+        if (! (await requestConfirmation(
             text(
                 'حذف هذه المسودة نهائياً؟ هذا مسموح فقط قبل إصدار الفاتورة. الفواتير الصادرة لا تُحذف؛ يتم إلغاؤها أو تصحيحها حتى يبقى السجل المحاسبي محفوظاً.',
                 'Delete this draft permanently? This is only allowed before issue. Issued invoices are voided or corrected instead so the accounting history stays intact.',
             ),
-        )) {
+        ))) {
             return;
         }
 

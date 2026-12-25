@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import {
     deleteProductionDraft,
@@ -49,7 +50,7 @@ export function DuplicateRunsDialog({ ar, onClose, onChanged }: Props) {
             ? text(`حذف المسودة ${run.run_number}؟ (لا تؤثر على المخزون، وتبقى في الأرشيف)`, `Delete draft ${run.run_number}? (No stock effect; it stays in the archive.)`)
             : text(`عكس الأمر ${run.run_number}؟ سيُرجع الخام ويخرج ${Number(group.quantity)} من ${group.product} من المخزون.`, `Reverse ${run.run_number}? It returns the raw material and removes ${Number(group.quantity)} of ${group.product} from stock.`);
 
-        if (! window.confirm(question)) {
+        if (! (await requestConfirmation(question))) {
             return;
         }
 

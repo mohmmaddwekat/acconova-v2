@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AppShell } from '@/layouts/AppShell';
 import { CollectionFollowUpPanel } from './CollectionFollowUpPanel';
 import { apiRequest, ApiError } from '@/lib/http';
@@ -3522,13 +3523,13 @@ function RowActions({
                     <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
+                        onClick={async () => {
                             if (
-                                ! window.confirm(
+                                ! (await requestConfirmation(
                                     ar
                                         ? 'إلغاء ما تبقى من هذا الطلب؟ السجلات والفواتير السابقة ستبقى محفوظة.'
                                         : 'Cancel the remaining order? Existing history and invoices will stay intact.',
-                                )
+                                ))
                             ) {
                                 return;
                             }
@@ -3984,13 +3985,13 @@ function RowActions({
                     <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
+                        onClick={async () => {
                             if (
-                                ! window.confirm(
+                                ! (await requestConfirmation(
                                     ar
                                         ? 'شطب هذا الرقم التسلسلي نهائياً من دورة التشغيل؟'
                                         : 'Scrap this serial number from the operating lifecycle?',
-                                )
+                                ))
                             ) {
                                 return;
                             }

@@ -38,11 +38,11 @@ import {
     ReceiptText,
     ShieldCheck,
     WalletCards,
+    type LucideIcon,
 } from 'lucide-react';
 import {
     useEffect,
     useState,
-    type LucideIcon,
 } from 'react';
 
 type DashboardSignals = {

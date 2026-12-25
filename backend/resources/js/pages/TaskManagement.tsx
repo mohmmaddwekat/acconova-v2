@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AppShell } from '@/layouts/AppShell';
 import { DataPagination } from '@/components/data/DataPagination';
 import { SmartEmptyState } from '@/components/data/SmartEmptyState';
@@ -573,12 +574,12 @@ function TaskWorkspace({
     ): Promise<void> {
         if (
             busy
-            || ! window.confirm(
+            || ! (await requestConfirmation(
                 text(
                     `هل تريد حذف مشروع "${project.name}"؟ لا يمكن حذف مشروع ما زالت هناك مهام مرتبطة به.`,
                     `Delete project "${project.name}"? A project with linked tasks cannot be deleted.`,
                 ),
-            )
+            ))
         ) {
             return;
         }

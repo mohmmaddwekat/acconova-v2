@@ -1,3 +1,4 @@
+import { confirmBeforeNavigationOrDraftRestore } from '@/lib/confirmation';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ExternalLink, Globe2 } from 'lucide-react';
 import { useEffect, type PropsWithChildren } from 'react';
@@ -59,7 +60,7 @@ function useUnsavedFormsGuard(url: string): void {
         const removeBefore = router.on('before', event => {
             if (
                 dirtyForms.size > 0
-                && ! window.confirm(
+                && ! confirmBeforeNavigationOrDraftRestore(
                     ar
                         ? 'لديك تغييرات غير محفوظة. هل تريد المغادرة بدون حفظ؟'
                         : 'You have unsaved changes. Leave without saving?',

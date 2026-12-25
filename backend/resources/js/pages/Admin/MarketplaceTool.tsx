@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AdminShell } from '@/layouts/AdminShell';
 import { createPortal } from 'react-dom';
 import { ApiError, apiRequest } from '@/lib/http';
@@ -238,7 +239,7 @@ export default function MarketplaceTool({ adminEmail, tools: initialTools, toolI
                                     <span className="flex gap-2">
                                         <input ref={versionFile} type="file" accept=".zip" className="hidden" onChange={event => { upload(event.target.files?.[0], `/admin/marketplace/tools/${tool.id}/upload`); event.target.value = ''; }} />
                                         <button type="button" disabled={busy} className={secondary} onClick={() => versionFile.current?.click()}><Upload size={15} /> {text('رفع إصدار جديد', 'Upload new version')}</button>
-                                        <button type="button" disabled={busy || tool.releases.filter(item => item.status === 'previous').length === 0} className={secondary} onClick={() => { if (window.confirm(text('الرجوع للإصدار السابق؟', 'Roll back to the previous version?'))) void run(() => post(`/admin/marketplace/tools/${tool.id}/rollback`), text('تم الرجوع للإصدار السابق', 'Rolled back')); }}>{text('تراجع', 'Roll back')}</button>
+                                        <button type="button" disabled={busy || tool.releases.filter(item => item.status === 'previous').length === 0} className={secondary} onClick={async () => { if ((await requestConfirmation(text('الرجوع للإصدار السابق؟', 'Roll back to the previous version?')))) void run(() => post(`/admin/marketplace/tools/${tool.id}/rollback`), text('تم الرجوع للإصدار السابق', 'Rolled back')); }}>{text('تراجع', 'Roll back')}</button>
                                     </span>
                                 </div>
                                 <div className="mt-3 space-y-3">

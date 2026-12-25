@@ -16,7 +16,7 @@ import {
     subscribeLocale,
 } from './locale';
 
-const dictionaries = {
+export const dictionaries = {
     en: {
         ...en,
         ...dataLifecycle.en,

@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { useTableView } from '@/components/data/useTableView';
 import { apiRequest } from '@/lib/http';
 import { AppShell } from '@/layouts/AppShell';
@@ -812,11 +813,11 @@ export default function InventoryTransfers() {
                                                             && canApprove && (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => {
-                                                                        if (window.confirm(text(
+                                                                    onClick={async () => {
+                                                                        if ((await requestConfirmation(text(
                                                                             'إلغاء هذا التحويل؟ إذا كان مشحوناً تعود الكمية المحجوزة إلى المستودع المصدر.',
                                                                             'Cancel this transfer? If it was shipped, the reserved quantity returns to the source warehouse.',
-                                                                        ))) {
+                                                                        )))) {
                                                                             void transition(
                                                                                 row.id,
                                                                                 'cancel',

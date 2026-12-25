@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { downloadCsv } from '@/pages/Finance/shared';
@@ -156,7 +157,7 @@ export default function StocktakeReport() {
     }
 
     async function approve(): Promise<void> {
-        if (! window.confirm(text('سيُعدَّل المخزون ليساوي الكميات المعدودة، ولا يمكن التراجع عن الاعتماد. متابعة؟', 'Stock will be adjusted to the counted quantities and approval cannot be undone. Continue?'))) {
+        if (! (await requestConfirmation(text('سيُعدَّل المخزون ليساوي الكميات المعدودة، ولا يمكن التراجع عن الاعتماد. متابعة؟', 'Stock will be adjusted to the counted quantities and approval cannot be undone. Continue?')))) {
             return;
         }
         const id = await save();

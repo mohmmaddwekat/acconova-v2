@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AdminShell } from '@/layouts/AdminShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -74,7 +75,7 @@ export default function Releases({ adminEmail, releases: initial, plans }: { adm
     }
 
     async function publish(release: Release): Promise<void> {
-        if (! window.confirm(text(`نشر "${release.title_ar}" الآن وإرسال الإشعار للجمهور المحدد؟`, `Publish "${release.title_en}" now and notify the audience?`))) return;
+        if (! (await requestConfirmation(text(`نشر "${release.title_ar}" الآن وإرسال الإشعار للجمهور المحدد؟`, `Publish "${release.title_en}" now and notify the audience?`)))) return;
 
         try {
             const response = await apiRequest<{ release: Release }>(`/admin/releases/${release.id}/publish`, { method: 'POST' });
@@ -85,7 +86,7 @@ export default function Releases({ adminEmail, releases: initial, plans }: { adm
     }
 
     async function remove(release: Release): Promise<void> {
-        if (! window.confirm(text(`حذف "${release.title_ar}"؟ الإشعارات المرسلة تبقى عند المستخدمين.`, `Delete "${release.title_en}"? Sent notifications stay with users.`))) return;
+        if (! (await requestConfirmation(text(`حذف "${release.title_ar}"؟ الإشعارات المرسلة تبقى عند المستخدمين.`, `Delete "${release.title_en}"? Sent notifications stay with users.`)))) return;
 
         await apiRequest(`/admin/releases/${release.id}`, { method: 'DELETE' }).then(() => setReleases(current => current.filter(item => item.id !== release.id))).catch(fail);
     }

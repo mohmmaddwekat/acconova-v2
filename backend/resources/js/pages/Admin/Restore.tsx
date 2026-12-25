@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AdminShell } from '@/layouts/AdminShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -24,7 +25,7 @@ export default function Restore({ adminEmail, organizations }: { adminEmail: str
     const [error, setError] = useState('');
 
     async function restore(organization: DeletedOrganization): Promise<void> {
-        if (! window.confirm(text(`استعادة مساحة العمل «${organization.name}» بكل بياناتها وأعضائها؟`, `Restore workspace "${organization.name}" with all its data and members?`))) {
+        if (! (await requestConfirmation(text(`استعادة مساحة العمل «${organization.name}» بكل بياناتها وأعضائها؟`, `Restore workspace "${organization.name}" with all its data and members?`)))) {
             return;
         }
 

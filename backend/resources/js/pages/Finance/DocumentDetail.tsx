@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import {
     RecordCollaborationPanel,
 } from '@/components/data/RecordCollaborationPanel';
@@ -325,6 +326,8 @@ export function DocumentDetail({
                 'estimated',
         );
 
+    const loadedDocument = document;
+
     async function applyCredit(
         credit: AvailableCredit,
     ): Promise<void> {
@@ -341,7 +344,7 @@ export function DocumentDetail({
                     credit.available,
                 ) || 0,
                 Number(
-                    document.balance_due,
+                    loadedDocument.balance_due,
                 ) || 0,
             );
 
@@ -350,14 +353,14 @@ export function DocumentDetail({
         }
 
         if (
-            ! window.confirm(
+            ! (await requestConfirmation(
                 text(
                     'استخدام '
                     + new Intl.NumberFormat().format(
                         amount,
                     )
                     + ' '
-                    + document.currency
+                    + loadedDocument.currency
                     + ' من الرصيد المقدم '
                     + credit.number
                     + ' على هذه الفاتورة؟',
@@ -366,12 +369,12 @@ export function DocumentDetail({
                         amount,
                     )
                     + ' '
-                    + document.currency
+                    + loadedDocument.currency
                     + ' from advance '
                     + credit.number
                     + ' to this invoice?',
                 ),
-            )
+            ))
         ) {
             return;
         }
@@ -386,7 +389,7 @@ export function DocumentDetail({
         try {
             await apiRequest(
                 '/api/finance/documents/'
-                + document.id
+                + loadedDocument.id
                 + '/apply-credit',
                 {
                     method:
@@ -463,7 +466,7 @@ export function DocumentDetail({
                         DocumentDetailType;
                 }>(
                     '/api/finance/documents/'
-                    + document.id
+                    + loadedDocument.id
                     + '/correct',
                     {
                         method:
@@ -504,12 +507,12 @@ export function DocumentDetail({
             return;
         }
 
-        if (! window.confirm(
+        if (! (await requestConfirmation(
             text(
                 'حذف هذه الفاتورة نهائياً؟ الحذف مسموح فقط للفواتير الملغاة أو المستبدلة بتصحيح.',
                 'Delete this invoice permanently? Only voided invoices or invoices replaced by a correction can be deleted.',
             ),
-        )) {
+        ))) {
             return;
         }
 
@@ -518,7 +521,7 @@ export function DocumentDetail({
 
         try {
             await apiRequest(
-                '/api/finance/documents/' + document.id,
+                '/api/finance/documents/' + loadedDocument.id,
                 { method: 'DELETE' },
             );
 
@@ -544,10 +547,10 @@ export function DocumentDetail({
         const reason =
             window.prompt(
                 text(
-                    Number(document.paid_total) > 0
+                    Number(loadedDocument.paid_total) > 0
                         ? 'سبب إلغاء الفاتورة؟ الدفعات المرتبطة بها لن تُحذف، بل تُفك عن الفاتورة وتبقى رصيداً مقدماً لنفس الطرف.'
                         : 'سبب إلغاء الفاتورة؟ (5 أحرف على الأقل)',
-                    Number(document.paid_total) > 0
+                    Number(loadedDocument.paid_total) > 0
                         ? 'Reason for voiding? Linked payments are not deleted; they are released and stay as advance credit for the same party.'
                         : 'Reason for voiding? (at least 5 characters)',
                 ),
@@ -572,7 +575,7 @@ export function DocumentDetail({
         try {
             await apiRequest(
                 '/api/finance/documents/'
-                + document.id
+                + loadedDocument.id
                 + '/void',
                 {
                     method:
@@ -608,7 +611,7 @@ export function DocumentDetail({
 
     function exportInvoice(): void {
         downloadCsv(
-            document.number
+            loadedDocument.number
             + '.csv',
             [
                 [
@@ -646,7 +649,7 @@ export function DocumentDetail({
                     ),
                 ],
 
-                ...document.lines.map(
+                ...loadedDocument.lines.map(
                     line => [
                         line.description,
                         line.sku,

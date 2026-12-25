@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { PettyItemPicker, itemKey, type PettyItem } from '@/components/data/PettyItemPicker';
 import { Select } from '@/components/ui/Select';
@@ -1489,7 +1490,7 @@ export default function QuickEntry() {
             return;
         }
 
-        if (! window.confirm(text('حذف هذا السجل المحفوظ؟ لا يمكن التراجع.', 'Delete this saved record? This cannot be undone.'))) {
+        if (! (await requestConfirmation(text('حذف هذا السجل المحفوظ؟ لا يمكن التراجع.', 'Delete this saved record? This cannot be undone.')))) {
             return;
         }
 
@@ -3513,8 +3514,8 @@ export default function QuickEntry() {
                         <button
                             type="button"
                             className={btnSecondary + ' !border-red-300 !text-red-600'}
-                            onClick={() => {
-                                if (window.confirm(text('حذف ' + pickedIds.length + ' صف محدد؟ لم تُحفظ بعد، فتختفي من الجدول فقط.', 'Delete ' + pickedIds.length + ' ticked rows? They are not saved yet, so they only leave the table.'))) {
+                            onClick={async () => {
+                                if ((await requestConfirmation(text('حذف ' + pickedIds.length + ' صف محدد؟ لم تُحفظ بعد، فتختفي من الجدول فقط.', 'Delete ' + pickedIds.length + ' ticked rows? They are not saved yet, so they only leave the table.')))) {
                                     setRows((current) => current.filter((row) => ! pickedSet.has(row.id)));
                                     setPicked([]);
                                 }

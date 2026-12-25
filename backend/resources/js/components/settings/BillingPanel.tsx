@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import {
@@ -392,10 +393,10 @@ export function BillingPanel() {
 
         const stopping = ! overview.subscription.cancel_at_period_end;
 
-        if (stopping && ! window.confirm(text(
+        if (stopping && ! (await requestConfirmation(text(
             'سيتوقف الاشتراك عند نهاية المدة الحالية ولن يُجدَّد. هل تريد المتابعة؟',
             'The subscription will end at the close of the current period and will not renew. Continue?',
-        ))) {
+        )))) {
             return;
         }
 

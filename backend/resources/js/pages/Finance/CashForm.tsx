@@ -1,3 +1,4 @@
+import { acknowledgePartialSave, confirmBeforeNavigationOrDraftRestore, requestConfirmation } from '@/lib/confirmation';
 import { KeepOpenToggle } from '@/components/data/KeepOpenToggle';
 import { apiRequest } from '@/lib/http';
 import { useLiveSoftRefresh } from '@/lib/live';
@@ -474,7 +475,7 @@ export function CashForm({
         }
 
         if (
-            ! window.confirm(
+            ! confirmBeforeNavigationOrDraftRestore(
                 text(
                     'وجدت مسودة حركة مالية محفوظة تلقائياً. هل تريد استعادتها؟',
                     'An autosaved cash draft was found. Restore it?',
@@ -932,7 +933,7 @@ export function CashForm({
                     0
                 ) {
                     if (
-                        ! window.confirm(
+                        ! (await requestConfirmation(
                             text(
                                 'تنبيه: يوجد '
                                 + String(duplicateCandidates.length)
@@ -949,7 +950,7 @@ export function CashForm({
                                 + (duplicateCandidates[0].movement_date ?? '—')
                                 + '. Did you verify this is not a duplicate and want to continue?',
                             ),
-                        )
+                        ))
                     ) {
                         return;
                     }
@@ -968,7 +969,7 @@ export function CashForm({
 
         if (
             post
-            && ! window.confirm(
+            && ! (await requestConfirmation(
                 text(
                     (incoming ? 'تأكيد القبض: ' : 'تأكيد الدفع: ')
                     + new Intl.NumberFormat().format(Number(amount) || 0)
@@ -985,7 +986,7 @@ export function CashForm({
                     + method
                     + '. After posting, the movement cannot be silently edited; later mistakes require a documented reversal or correction. Did you review the amount?',
                 ),
-            )
+            ))
         ) {
             return;
         }
@@ -1035,7 +1036,7 @@ export function CashForm({
                             }),
                         });
                     } catch (failure) {
-                        window.alert(text(
+                        acknowledgePartialSave(text(
                             'تم تسجيل الدفعة، لكن الخصم لم يُسجَّل: ' + apiErrorText(failure) + '. يمكنك تسجيله لاحقاً كقيد فروقات.',
                             'The payment was saved, but the discount was not: ' + apiErrorText(failure) + '. You can add it later as a difference entry.',
                         ));

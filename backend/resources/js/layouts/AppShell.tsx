@@ -1,3 +1,4 @@
+import { confirmBeforeNavigationOrDraftRestore, requestConfirmation } from '@/lib/confirmation';
 import {
     useCallback,
     useEffect,
@@ -132,7 +133,7 @@ export function AppShell({ children }: PropsWithChildren) {
                 return;
             }
 
-            if (! window.confirm(
+            if (! confirmBeforeNavigationOrDraftRestore(
                 document.documentElement.lang === 'ar'
                     ? 'لديك تغييرات غير محفوظة. هل تريد المغادرة بدون حفظ؟'
                     : 'You have unsaved changes. Leave without saving?',
@@ -224,8 +225,8 @@ export function AppShell({ children }: PropsWithChildren) {
                     <button
                         type="button"
                         className="rounded-[10px] bg-white px-3 py-1 text-xs font-bold text-[#0e2347]"
-                        onClick={() => {
-                            if (window.confirm(liveAr ? 'سيتم تحديث الصفحة وتضيع الكتابة غير المحفوظة. متابعة؟' : 'The page will refresh and unsaved typing will be lost. Continue?')) {
+                        onClick={async () => {
+                            if ((await requestConfirmation(liveAr ? 'سيتم تحديث الصفحة وتضيع الكتابة غير المحفوظة. متابعة؟' : 'The page will refresh and unsaved typing will be lost. Continue?'))) {
                                 applyPendingRemount();
                             }
                         }}
