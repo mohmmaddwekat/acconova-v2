@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLoadOnChange } from '../lib/useLoadOnChange';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Colors, Layout, Radius, Shadow, StatusText } from '../constants/theme';
 import { api } from '../lib/api';
@@ -45,7 +46,7 @@ export function PartyPricingPanel({ partyId }: { partyId: number }) {
     }
   }, [partyId, toast]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const available = useMemo(
     () => products.filter((p) => !prices.some((x) => x.product_id === p.id)),

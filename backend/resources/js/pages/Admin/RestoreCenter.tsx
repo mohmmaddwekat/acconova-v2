@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AppShell } from '@/layouts/AppShell';
 import {
     ApiError,
@@ -136,11 +137,11 @@ export default function RestoreCenter() {
         item: RestoreItem,
     ): Promise<void> {
         if (
-            ! window.confirm(
+            ! (await requestConfirmation(
                 ar
                     ? 'استرجاع هذا السجل إلى النظام؟'
                     : 'Restore this record to the workspace?',
-            )
+            ))
         ) {
             return;
         }
@@ -170,11 +171,11 @@ export default function RestoreCenter() {
 
             if (
                 response.data.url
-                && window.confirm(
+                && (await requestConfirmation(
                     ar
                         ? 'تم الاسترجاع. فتح السجل الآن؟'
                         : 'Restored. Open the record now?',
-                )
+                ))
             ) {
                 router.visit(
                     response.data.url,

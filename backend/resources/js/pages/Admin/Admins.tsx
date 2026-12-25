@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AdminAccessDialog, sectionLabels } from '@/components/admin/AdminAccessDialog';
 import { AdminShell } from '@/layouts/AdminShell';
 import { apiRequest, ApiError } from '@/lib/http';
@@ -99,12 +100,12 @@ export default function Admins({ admins: initialAdmins, candidates: initialCandi
     async function removeAdmin(admin: AdminRow): Promise<void> {
         if (admin.platform_role === 'super_admin' || admin.id === currentUserId || removingId !== null) return;
 
-        const confirmed = window.confirm(
+        const confirmed = (await requestConfirmation(
             text(
                 `إزالة صلاحية Admin من ${admin.name}؟ سيعود كمستخدم عادي ولن يستطيع دخول لوحة الإدارة.`,
                 `Remove Admin access from ${admin.name}? They will become a normal user and lose Platform Admin access.`,
             ),
-        );
+        ));
         if (!confirmed) return;
 
         setRemovingId(admin.id);

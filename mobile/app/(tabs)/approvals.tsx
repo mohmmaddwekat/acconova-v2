@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
+import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon } from '../../components/ui/Icon';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -68,10 +69,7 @@ export default function ApprovalsScreen() {
     }
   }, [tab]);
 
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  useLoadOnChange(load, setLoading);
 
   async function submit() {
     if (!pending) return;

@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ApiError, apiRequest } from '@/lib/http';
 import { DataPagination } from '@/components/data/DataPagination';
 import { useLocale } from '@/lib/i18n';
@@ -342,9 +343,9 @@ export function StaffBulkAttendance() {
             return;
         }
 
-        if (! window.confirm(ar
+        if (! (await requestConfirmation(ar
             ? 'حذف تسجيل ' + row.name + ' لهذا اليوم؟ يصبح «غير مسجل» ويُعاد حساب الراتب.'
-            : 'Remove ' + row.name + '\'s record for this day? It becomes "not recorded" and the salary is recalculated.')) {
+            : 'Remove ' + row.name + '\'s record for this day? It becomes "not recorded" and the salary is recalculated.'))) {
             return;
         }
 
@@ -406,11 +407,11 @@ export function StaffBulkAttendance() {
         if (saving || !roster?.pagination.total || multiDayBlocked) return;
 
         const total = roster.pagination.total;
-        const confirmed = window.confirm(
+        const confirmed = (await requestConfirmation(
             ar
                 ? `سيتم تسجيل الحضور لكل ${total} موظف مطابق للفلاتر الحالية. متابعة؟`
                 : `Attendance will be saved for all ${total} matching employees. Continue?`,
-        );
+        ));
         if (!confirmed) return;
 
         setSaving(true);

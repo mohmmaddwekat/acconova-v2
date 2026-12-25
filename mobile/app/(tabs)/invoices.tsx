@@ -1,3 +1,4 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
@@ -68,10 +69,7 @@ export default function InvoicesScreen() {
     }
   }, [kind, filter, search]);
 
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  useLoadOnChange(load, setLoading);
 
   const noun = kind === 'sale_invoice' ? 'مبيعات' : 'مشتريات';
 

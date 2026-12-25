@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from 'react-native';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -76,7 +77,7 @@ export default function NotificationRulesScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const payload = (r: Rule, active: boolean) => ({ name: r.name, category: r.category, kind: r.kind, field: r.field, operator: r.operator, threshold: String(r.threshold), active });
 

@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from 'react-native';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -60,10 +61,7 @@ export default function AutoAllocationScreen() {
     }
   }, [kind]);
 
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  useLoadOnChange(load, setLoading);
 
   const payload = () => ({
     kind,

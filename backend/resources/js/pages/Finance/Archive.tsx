@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { useTableView } from '@/components/data/useTableView';
 import { apiRequest } from '@/lib/http';
 import { AppShell } from '@/layouts/AppShell';
@@ -140,10 +141,10 @@ export default function FinanceArchive() {
             return;
         }
 
-        if (! window.confirm(text(
+        if (! (await requestConfirmation(text(
             'حذف ' + String(selected.size) + ' سجل من الأرشيف نهائياً؟ لا يمكن التراجع عن الحذف. الأرصدة لا تتغير لأن هذه نسخ قديمة.',
             'Permanently delete ' + String(selected.size) + ' archived record(s)? This cannot be undone. Balances do not change because these are old versions.',
-        ))) {
+        )))) {
             return;
         }
 

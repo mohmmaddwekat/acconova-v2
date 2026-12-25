@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { DataPagination } from '@/components/data/DataPagination';
 import { AppShell } from '@/layouts/AppShell';
@@ -1257,11 +1258,11 @@ export default function PartyAccount({
         }
 
         const confirmed =
-            window.confirm(
+            (await requestConfirmation(
                 ar
                     ? 'إزالة الرصيد المدور لهذا الجانب؟ بعد الإزالة سيعود كشف الحساب لاستخدام الحركات التاريخية الموجودة قبل هذا التاريخ.'
                     : 'Remove this opening balance? The statement will then use historical transactions before that date again.',
-            );
+            ));
 
         if (
             ! confirmed

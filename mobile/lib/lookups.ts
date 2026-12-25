@@ -36,17 +36,21 @@ function useLookup<TRaw, T>(path: string, params: Record<string, unknown>, map: 
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    setError(false);
-    api
-      .get(path, { params })
-      .then((res) => {
+    void Promise.resolve().then(async () => {
+      if (!alive) return;
+      setLoading(true);
+      setError(false);
+      try {
+        const res = await api.get(path, { params });
         if (!alive) return;
         const data = res.data?.data ?? [];
         setItems(Array.isArray(data) ? data.map(map) : []);
-      })
-      .catch(() => alive && setError(true))
-      .finally(() => alive && setLoading(false));
+      } catch {
+        if (alive) setError(true);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    });
     return () => {
       alive = false;
     };

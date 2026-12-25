@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useState } from 'react';
 import { AuthStorage } from './api';
+import { useLoadOnChange } from './useLoadOnChange';
 import {
   getSession,
   login as apiLogin,
@@ -28,16 +29,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [activeOrganizationId, setActiveOrganizationId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     const session = await getSession();
     setUser(session?.user ?? null);
     setOrganizations(session?.organizations ?? []);
     setActiveOrganizationId(session ? await AuthStorage.getOrganizationId() : null);
-  }
-
-  useEffect(() => {
-    refresh().finally(() => setLoading(false));
   }, []);
+
+  const restore = useCallback(async () => {
+    try { await refresh(); }
+    finally { setLoading(false); }
+  }, [refresh]);
+  useLoadOnChange(restore);
 
   async function login(email: string, password: string, remember = true) {
     const session = await apiLogin(email, password, remember);

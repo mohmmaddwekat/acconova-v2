@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Gradient } from '../../components/ui/Gradient';
@@ -55,7 +56,7 @@ export default function IntelligenceScreen() {
     }
   }, [customers]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const summary = (data?.summary ?? {}) as Obj;
   const rows: Obj[] = useMemo(() => {

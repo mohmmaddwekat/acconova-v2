@@ -21,37 +21,46 @@ const POLL_MS = 45000;
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const toast = useToast();
-  const [unread, setUnread] = useState(0);
-  const latest = useRef<number | null>(null);
+  const [counter, setCounter] = useState<{ userId: number; count: number } | null>(null);
+  const unread = counter?.userId === user?.id ? (counter?.count ?? 0) : 0;
+  const activeUser = useRef<number | null>(null);
+  const latest = useRef<{ userId: number; id: number } | null>(null);
 
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
       const { data } = await api.get('/notifications/count');
+      if (activeUser.current !== user.id) return;
       const count = Number(data?.count ?? 0);
       const latestId = data?.latest_id != null ? Number(data.latest_id) : null;
-      if (latest.current !== null && latestId !== null && latestId > latest.current && count > 0) {
+      if (latest.current?.userId === user.id && latestId !== null && latestId > latest.current.id && count > 0) {
         toast('لديك إشعار جديد');
       }
-      if (latestId !== null) latest.current = latestId;
-      setUnread(count);
+      if (latestId !== null) latest.current = { userId: user.id, id: latestId };
+      setCounter({ userId: user.id, count });
     } catch {
       // Keep the last known value; the next poll will retry.
     }
   }, [user, toast]);
 
   useEffect(() => {
+    activeUser.current = user?.id ?? null;
     if (!user) {
-      setUnread(0);
       latest.current = null;
+      void Promise.resolve().then(() => {
+        if (activeUser.current === null) setCounter(null);
+      });
       return;
     }
-    void refresh();
+    void Promise.resolve().then(() => {
+      if (activeUser.current === user.id) return refresh();
+    });
     const timer = setInterval(() => void refresh(), POLL_MS);
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') void refresh();
     });
     return () => {
+      activeUser.current = null;
       clearInterval(timer);
       sub.remove();
     };

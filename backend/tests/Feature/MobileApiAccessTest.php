@@ -53,6 +53,19 @@ class MobileApiAccessTest extends TestCase
             ->assertJsonPath('organizations.0.role', 'owner');
     }
 
+    public function test_changing_profile_password_revokes_existing_mobile_tokens(): void
+    {
+        $token = $this->user->createToken('mobile');
+
+        $this->actingAs($this->user)->patchJson('/api/profile/password', [
+            'current_password' => 'Secret-Passw0rd!',
+            'password' => 'NewSecurePassword123!',
+            'password_confirmation' => 'NewSecurePassword123!',
+        ])->assertOk();
+
+        $this->assertTrue((bool) $token->token->fresh()->revoked);
+    }
+
     public function test_mobile_token_reads_business_data_in_the_default_organization(): void
     {
         $this->getJson('/api/parties', $this->bearer($this->user))

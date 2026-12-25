@@ -55,25 +55,14 @@ class User extends Authenticatable implements MustVerifyEmail, OAuthenticatable
      *
      * Platform roles intentionally live on users rather than memberships:
      * membership roles control one organization, while this role controls the
-     * SaaS platform itself. The configured email list remains a temporary
-     * backwards-compatible bootstrap path for existing installations.
+     * SaaS platform itself.
      */
     public function isPlatformAdmin(): bool
     {
-        if (in_array($this->platform_role, [
+        return in_array($this->platform_role, [
             self::PLATFORM_ROLE_ADMIN,
             self::PLATFORM_ROLE_SUPER_ADMIN,
-        ], true)) {
-            return true;
-        }
-
-        $email = strtolower(trim((string) $this->email));
-        $legacyAdminEmails = array_values(array_filter(array_map(
-            static fn ($value): string => strtolower(trim((string) $value)),
-            (array) config('platform_admin.emails', []),
-        )));
-
-        return in_array($email, $legacyAdminEmails, true);
+        ], true);
     }
 
     /**

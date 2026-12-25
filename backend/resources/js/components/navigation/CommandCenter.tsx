@@ -1,5 +1,6 @@
 import { fetchParties } from '@/features/parties/api';
 import { fetchProducts } from '@/features/products/api';
+import { getPendingConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import {
@@ -754,6 +755,12 @@ export function CommandCenter() {
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent): void => {
+            // A pending action confirmation owns the decision; do not save or
+            // open another workspace action behind the modal.
+            if (getPendingConfirmation()) {
+                if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault();
+                return;
+            }
             const target = event.target as HTMLElement | null;
             const typing =
                 target?.tagName === 'INPUT'

@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from 'react-native';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -99,7 +100,7 @@ export default function ScheduledReportsScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   async function create() {
     const h = Number(hourValue);

@@ -109,7 +109,7 @@ export function BillingPlanDialog({
         : null;
     const isSame = selectedPlan.key === currentPlanKey
         && interval === (currentInterval === 'year' ? 'year' : 'month');
-    const priceDelta = selectedPrice.amount_minor !== null && currentPrice?.amount_minor !== null
+    const priceDelta = selectedPrice.amount_minor !== null && currentPrice !== null && currentPrice.amount_minor !== null
         ? selectedPrice.amount_minor - currentPrice.amount_minor
         : null;
 
@@ -130,7 +130,7 @@ export function BillingPlanDialog({
             }>('/api/billing/change-plan', {
                 method: 'POST',
                 body: JSON.stringify({
-                    plan: selectedPlan.key,
+                    plan: selectedKey,
                     interval,
                 }),
             });

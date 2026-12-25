@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -194,9 +195,9 @@ export function StaffSalaryAdjuster({ employeeId }: { employeeId?: number }) {
             return;
         }
 
-        if (! window.confirm(ar
+        if (! (await requestConfirmation(ar
             ? 'إلغاء هذا التغيير (' + change.old_rate + ' ← ' + change.new_rate + ' بتاريخ ' + change.effective_on + ')؟ يعود الأجر السابق.'
-            : 'Cancel this change (' + change.old_rate + ' → ' + change.new_rate + ' on ' + change.effective_on + ')? The earlier rate applies again.')) {
+            : 'Cancel this change (' + change.old_rate + ' → ' + change.new_rate + ' on ' + change.effective_on + ')? The earlier rate applies again.'))) {
             return;
         }
 

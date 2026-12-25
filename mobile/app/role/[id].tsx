@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -60,7 +61,7 @@ export default function RoleScreen() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const editable = !!role?.is_custom;
   const total = useMemo(() => groups.reduce((n, g) => n + g.permissions.length, 0), [groups]);

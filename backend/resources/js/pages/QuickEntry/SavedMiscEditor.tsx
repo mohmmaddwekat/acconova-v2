@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import { apiErrorText } from '@/pages/Finance/shared';
 import type { DocumentDetail, DocumentLine, FinanceLookups } from '@/pages/Finance/types';
@@ -36,7 +37,7 @@ export function SavedMiscEditor({id,ar,today,lookups,onClose,onSaved}:{id:number
     };
     const save=async()=>{
         if(busy||!document||reason.trim().length<5||!date||!lines.length||lines.some(line=>(!line.product_id&&!line.description.trim())||Number(line.quantity)<=0||Number(line.unit_price)<0))return;
-        if(!window.confirm(t('اعتماد التصحيح وإعادة تسجيل الفاتورة والقبض النقدي المرتبط؟','Confirm replacing the invoice and its linked cash receipt?')))return;
+        if(!(await requestConfirmation(t('اعتماد التصحيح وإعادة تسجيل الفاتورة والقبض النقدي المرتبط؟','Confirm replacing the invoice and its linked cash receipt?'))))return;
         setBusy(true);setError('');
         try{
             await apiRequest('/api/finance/misc-sales/'+id+'/correct',{method:'POST',body:JSON.stringify({reason:reason.trim(),issue_date:date,notes,document_discount_type:discountType,document_discount_value:discount,lines})});

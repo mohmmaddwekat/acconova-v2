@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Gradient } from '../components/ui/Gradient';
@@ -60,7 +61,7 @@ export default function BillingScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const sub = (data?.subscription ?? {}) as Obj;
   const plan = (sub.plan ?? {}) as Obj;

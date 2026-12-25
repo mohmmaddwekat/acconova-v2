@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AdminShell } from '@/layouts/AdminShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -105,7 +106,7 @@ export default function Promotions({ adminEmail, promotions: initial, plans }: {
             ? text(`حذف ${promotion.code}؟ إذا استُخدم سابقاً سيتم إيقافه فقط.`, `Delete ${promotion.code}? If it was ever used it will only be turned off.`)
             : text(`حذف ${promotion.code}؟`, `Delete ${promotion.code}?`);
 
-        if (! window.confirm(message)) return;
+        if (! (await requestConfirmation(message))) return;
 
         const response = await apiRequest<{ deleted: boolean }>(`/admin/promotions/${promotion.id}`, { method: 'DELETE' }).catch(() => null);
 

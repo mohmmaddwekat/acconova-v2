@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { Select } from '@/components/ui/Select';
 import { ApiError, apiRequest } from '@/lib/http';
 import { Download, HardDriveDownload, Loader2, Pencil, Play, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
@@ -183,7 +184,7 @@ export function BackupPanel({ ar, canManage, canRestore }: { ar: boolean; canMan
     }
 
     async function act(path: string, method: 'POST' | 'DELETE', confirmText?: string): Promise<void> {
-        if (confirmText && ! window.confirm(confirmText)) return;
+        if (confirmText && ! (await requestConfirmation(confirmText))) return;
 
         setError('');
 

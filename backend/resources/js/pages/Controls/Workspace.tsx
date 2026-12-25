@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AppShell } from '@/layouts/AppShell';
 import {
     ApiError,
@@ -2561,13 +2562,13 @@ function RowActions({
                     <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
+                        onClick={async () => {
                             if (
-                                ! window.confirm(
+                                ! (await requestConfirmation(
                                     ar
                                         ? 'إنهاء هذا العقد؟'
                                         : 'Terminate this contract?',
-                                )
+                                ))
                             ) {
                                 return;
                             }

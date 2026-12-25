@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { ConversationDetails, type ConversationSettings } from '@/features/team-space/ConversationDetails';
 import { MemberActions, MessagingDialog } from '@/features/team-space/MemberActions';
@@ -1683,9 +1684,9 @@ function MessagingWorkspace({
 
         if (
             archived
-            && ! window.confirm(
+            && ! (await requestConfirmation(
                 copy.archiveConfirm,
-            )
+            ))
         ) {
             return;
         }

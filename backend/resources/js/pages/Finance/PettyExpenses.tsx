@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { PettyItemPicker, type PettyItem } from '@/components/data/PettyItemPicker';
 import { apiRequest } from '@/lib/http';
 import { DataPagination } from '@/components/data/DataPagination';
@@ -348,10 +349,10 @@ export function PettyExpenses({
             return;
         }
 
-        if (! window.confirm(text(
+        if (! (await requestConfirmation(text(
             'حذف ' + ids.length + ' بند؟ يُلغى أثرها على الصندوق ويبقى في سجل التدقيق.',
             'Delete ' + ids.length + ' item(s)? Their cash effect is reversed and kept in the audit trail.',
-        ))) {
+        )))) {
             return;
         }
 

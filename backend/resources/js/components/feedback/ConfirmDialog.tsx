@@ -41,6 +41,8 @@ type ConfirmDialogProps = {
 
     busy?: boolean;
 
+    delaySeconds?: number;
+
     onCancel: () => void;
 
     onConfirm:
@@ -62,6 +64,7 @@ export function ConfirmDialog({
     confirmLabel,
     tone = 'warning',
     busy = false,
+    delaySeconds = CONFIRMATION_DELAY_SECONDS,
     onCancel,
     onConfirm,
 }: ConfirmDialogProps) {
@@ -75,7 +78,7 @@ export function ConfirmDialog({
         setRemaining,
     ] =
         useState(
-            CONFIRMATION_DELAY_SECONDS,
+            delaySeconds,
         );
 
     const submitted =
@@ -100,7 +103,7 @@ export function ConfirmDialog({
             false;
 
         setRemaining(
-            CONFIRMATION_DELAY_SECONDS,
+            delaySeconds,
         );
 
         if (
@@ -112,8 +115,9 @@ export function ConfirmDialog({
         deadline.current =
             Date.now()
             +
-            CONFIRMATION_DELAY_SECONDS
-                * 1000;
+            delaySeconds * 1000;
+
+        if (delaySeconds === 0) return;
 
         const timer =
             window.setInterval(
@@ -140,6 +144,7 @@ export function ConfirmDialog({
             );
     }, [
         open,
+        delaySeconds,
     ]);
 
     useEffect(() => {
@@ -252,7 +257,7 @@ export function ConfirmDialog({
 
                 <p
                     id={`${id}-description`}
-                    className="mt-3 break-words text-sm leading-6 text-[var(--ac-text-soft)]"
+                    className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-[var(--ac-text-soft)]"
                 >
                     {
                         description

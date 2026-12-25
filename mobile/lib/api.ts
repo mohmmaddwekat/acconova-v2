@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import { create } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 
 export const API_BASE = (process.env.EXPO_PUBLIC_API_URL || 'https://acconova.net').replace(/\/+$/, '');
@@ -12,7 +12,7 @@ let memoryToken: string | null = null;
 /** Last known user and workspaces, so a dropped connection never looks like a signed-out user. */
 let memorySession: string | null = null;
 
-export const api = axios.create({
+export const api = create({
   baseURL: `${API_BASE}/api`,
   timeout: 15000,
   headers: {

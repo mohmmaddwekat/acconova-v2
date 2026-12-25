@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import { RecordQuickActions } from '@/components/data/RecordQuickActions';
 import {
@@ -123,6 +124,7 @@ export function CashDetail({
         );
     }
 
+    const loadedMovement = movement;
     const canCorrect = lookups.permissions.cash_correct;
 
     async function correct(): Promise<void> {
@@ -146,7 +148,7 @@ export function CashDetail({
 
         try {
             const response = await apiRequest<{ data: CashDetailType }>(
-                '/api/finance/cash-movements/' + movement.id + '/correct',
+                '/api/finance/cash-movements/' + loadedMovement.id + '/correct',
                 {
                     method: 'POST',
                     body: JSON.stringify({ reason: reason.trim() }),
@@ -186,7 +188,7 @@ export function CashDetail({
 
         try {
             await apiRequest(
-                '/api/finance/cash-movements/' + movement.id + '/reverse',
+                '/api/finance/cash-movements/' + loadedMovement.id + '/reverse',
                 {
                     method: 'POST',
                     body: JSON.stringify({ reason: reason.trim() }),
@@ -233,7 +235,7 @@ export function CashDetail({
                         'Move this check back to pending? Linked invoice balances will be recalculated.',
                     );
 
-        if (! window.confirm(message)) {
+        if (! (await requestConfirmation(message))) {
             return;
         }
 
@@ -243,7 +245,7 @@ export function CashDetail({
         try {
             await apiRequest(
                 '/api/finance/cash-movements/'
-                + movement.id
+                + loadedMovement.id
                 + '/check-status',
                 {
                     method: 'PATCH',

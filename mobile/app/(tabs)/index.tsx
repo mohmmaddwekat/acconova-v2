@@ -1,8 +1,8 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { router } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Gradient } from '../../components/ui/Gradient';
 import { Icon, IconName } from '../../components/ui/Icon';
 import { SkeletonList } from '../../components/ui/Skeleton';
 import { Colors, Layout, Radius, Shadow, StatusText, Tint } from '../../constants/theme';
@@ -185,7 +185,7 @@ export default function DashboardScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   // When the current month has no invoices yet, show the latest month that does so the card is not a bare zero.
   const currentEmpty = !!totals && totals.revenue === 0 && totals.expenses === 0;

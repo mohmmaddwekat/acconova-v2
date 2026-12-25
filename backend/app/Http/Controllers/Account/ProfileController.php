@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Account;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Notifications\ProfileEmailChangeNotification;
+use App\Services\Security\PasswordSecurityService;
 use App\Tenancy\OrganizationAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -304,9 +305,9 @@ class ProfileController extends Controller
             ->session()
             ->regenerate();
 
-        $this->deleteOtherSessions(
-            $request,
-        );
+        $passwords = app(PasswordSecurityService::class);
+        $passwords->revokeOtherSessions($request->user(), $request);
+        $passwords->revokePassportTokens($request->user());
 
         return response()->json([
             'saved' => true,
@@ -335,9 +336,9 @@ class ProfileController extends Controller
             ])
             ->save();
 
-        $this->deleteOtherSessions(
-            $request,
-        );
+        $passwords = app(PasswordSecurityService::class);
+        $passwords->revokeOtherSessions($request->user(), $request);
+        $passwords->revokePassportTokens($request->user());
 
         return response()->json([
             'saved' => true,
@@ -784,45 +785,5 @@ class ProfileController extends Controller
             )
             ->values()
             ->all();
-    }
-
-    /**
-     * Delete database-backed sessions other than the current request session.
-     */
-    private function deleteOtherSessions(
-        Request $request,
-    ): void {
-        if (
-            config(
-                'session.driver',
-            ) ===
-                'database'
-        ) {
-            DB::connection(
-                config(
-                    'session.connection',
-                ),
-            )
-                ->table(
-                    config(
-                        'session.table',
-                        'sessions',
-                    ),
-                )
-                ->where(
-                    'user_id',
-                    $request
-                        ->user()
-                        ->id,
-                )
-                ->where(
-                    'id',
-                    '!=',
-                    $request
-                        ->session()
-                        ->getId(),
-                )
-                ->delete();
-        }
     }
 }

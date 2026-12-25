@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -63,7 +64,7 @@ export default function StockScreen() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const warehouses: PickerItem[] = (detail?.warehouses ?? []).map((w) => ({ id: w.id, title: w.name }));
   const balances = detail?.balances ?? [];

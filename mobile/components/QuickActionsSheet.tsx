@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Layout, Radius, StatusText, Tint } from '../constants/theme';
+import { Colors, Radius, StatusText, Tint } from '../constants/theme';
 import { useStyles } from '../lib/theme';
 import { Icon, IconName } from './ui/Icon';
 import { Text } from './ui/Text';

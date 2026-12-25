@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import { useEffect, useRef, useState } from 'react';
 
@@ -30,7 +31,7 @@ export default function TenderDocuments({tender, draft, canManage, ar, onChanged
     async function upload() {
         if(!file||busy)return;
         if(file.size>5*1024*1024){setError(t('الحد الأقصى 5 ميغابايت','Maximum 5 MiB'));return;}
-        if(visibility==='suppliers'&&!window.confirm(t('سيتمكن كل مورد مدعو من تنزيل هذا الملف عند نشر المناقصة. هل تؤكد؟','All invited suppliers can download this file when published. Confirm?')))return;
+        if(visibility==='suppliers'&&!(await requestConfirmation(t('سيتمكن كل مورد مدعو من تنزيل هذا الملف عند نشر المناقصة. هل تؤكد؟','All invited suppliers can download this file when published. Confirm?'))))return;
         setBusy(true);setError('');setNotice('');
         try{const form=new FormData();form.append('file',file);form.append('visibility',visibility);await apiRequest(path,{method:'POST',body:form});setFile(null);if(input.current)input.current.value='';await reload();}catch(e){setError(e instanceof Error?e.message:t('تعذر رفع المستند','Upload failed'));}finally{setBusy(false);}
     }

@@ -28,6 +28,10 @@ final class ResolveMcpToken
             throw new HttpException(401, 'The MCP token owner no longer exists.');
         }
 
+        if ($user->banned_at !== null) {
+            throw new HttpException(403, 'This account has been suspended.');
+        }
+
         try {
             $this->organizations->resolve(
                 $user,

@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { StaffSalaryAdjuster } from '@/components/staff/StaffSalaryAdjuster';
 import {
     SortableTh,
@@ -623,14 +624,14 @@ function StaffWorkspace() {
         edit,
     ]);
 
-    function closeStaffEditor(): void {
+    async function closeStaffEditor(): Promise<void> {
         if (
             staffFormDirty
-            && ! window.confirm(
+            && ! (await requestConfirmation(
                 ar
                     ? 'لديك تغييرات غير محفوظة. هل تريد إغلاق نموذج الموظف؟'
                     : 'You have unsaved employee changes. Close the form?',
-            )
+            ))
         ) {
             return;
         }
@@ -1087,9 +1088,9 @@ function StaffWorkspace() {
 
             const oldPay = (names[String(member.basis)] ?? String(member.basis)) + ' ' + String(Number(member.rate));
             const newPay = (names[String(values.basis)] ?? String(values.basis)) + ' ' + String(Number(values.rate));
-            const sure = window.confirm(ar
+            const sure = (await requestConfirmation(ar
                 ? 'تغيير أجر «' + member.name + '» فقط (لا يتأثر أي موظف آخر):\nمن ' + oldPay + '\nإلى ' + newPay + '\nيسري من ' + (payEffectiveOn || '—') + '. متابعة؟'
-                : 'Change the pay of "' + member.name + '" only (no other employee is affected):\nfrom ' + oldPay + '\nto ' + newPay + '\nEffective from ' + (payEffectiveOn || '—') + '. Continue?');
+                : 'Change the pay of "' + member.name + '" only (no other employee is affected):\nfrom ' + oldPay + '\nto ' + newPay + '\nEffective from ' + (payEffectiveOn || '—') + '. Continue?'));
 
             if (! sure) {
                 return;
@@ -1381,11 +1382,11 @@ function StaffWorkspace() {
     ): Promise<void> {
         if (
             ! selected
-            || ! window.confirm(
+            || ! (await requestConfirmation(
                 ar
                     ? 'حذف هذه العملية والتراجع عنها؟'
                     : 'Delete this transaction and undo it?',
-            )
+            ))
         ) {
             return;
         }

@@ -1,3 +1,4 @@
+import { confirmBeforeNavigationOrDraftRestore } from '@/lib/confirmation';
 import {
     Link,
     router,
@@ -430,7 +431,7 @@ export function TaskEditor({
         }
 
         if (
-            window.confirm(
+            confirmBeforeNavigationOrDraftRestore(
                 text(
                     'وجدت مسودة مهمة محفوظة تلقائياً. هل تريد استعادتها؟',
                     'An autosaved task draft was found. Restore it?',

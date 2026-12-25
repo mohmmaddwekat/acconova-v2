@@ -116,6 +116,16 @@ class McpOAuthTest extends TestCase
             ->assertJsonPath('scopes_supported.0', 'mcp:use');
     }
 
+    public function test_suspended_user_cannot_use_oauth_connection(): void
+    {
+        [$user, $organization] = $this->workspace();
+        $connection = $this->connection($organization, $user, 'read', ['*']);
+        $user->forceFill(['banned_at' => now()])->save();
+        Passport::actingAs($user, ['mcp:use']);
+
+        $this->postJson('/mcp/oauth/'.$connection['public_id'], $this->payload('ping'))->assertForbidden();
+    }
+
     /** @return array{0: User, 1: Organization} */
     private function workspace(): array
     {

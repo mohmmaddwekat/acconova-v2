@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Icon, IconName } from '../components/ui/Icon';
@@ -156,7 +157,7 @@ export default function NotificationsScreen() {
     }
   }, [category]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   const unread = general.filter((n) => !n.read_at).length;
 

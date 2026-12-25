@@ -1,5 +1,6 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { Button } from '../components/ui/Button';
 import { DateField } from '../components/ui/DateField';
@@ -88,10 +89,7 @@ export default function PaymentPlansScreen() {
     }
   }, [tab]);
 
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  useLoadOnChange(load, setLoading);
 
   async function create() {
     if (!title.trim() || !/^\d{1,10}(\.\d{1,4})?$/.test(amount) || Number(amount) <= 0) { toast('اكتب العنوان ومبلغاً صحيحاً'); return; }

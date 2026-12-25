@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLoadOnChange } from '../lib/useLoadOnChange';
+import { useCallback, useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { Colors, Radius, Shadow, StatusText, Tint } from '../constants/theme';
@@ -203,7 +204,7 @@ export function ResourceScreen({ module }: { module: ModuleDef }) {
     }
   }, [module]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   async function runAction(row: ModuleRow) {
     const action = module.rowAction;

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLoadOnChange } from '../lib/useLoadOnChange';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Gradient } from '../components/ui/Gradient';
@@ -74,10 +75,7 @@ export default function ChequesScreen() {
     }
   }, [side]);
 
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  useLoadOnChange(load, setLoading);
 
   const visible = useMemo(
     () =>

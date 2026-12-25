@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AppShell } from '@/layouts/AppShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -208,7 +209,7 @@ export default function BusinessAdvisor() {
     }
 
     async function deleteReview(id:number){
-        if(!window.confirm(t('حذف هذه المراجعة المحفوظة؟ سيبقى سجل حدث الحذف دون محتوى التحليل.','Delete this saved review? A deletion audit event will remain without the review content.')))return;
+        if(!(await requestConfirmation(t('حذف هذه المراجعة المحفوظة؟ سيبقى سجل حدث الحذف دون محتوى التحليل.','Delete this saved review? A deletion audit event will remain without the review content.'))))return;
         setHistoryBusy(true);setHistoryError('');setCompare(null);
         try{
             await apiRequest(endpoint+'/history/'+id,{method:'DELETE'});

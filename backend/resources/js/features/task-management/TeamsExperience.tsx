@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import {
     Link,
@@ -1646,12 +1647,12 @@ function TeamDetailSurface({
     }
 
     async function archiveTeam(): Promise<void> {
-        if (! window.confirm(
+        if (! (await requestConfirmation(
             text(
                 'هل تريد أرشفة هذا الفريق؟ ستبقى البيانات محفوظة.',
                 'Archive this team? Historical data will remain preserved.',
             ),
-        )) {
+        ))) {
             return;
         }
 

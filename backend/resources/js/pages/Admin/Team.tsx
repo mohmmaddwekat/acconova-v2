@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { AdminShell } from '@/layouts/AdminShell';
 import { ApiError, apiRequest } from '@/lib/http';
@@ -428,7 +429,7 @@ export default function Team(props: Props) {
                                             <td className={td}>{item.staff}</td>
                                             <td className={td}><span className="rounded-full bg-sky-100 px-2.5 py-1 text-[10px] font-black text-sky-700 dark:bg-sky-950 dark:text-sky-300">{item.source === 'referral' ? text('كود إحالة', 'Referral') : text('يدوي', 'Manual')}</span></td>
                                             <td className={td}>{day(item.assigned_at, locale)}</td>
-                                            <td className={td}><button type="button" className={`${secondary} hover:!border-red-400 hover:!text-red-500`} disabled={busy} onClick={() => { if (window.confirm(text('إزالة الإسناد؟ لن تُحتسب عمولات جديدة لهذا العميل.', 'Remove this assignment? No new commissions will be earned.'))) { void run(`/admin/team/assignments/${item.organization_id}`, 'DELETE', null, text('تمت إزالة الإسناد.', 'Assignment removed.')); } }}><Trash2 size={13} /> {text('إزالة', 'Remove')}</button></td>
+                                            <td className={td}><button type="button" className={`${secondary} hover:!border-red-400 hover:!text-red-500`} disabled={busy} onClick={async () => { if ((await requestConfirmation(text('إزالة الإسناد؟ لن تُحتسب عمولات جديدة لهذا العميل.', 'Remove this assignment? No new commissions will be earned.')))) { void run(`/admin/team/assignments/${item.organization_id}`, 'DELETE', null, text('تمت إزالة الإسناد.', 'Assignment removed.')); } }}><Trash2 size={13} /> {text('إزالة', 'Remove')}</button></td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -453,7 +454,7 @@ export default function Team(props: Props) {
                                         <td className={td}>{money(item.base_amount_minor, item.currency, locale)}</td>
                                         <td className={td}><strong>{money(item.commission_minor, item.currency, locale)}</strong></td>
                                         <td className={td}>{item.status === 'paid' ? text('مدفوعة', 'Paid') : item.status === 'void' ? text('ملغاة', 'Void') : text('معتمدة', 'Approved')}</td>
-                                        <td className={td}>{item.status === 'approved' && <button type="button" className={`${secondary} hover:!border-red-400 hover:!text-red-500`} disabled={busy} onClick={() => { if (window.confirm(text('إلغاء هذه العمولة؟ مثلاً عند استرجاع الدفعة.', 'Void this commission, e.g. after a refund?'))) { void run(`/admin/team/commissions/${item.id}/void`, 'POST', null, text('تم إلغاء العمولة.', 'Commission voided.')); } }}>{text('إلغاء', 'Void')}</button>}</td>
+                                        <td className={td}>{item.status === 'approved' && <button type="button" className={`${secondary} hover:!border-red-400 hover:!text-red-500`} disabled={busy} onClick={async () => { if ((await requestConfirmation(text('إلغاء هذه العمولة؟ مثلاً عند استرجاع الدفعة.', 'Void this commission, e.g. after a refund?')))) { void run(`/admin/team/commissions/${item.id}/void`, 'POST', null, text('تم إلغاء العمولة.', 'Commission voided.')); } }}>{text('إلغاء', 'Void')}</button>}</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -511,7 +512,7 @@ export default function Team(props: Props) {
                                             <td className={`${td} print:hidden`}>
                                                 {row.paid_at
                                                     ? <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-black text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">{text('مدفوع', 'Paid')} · {day(row.paid_at, locale)}</span>
-                                                    : <button type="button" className={primary} disabled={busy || row.total_minor <= 0 || props.month > new Date().toISOString().slice(0, 7)} onClick={() => { if (window.confirm(text(`تأكيد دفع ${money(row.total_minor, row.currency, locale)} إلى ${row.name} عن ${props.month}؟ لا يمكن التراجع.`, `Confirm paying ${money(row.total_minor, row.currency, locale)} to ${row.name} for ${props.month}? This cannot be undone.`))) { void run(`/admin/team/payroll/${row.staff_id}/pay`, 'POST', { month: props.month }, text('تم تسجيل الدفع.', 'Payment recorded.')); } }}>{text('تم الدفع', 'Mark paid')}</button>}
+                                                    : <button type="button" className={primary} disabled={busy || row.total_minor <= 0 || props.month > new Date().toISOString().slice(0, 7)} onClick={async () => { if ((await requestConfirmation(text(`تأكيد دفع ${money(row.total_minor, row.currency, locale)} إلى ${row.name} عن ${props.month}؟ لا يمكن التراجع.`, `Confirm paying ${money(row.total_minor, row.currency, locale)} to ${row.name} for ${props.month}? This cannot be undone.`)))) { void run(`/admin/team/payroll/${row.staff_id}/pay`, 'POST', { month: props.month }, text('تم تسجيل الدفع.', 'Payment recorded.')); } }}>{text('تم الدفع', 'Mark paid')}</button>}
                                             </td>
                                         </tr>
                                     ))}

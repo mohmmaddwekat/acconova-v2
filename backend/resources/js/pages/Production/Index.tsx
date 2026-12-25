@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { InventoryDataActions } from '@/components/data/InventoryDataActions';
 import { DuplicateRunsDialog } from '@/features/production/components/DuplicateRunsDialog';
@@ -1293,7 +1294,7 @@ export default function ProductionIndex() {
             ? `حذف المسودة ${run.run_number} نهائيًا؟ لا يمكن التراجع.`
             : `Permanently delete draft ${run.run_number}? This cannot be undone.`;
 
-        if (! window.confirm(message)) {
+        if (! (await requestConfirmation(message))) {
             return;
         }
 
@@ -2496,7 +2497,7 @@ function ProductionEditor({
             setError(ar?'أدخل سبب التصحيح (5 أحرف على الأقل).':'Enter a correction reason (at least 5 characters).');
             return;
         }
-        if (correcting && !window.confirm(ar?'تأكيد عكس المخزون القديم وتسجيل الإنتاج المصحح؟':'Confirm reversing the original stock movements and posting the corrected run?')) return;
+        if (correcting && !(await requestConfirmation(ar?'تأكيد عكس المخزون القديم وتسجيل الإنتاج المصحح؟':'Confirm reversing the original stock movements and posting the corrected run?'))) return;
 
         setBusy(
             true,
@@ -3416,7 +3417,7 @@ function ProductionEditor({
                             </p>
                         )}
 
-                    {!embedded && savedRun && <button type="button" disabled={busy} className="rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg-soft)] px-4 py-2 text-sm font-semibold disabled:opacity-50" onClick={async () => {if(!window.confirm(document.documentElement.lang === 'ar' ? 'أرشفة المسودة؟' : 'Archive draft?'))return;setBusy(true);try{await apiRequest('/api/production-runs/'+savedRun.id,{method:'DELETE',body:JSON.stringify({expected_revision:savedRun.revision})});onChanged();onClose();}catch(failure){setError(failure instanceof Error ? failure.message : String(failure));}finally{setBusy(false);}}}>{document.documentElement.lang === 'ar' ? 'أرشفة المسودة' : 'Archive draft'}</button>}<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    {!embedded && savedRun && <button type="button" disabled={busy} className="rounded-xl border border-[var(--ac-line)] bg-[var(--ac-bg-soft)] px-4 py-2 text-sm font-semibold disabled:opacity-50" onClick={async () => {if(!(await requestConfirmation(document.documentElement.lang === 'ar' ? 'أرشفة المسودة؟' : 'Archive draft?')))return;setBusy(true);try{await apiRequest('/api/production-runs/'+savedRun.id,{method:'DELETE',body:JSON.stringify({expected_revision:savedRun.revision})});onChanged();onClose();}catch(failure){setError(failure instanceof Error ? failure.message : String(failure));}finally{setBusy(false);}}}>{document.documentElement.lang === 'ar' ? 'أرشفة المسودة' : 'Archive draft'}</button>}<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                         <button
                             type="button"
                             onClick={

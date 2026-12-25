@@ -1,3 +1,4 @@
+import { confirmBeforeNavigationOrDraftRestore } from '@/lib/confirmation';
 import { router } from '@inertiajs/react';
 import {
     useEffect,
@@ -56,7 +57,7 @@ export function useUnsavedChanges(
                         }
 
                         if (
-                            ! window.confirm(
+                            ! confirmBeforeNavigationOrDraftRestore(
                                 message,
                             )
                         ) {

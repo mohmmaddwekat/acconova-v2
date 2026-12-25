@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { ApiError, apiRequest } from '@/lib/http';
 import { DataPagination } from '@/components/data/DataPagination';
 import { useLocale } from '@/lib/i18n';
@@ -218,11 +219,11 @@ export function StaffBulkTransactions() {
         const summary = totals.map(([currency, total]) => `${format(total)} ${currency}`).join(' + ');
 
         if (
-            !window.confirm(
+            !(await requestConfirmation(
                 ar
                     ? `تسجيل «${label}» لعدد ${filled.length} موظف بإجمالي ${summary}؟`
                     : `Record "${label}" for ${filled.length} employees totalling ${summary}?`,
-            )
+            ))
         ) {
             return;
         }

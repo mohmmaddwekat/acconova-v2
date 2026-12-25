@@ -107,7 +107,7 @@ final class McpExecutor
 
             return ['ok' => true, 'status' => 'success', 'data' => $result];
         } catch (\Throwable $exception) {
-            $this->audit($tool['tool'], 'error', $arguments, ['error' => $exception->getMessage()], $user, $token, $started);
+            $this->audit($tool['tool'], 'error', $arguments, ['error' => 'MCP tool execution failed.'], $user, $token, $started);
             throw $exception;
         }
     }

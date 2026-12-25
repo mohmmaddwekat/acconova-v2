@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { AdminShell } from '@/layouts/AdminShell';
 import { ApiError, apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
@@ -67,8 +68,8 @@ export default function MarketplaceEditor({ adminEmail, release, files: initialF
         setContent('');
     }
 
-    function removeFile(target: string): void {
-        if (! window.confirm(text('حذف الملف في الإصدار الجديد؟', 'Delete this file in the new version?'))) return;
+    async function removeFile(target: string): Promise<void> {
+        if (! (await requestConfirmation(text('حذف الملف في الإصدار الجديد؟', 'Delete this file in the new version?')))) return;
 
         setFiles(files.filter(file => file.path !== target));
         setChanges({ ...changes, [target]: null });

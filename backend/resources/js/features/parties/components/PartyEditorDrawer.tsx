@@ -1,3 +1,4 @@
+import { requestConfirmation } from '@/lib/confirmation';
 import { KeepOpenToggle, SavedNote, useKeepOpenPreference } from '@/components/data/KeepOpenToggle';
 import {
     useDialog,
@@ -298,18 +299,18 @@ export function PartyEditorDrawer({
     /**
      * Prevent closing while Party persistence is still in flight.
      */
-    function closeDialog(): void {
+    async function closeDialog(): Promise<void> {
         if (busy) {
             return;
         }
 
         if (
             dirty
-            && ! window.confirm(
+            && ! (await requestConfirmation(
                 ar
                     ? 'لديك تغييرات غير محفوظة. هل تريد إغلاق النموذج؟'
                     : 'You have unsaved changes. Close the form?',
-            )
+            ))
         ) {
             return;
         }

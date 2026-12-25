@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
+use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\HttpFoundation\Response;
 
 class ImportSourceController extends Controller
@@ -24,10 +25,24 @@ class ImportSourceController extends Controller
             trim((string) $data['source_url']),
         );
 
+        $tooLarge = false;
+
         try {
             $remote = Http::connectTimeout(8)
                 ->timeout(30)
                 ->withOptions([
+                    'on_headers' => function (ResponseInterface $response) use (&$tooLarge): void {
+                        if ((int) $response->getHeaderLine('Content-Length') > self::MAX_BYTES) {
+                            $tooLarge = true;
+                            throw new \RuntimeException('Google file exceeds import limit.');
+                        }
+                    },
+                    'progress' => function ($downloadTotal, $downloadedBytes) use (&$tooLarge): void {
+                        if ($downloadTotal > self::MAX_BYTES || $downloadedBytes > self::MAX_BYTES) {
+                            $tooLarge = true;
+                            throw new \RuntimeException('Google file exceeds import limit.');
+                        }
+                    },
                     'allow_redirects' => [
                         'max' => 5,
                         'strict' => true,
@@ -39,7 +54,9 @@ class ImportSourceController extends Controller
                 ->get($downloadUrl);
         } catch (\Throwable) {
             throw ValidationException::withMessages([
-                'source_url' => ['Could not download the Google file. Check the link and try again.'],
+                'source_url' => [$tooLarge
+                    ? 'The Google file is larger than the 20 MB import limit.'
+                    : 'Could not download the Google file. Check the link and try again.'],
             ]);
         }
 

@@ -1,3 +1,4 @@
+import { useLoadOnChange } from '../lib/useLoadOnChange';
 import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
@@ -60,7 +61,7 @@ export default function TeamSpaceScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   // Messages arrive while the screen is open, so the list refreshes quietly in the background.
   useEffect(() => {

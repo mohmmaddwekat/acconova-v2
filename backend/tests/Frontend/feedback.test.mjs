@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { build } from 'vite';
+import { build, parseSync } from 'vite';
 
 // Use the installed bundler to exercise the actual TypeScript without adding a test framework.
 const result = await build({
@@ -18,8 +18,7 @@ const result = await build({
                 export * from '${resolve('resources/js/lib/locale.ts').replaceAll('\\', '/')}';
                 export * from '${resolve('resources/js/lib/error-feedback.ts').replaceAll('\\', '/')}';
                 export * from '${resolve('resources/js/lib/http.ts').replaceAll('\\', '/')}';
-                export { default as en } from '${resolve('resources/js/lib/locales/en.ts').replaceAll('\\', '/')}';
-                export { default as ar } from '${resolve('resources/js/lib/locales/ar.ts').replaceAll('\\', '/')}';`;
+                export * from '${resolve('resources/js/lib/confirmation.ts').replaceAll('\\', '/')}';`;
         },
     }],
     build: { write: false, minify: false, lib: { entry: 'feedback-tests', formats: ['es'] } },
@@ -29,11 +28,11 @@ const code = output.find((item) => item.type === 'chunk').code;
 const api = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 test('Arabic covers every English key and preserves interpolation parameters', () => {
-    assert.deepEqual(Object.keys(api.en).sort(), Object.keys(api.ar).sort());
-    for (const key of Object.keys(api.en)) {
+    assert.deepEqual(Object.keys(api.dictionaries.en).sort(), Object.keys(api.dictionaries.ar).sort());
+    for (const key of Object.keys(api.dictionaries.en)) {
         const parameters = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
-        assert.deepEqual(parameters(api.en[key]), parameters(api.ar[key]), key);
-        assert.ok(!/\?{3}|\uFFFD/.test(api.ar[key]), key);
+        assert.deepEqual(parameters(api.dictionaries.en[key]), parameters(api.dictionaries.ar[key]), key);
+        assert.ok(!/\?{3}|\uFFFD/.test(api.dictionaries.ar[key]), key);
     }
 });
 
@@ -106,13 +105,87 @@ test('server-translated business errors such as insufficient stock are shown as 
     }).fieldErrors.inventory[0], api.t('errors.invalidField'));
 });
 
+// Use the syntax tree, not source regexes: local bilingual helpers are not
+// dictionary calls, and comments or strings are not actual browser dialogs.
+function walk(node, visit, ancestors = []) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type) visit(node, ancestors);
+    for (const value of Object.values(node)) {
+        if (Array.isArray(value)) value.forEach(child => walk(child, visit, [...ancestors, node]));
+        else if (value && typeof value === 'object') walk(value, visit, [...ancestors, node]);
+    }
+}
+
 test('all literal translation calls reference existing dictionary entries', async () => {
     const files = await readdir('resources/js', { recursive: true });
-    for (const file of files.filter((file) => /\.tsx?$/.test(file) && !file.includes('locales'))) {
+    for (const file of files.filter(file => /\.tsx?$/.test(file) && !file.includes('locales'))) {
         const source = await readFile(resolve('resources/js', file), 'utf8');
-        for (const match of source.matchAll(/\bt\(['"]([^'"]+)['"]/g)) {
-            assert.ok(match[1] in api.en, `${file}: ${match[1]}`);
-        }
-        assert.ok(!/\b(?:alert|confirm)\(/.test(source), `${file}: browser feedback`);
+        const { program, errors } = parseSync(file, source);
+        assert.equal(errors.length, 0, file);
+        const translations = new Set(program.body
+            .filter(node => node.type === 'ImportDeclaration' && /(?:^|\/)i18n(?:\.ts)?$/.test(node.source.value))
+            .flatMap(node => node.specifiers.filter(specifier => specifier.type === 'ImportSpecifier' && specifier.imported.name === 't').map(specifier => specifier.local.name)));
+        walk(program, node => {
+            if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || !translations.has(node.callee.name)) return;
+            const key = node.arguments[0];
+            if (key?.type === 'Literal' && typeof key.value === 'string') {
+                assert.ok(key.value in api.dictionaries.en, `${file}: ${key.value}`);
+            }
+        });
+    }
+});
+
+test('browser dialogs are confined to the necessary synchronous safety boundaries', async () => {
+    const files = await readdir('resources/js', { recursive: true });
+    for (const file of files.filter(file => /\.tsx?$/.test(file))) {
+        const source = await readFile(resolve('resources/js', file), 'utf8');
+        const { program } = parseSync(file, source);
+        walk(program, (node, ancestors) => {
+            if (node.type !== 'CallExpression') return;
+            const callee = node.callee;
+            const method = callee.type === 'Identifier' ? callee.name :
+                callee.type === 'MemberExpression' && ['window', 'globalThis', 'self'].includes(callee.object.name)
+                    ? (callee.computed ? callee.property.value : callee.property.name) : null;
+            if (method !== 'alert' && method !== 'confirm') return;
+            const owner = ancestors.findLast(ancestor => ancestor.type === 'FunctionDeclaration');
+            const allowed = file === 'lib/confirmation.ts' && owner?.id?.name ===
+                (method === 'confirm' ? 'confirmBeforeNavigationOrDraftRestore' : 'acknowledgePartialSave');
+            assert.ok(allowed, `${file}: browser ${method}`);
+        });
+    }
+});
+
+test('a confirmation is resolved once, cannot overlap and can be interrupted', async () => {
+    const first = api.requestConfirmation('First');
+    const firstId = api.getPendingConfirmation().id;
+    assert.equal(await api.requestConfirmation('Overlapping'), null);
+    api.resolveConfirmation(firstId, true);
+    assert.equal(await first, true);
+    const second = api.requestConfirmation('Second');
+    const secondId = api.getPendingConfirmation().id;
+    api.resolveConfirmation(firstId, true);
+    assert.equal(api.getPendingConfirmation().id, secondId);
+    api.resolveConfirmation(secondId, false);
+    assert.equal(await second, false);
+    const third = api.requestConfirmation('Third');
+    api.cancelConfirmation();
+    assert.equal(await third, null);
+    assert.equal(api.getPendingConfirmation(), null);
+});
+
+test('synchronous boundaries preserve browser cancellation and partial-save acknowledgement', () => {
+    const previous = globalThis.window;
+    const messages = [];
+    globalThis.window = {
+        confirm: message => { messages.push(message); return false; },
+        alert: message => { messages.push(message); },
+    };
+    try {
+        assert.equal(api.confirmBeforeNavigationOrDraftRestore('Unsaved draft'), false);
+        api.acknowledgePartialSave('Payment saved without discount');
+        assert.deepEqual(messages, ['Unsaved draft', 'Payment saved without discount']);
+    } finally {
+        if (previous === undefined) delete globalThis.window;
+        else globalThis.window = previous;
     }
 });

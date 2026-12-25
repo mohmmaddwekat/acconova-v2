@@ -1,3 +1,4 @@
+import { useLoadOnChange } from '../../lib/useLoadOnChange';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -67,7 +68,7 @@ export default function ChatScreen() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useLoadOnChange(load);
 
   useEffect(() => {
     const timer = setInterval(() => { load(); }, 5000);

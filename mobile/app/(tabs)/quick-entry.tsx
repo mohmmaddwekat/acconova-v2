@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
@@ -46,9 +46,11 @@ export default function QuickEntryScreen() {
   const { type: typeParam } = useLocalSearchParams<{ type?: string }>();
   const [type, setType] = useState<EntryType>(typeParam === 'payment' ? 'payment' : 'receipt');
 
-  useEffect(() => {
+  const [previousTypeParam, setPreviousTypeParam] = useState(typeParam);
+  if (previousTypeParam !== typeParam) {
+    setPreviousTypeParam(typeParam);
     if (typeParam === 'payment' || typeParam === 'receipt') setType(typeParam);
-  }, [typeParam]);
+  }
   const [amount, setAmount] = useState('0');
   const [party, setParty] = useState<PartyOption | null>(null);
   const [method, setMethod] = useState<Method>('cash');
