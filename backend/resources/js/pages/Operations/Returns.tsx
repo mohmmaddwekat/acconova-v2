@@ -103,6 +103,10 @@ export default function Returns() {
     const [legacy, setLegacy] = useState<Entry | null>(null);
     const [selected, setSelected] = useState<Source | null>(null);
     const [lines, setLines] = useState<Item[]>([]);
+    const [full, setFull] = useState(false);
+    const [linked, setLinked] = useState<Source[]>([]);
+    const [refundChoice, setRefundChoice] = useState('');
+    const [lookingUp, setLookingUp] = useState(false);
     const [unknown, setUnknown] = useState(0);
     const [qty, setQty] = useState<Record<number, string>>({});
     const [amount, setAmount] = useState('');
@@ -143,6 +147,11 @@ export default function Returns() {
     function choose(s: Source | null) {
         setSelected(s);
         setLines([]);
+        setFull(false);
+        setLinked([]);
+        setRefundChoice('');
+        setLookingUp(false);
+        setMethod(cash ? (methods[0] ?? '') : '');
         setQty({});
         setUnknown(0);
         setAmount('');
@@ -244,14 +253,69 @@ export default function Returns() {
     const chosen = lines.filter((l) => Number(qty[l.id]) > 0);
     const total = cash ? Number(amount) : chosen.reduce((n, l) => n + subtotal(l), 0);
     const units = chosen.reduce((n, l) => n + Number(qty[l.id]), 0);
+    const fullAvailable =
+        !cash &&
+        !legacy?.items.length &&
+        !unknown &&
+        lines.length > 0 &&
+        lines.every((l) => Number(l.available) === Number(l.quantity) && Number(l.quantity) > 0);
+    const withPayment = full && refundChoice === 'paid';
+    const linkedPayment = linked.length === 1 ? linked[0] : undefined;
+
+    useEffect(() => {
+        if (!full || !selected || cash || total <= 0 || Number(selected.balance) > 0) {
+            setLookingUp(false);
+            return;
+        }
+        let active = true;
+        setLookingUp(true);
+        apiRequest<{ data: Payments }>(path + '?lookup=payments&invoice=' + selected.id)
+            .then(({ data }) => {
+                if (!active) return;
+                setMethods(data.methods);
+                setLinked(
+                    data.sources.filter(
+                        (s) =>
+                            s.document_id === selected.id &&
+                            s.party_id === selected.party_id &&
+                            s.currency === selected.currency &&
+                            Number(s.available) >= Math.round(total * 10000) / 10000,
+                    ),
+                );
+            })
+            .catch((e) => {
+                if (active && (!(e instanceof ApiError) || e.status !== 403)) setError(message(e));
+            })
+            .finally(() => {
+                if (active) setLookingUp(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [full, selected, cash, total]);
+
+    function toggleFull() {
+        setFull(!full);
+        setLinked([]);
+        setMethod('');
+        setAccount('');
+        setRefundChoice('');
+        setLookingUp(!full);
+        setError('');
+        setQty(full ? {} : Object.fromEntries(lines.map((l) => [l.id, l.quantity])));
+    }
+
     const canPost =
         selected &&
         !busy &&
+        !lookingUp &&
+        (!full || !linkedPayment || !!refundChoice) &&
+        (!withPayment || (!!linkedPayment && !!method && date >= linkedPayment.date)) &&
         (cash
             ? total > 0 && total <= Number(selected.available) && method
             : chosen.length > 0 &&
               (!unknown || legacy) &&
-              (!legacy || Math.abs(Number(legacy.total_quantity) - units) < 0.00005));
+              (!legacy || full || Math.abs(Number(legacy.total_quantity) - units) < 0.00005));
     const statement = (party: number) => (
         <Link className={link} href={'/app/parties/' + party + '/statement'}>
             {t('كشف الحساب', 'Statement')}
@@ -279,9 +343,16 @@ export default function Returns() {
     async function submit(e: FormEvent) {
         e.preventDefault();
         if (!selected || !canPost) return;
-        const label = cash
-            ? name(selected.kind)
-            : t('ترحيل مرتجع البضاعة دون ردّ نقود', 'Post goods return without cash');
+        const label =
+            withPayment && linkedPayment
+                ? t('ترحيل كل الأصناف وتسجيل ردّ المبلغ مرة واحدة', 'Post all goods and record the refund once') +
+                  ' · ' +
+                  linkedPayment.number +
+                  ' · ' +
+                  name(method)
+                : cash
+                  ? name(selected.kind)
+                  : t('ترحيل مرتجع البضاعة دون ردّ نقود', 'Post goods return without cash');
         if (
             !(await requestConfirmation(
                 label + ' · ' + selected.party + ' · ' + num(total) + ' ' + selected.currency + '؟',
@@ -307,29 +378,53 @@ export default function Returns() {
                 : {
                       ...common,
                       post: true,
+                      full_invoice: full,
+                      ...(withPayment && linkedPayment
+                          ? { refund: { source_id: linkedPayment.id, method, account_label: account } }
+                          : {}),
                       financial_document_id: selected.id,
                       notes,
                       items: chosen.map((l) => ({ line_id: l.id, quantity: qty[l.id] })),
                       ...(legacy ? { status: 'completed' } : {}),
                   };
-            const r = await apiRequest<{ data: { number?: string; id: number; status: string } }>(
-                path + (legacy ? '/' + legacy.id : ''),
-                { method: legacy ? 'PATCH' : 'POST', body: JSON.stringify(body) },
-            );
+            const r = await apiRequest<{
+                data: {
+                    number?: string;
+                    id: number;
+                    status: string;
+                    refund?: { number: string; status: string; amount: string };
+                };
+            }>(path + (legacy ? '/' + legacy.id : ''), {
+                method: legacy ? 'PATCH' : 'POST',
+                body: JSON.stringify(body),
+            });
             setNotice({
                 text:
-                    (cash && r.data.status === 'draft'
-                        ? t(
-                              'مسودة بانتظار الموافقة، لم تتغير الأرصدة',
-                              'Draft awaiting approval, balances unchanged',
-                          )
-                        : cash
-                          ? t('تم تسجيل ردّ الدفعة', 'Refund recorded')
-                          : t('تم ترحيل البضاعة على الحساب', 'Return posted to account')) +
+                    (r.data.refund
+                        ? (r.data.refund.status === 'draft'
+                              ? t(
+                                    'تم ترحيل البضاعة. سند الردّ بانتظار الموافقة والترحيل',
+                                    'Goods posted. Refund pending approval and posting',
+                                )
+                              : t('تم ترحيل البضاعة وتسجيل ردّ المبلغ', 'Goods and refund posted')) +
+                          ' · ' +
+                          r.data.refund.number +
+                          ' · ' +
+                          num(r.data.refund.amount) +
+                          ' ' +
+                          selected.currency
+                        : cash && r.data.status === 'draft'
+                          ? t(
+                                'مسودة بانتظار الموافقة، لم تتغير الأرصدة',
+                                'Draft awaiting approval, balances unchanged',
+                            )
+                          : cash
+                            ? t('تم تسجيل ردّ الدفعة', 'Refund recorded')
+                            : t('تم ترحيل البضاعة على الحساب', 'Return posted to account')) +
                     ' · ' +
                     (r.data.number ?? 'RMA-' + r.data.id),
                 party: selected.party_id,
-                invoice: cash ? undefined : selected.number,
+                invoice: cash || r.data.refund ? undefined : selected.number,
             });
             reset(cash);
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -400,13 +495,13 @@ export default function Returns() {
                                 <div className="rounded-xl bg-amber-500/10 p-4 leading-7">
                                     <b>
                                         {t('مراجعة طلب سابق', 'Review existing return')} #{legacy.id} ·{' '}
-                                        {legacy.document_number} · {t('الكمية', 'Quantity')}{' '}
+                                        {legacy.document_number} · {t('الكمية القديمة', 'Original quantity')}{' '}
                                         {num(legacy.total_quantity)}
                                     </b>
                                     <p>
                                         {t(
-                                            'وزّع الكمية على الأصناف وتأكد أنك لم تُعدّل المخزون أو الحساب يدوياً لهذا المرتجع.',
-                                            'Match the original quantity. Check for prior manual stock or account adjustments before posting.',
+                                            'إذا رجعت كل البضاعة اختر «إرجاع كامل الفاتورة». تأكد أولاً أنك لم تسجّل المرتجع يدوياً.',
+                                            'For all items, choose Return full invoice. Check for prior manual postings first.',
                                         )}
                                     </p>
                                     <button type="button" className={link} onClick={() => reset(false)}>
@@ -570,20 +665,33 @@ export default function Returns() {
                                         <>
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <b>{t('الأصناف المرتجعة', 'Returned items')}</b>
-                                                {!legacy && (
+                                                {fullAvailable ? (
                                                     <button
-                                                        className={link}
                                                         type="button"
-                                                        onClick={() =>
-                                                            setQty(
-                                                                Object.fromEntries(
-                                                                    lines.map((l) => [l.id, l.available]),
-                                                                ),
-                                                            )
-                                                        }
+                                                        aria-pressed={full}
+                                                        className={full ? btn : primary}
+                                                        onClick={toggleFull}
                                                     >
-                                                        {t('إرجاع كل المتاح', 'Return all available')}
+                                                        {full
+                                                            ? t('تعديل الكميات', 'Edit quantities')
+                                                            : t('إرجاع كامل الفاتورة', 'Return full invoice')}
                                                     </button>
+                                                ) : (
+                                                    !legacy && (
+                                                        <button
+                                                            className={link}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setQty(
+                                                                    Object.fromEntries(
+                                                                        lines.map((l) => [l.id, l.available]),
+                                                                    ),
+                                                                )
+                                                            }
+                                                        >
+                                                            {t('إرجاع كل المتاح', 'Return all available')}
+                                                        </button>
+                                                    )
                                                 )}
                                             </div>
                                             {unknown > 0 && (
@@ -622,6 +730,7 @@ export default function Returns() {
                                                             step="0.0001"
                                                             max={l.available}
                                                             disabled={
+                                                                full ||
                                                                 !Number(l.available) ||
                                                                 Boolean(legacy?.items.length)
                                                             }
@@ -639,12 +748,142 @@ export default function Returns() {
                                                     </b>
                                                 </div>
                                             ))}
+                                            {legacy &&
+                                                !full &&
+                                                !legacy.items.length &&
+                                                Math.abs(units - Number(legacy.total_quantity)) >= 0.00005 && (
+                                                    <p className={muted}>
+                                                        {t(
+                                                            'المحدّد من الكمية القديمة',
+                                                            'Selected from original quantity',
+                                                        )}{' '}
+                                                        {num(units)} / {num(legacy.total_quantity)}
+                                                    </p>
+                                                )}
                                             <p className={muted}>
                                                 {t(
-                                                    'القيمة بعد الخصم وشاملة ضريبة البنود، دون الشحن. يبقى الرصيد على الحساب حتى تسجّل ردّ الدفعة.',
-                                                    'Includes item discounts and tax, excludes shipping. Cash refunds are recorded separately.',
+                                                    'القيمة بعد الخصم والضريبة، دون الشحن.',
+                                                    'Includes discounts and tax, excludes shipping.',
                                                 )}
                                             </p>
+                                            {full && (
+                                                <div className="space-y-3 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] p-4">
+                                                    <b>
+                                                        {t('إرجاع كامل الفاتورة', 'Full invoice return')} ·{' '}
+                                                        {chosen
+                                                            .map((l) => num(qty[l.id]) + ' × ' + l.name)
+                                                            .join(' + ')}
+                                                    </b>
+                                                    {lookingUp ? (
+                                                        <p>{t('جارٍ التحقق من الدفعات…', 'Checking payments…')}</p>
+                                                    ) : linkedPayment ? (
+                                                        <>
+                                                            <p>
+                                                                {t(
+                                                                    'هل تريد تسجيل ردّ المبلغ مع البضاعة؟',
+                                                                    'Record the payment refund with the goods?',
+                                                                )}{' '}
+                                                                <bdi>
+                                                                    {num(total)} {selected.currency}
+                                                                </bdi>{' '}
+                                                                · {linkedPayment.number}
+                                                            </p>
+                                                            <label className="flex items-center gap-2">
+                                                                <input
+                                                                    type="radio"
+                                                                    name="refund"
+                                                                    checked={withPayment}
+                                                                    onChange={() => setRefundChoice('paid')}
+                                                                />
+                                                                {selected.kind === 'sale_invoice'
+                                                                    ? t(
+                                                                          'نعم، رجّعت المبلغ للعميل ولم أسجّله بعد',
+                                                                          'Yes, I refunded the customer and have not recorded it yet',
+                                                                      )
+                                                                    : t(
+                                                                          'نعم، استرددت المبلغ من المورد ولم أسجّله بعد',
+                                                                          'Yes, I received the supplier refund and have not recorded it yet',
+                                                                      )}
+                                                            </label>
+                                                            {withPayment && (
+                                                                <>
+                                                                    <label className="block">
+                                                                        {t('طريقة ردّ المبلغ', 'Refund method')}
+                                                                        <select
+                                                                            required
+                                                                            className={field}
+                                                                            value={method}
+                                                                            onChange={(e) => {
+                                                                                setMethod(e.target.value);
+                                                                                setAccount('');
+                                                                            }}
+                                                                        >
+                                                                            <option value="">
+                                                                                {t(
+                                                                                    'اختر الطريقة الفعلية',
+                                                                                    'Choose how you paid',
+                                                                                )}
+                                                                            </option>
+                                                                            {methods.map((m) => (
+                                                                                <option key={m} value={m}>
+                                                                                    {name(m)}
+                                                                                </option>
+                                                                            ))}
+                                                                        </select>
+                                                                    </label>
+                                                                    {method === 'bank_transfer' && (
+                                                                        <label className="block">
+                                                                            {t('الحساب البنكي', 'Bank account')}
+                                                                            <input
+                                                                                required
+                                                                                className={field}
+                                                                                value={account}
+                                                                                maxLength={160}
+                                                                                onChange={(e) =>
+                                                                                    setAccount(e.target.value)
+                                                                                }
+                                                                            />
+                                                                        </label>
+                                                                    )}
+                                                                    <p className={muted}>
+                                                                        {t(
+                                                                            'استخدم هذا الخيار إذا كان الردّ بنفس تاريخ الإرجاع. يُسجّل السند دون تحويل أموال فعلي.',
+                                                                            'Use for same-day refunds. This records a payment without sending money.',
+                                                                        )}
+                                                                    </p>
+                                                                    {date < linkedPayment.date && (
+                                                                        <p role="alert">
+                                                                            {t(
+                                                                                'تاريخ الرد يسبق السند الأصلي',
+                                                                                'Refund date precedes the payment',
+                                                                            )}
+                                                                        </p>
+                                                                    )}
+                                                                </>
+                                                            )}
+                                                            <label className="flex items-center gap-2">
+                                                                <input
+                                                                    type="radio"
+                                                                    name="refund"
+                                                                    checked={refundChoice === 'goods'}
+                                                                    onChange={() => setRefundChoice('goods')}
+                                                                />
+                                                                {t(
+                                                                    'البضاعة فقط، دون تسجيل دفعة جديدة',
+                                                                    'Goods only, no new payment',
+                                                                )}
+                                                            </label>
+                                                        </>
+                                                    ) : (
+                                                        <p>
+                                                            {t(
+                                                                'سيتم ترحيل البضاعة فقط. لا يوجد سند واحد متاح يغطي كامل المبلغ. راجع كشف الحساب قبل تسجيل ردّ منفصل.',
+                                                                'Goods only. No single eligible payment covers the full amount. Check the statement before recording a separate refund.',
+                                                            )}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )}
                                         </>
                                     )}
                                     <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
@@ -708,7 +947,9 @@ export default function Returns() {
                                             )}
                                             {cash
                                                 ? t('تسجيل ردّ الدفعة', 'Record refund')
-                                                : t('ترحيل المرتجع', 'Post return')}
+                                                : withPayment
+                                                  ? t('ترحيل البضاعة وردّ المبلغ', 'Post goods and refund')
+                                                  : t('ترحيل المرتجع', 'Post return')}
                                         </button>
                                     </div>
                                 </>

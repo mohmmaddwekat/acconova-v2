@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
 class GoodsReturnService
 {
     public function __construct(
+        private readonly PaymentRefundService $refunds,
         private readonly FinanceInventoryService $inventory,
         private readonly FinanceDocumentService $documents,
         private readonly FinanceAuditService $audit,
@@ -104,6 +105,11 @@ class GoodsReturnService
             'items.*.line_id' => ['required', 'integer', 'distinct'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'regex:/^\d{1,14}(\.\d{1,4})?$/'],
             'post' => ['sometimes', 'boolean'],
+            'full_invoice' => ['sometimes', 'boolean'],
+            'refund' => ['sometimes', 'array:source_id,method,account_label'],
+            'refund.source_id' => ['required_with:refund', 'integer'],
+            'refund.method' => ['required_with:refund', 'string'],
+            'refund.account_label' => ['nullable', 'string', 'max:160'],
             'posting_key' => ['required_if:post,true', 'uuid'],
             'date' => ['sometimes', 'date_format:Y-m-d', 'before_or_equal:today'],
             'status' => [$id ? 'required' : 'prohibited', 'in:approved,received,completed,cancelled,rejected'],
@@ -125,6 +131,9 @@ class GoodsReturnService
                         throw ValidationException::withMessages(['status' => 'المرتجع مرحّل بالفعل.']);
                     }
 
+                    if (isset($data['refund'])) {
+                        throw ValidationException::withMessages(['status' => 'تم ترحيل البضاعة سابقاً. راجع كشف الحساب قبل رد أي دفعة.']);
+                    }
                     $current->items = self::publicItems($current->items);
 
                     return $current;
@@ -154,6 +163,13 @@ class GoodsReturnService
             }
             [$used,$unknown] = $this->reserved($doc, $id ?? 0);
             $lines = $doc->lines->keyBy('id');
+            $full = (bool) ($data['full_invoice'] ?? false);
+            if ($full && (! ($data['post'] ?? false) || $status !== 'completed' || $current?->items || $used || Units::toUnits($unknown) > 0)) {
+                throw ValidationException::withMessages(['items' => 'لا يمكن إرجاع كامل الفاتورة مع وجود مرتجع آخر أو طلب محدد الأصناف.']);
+            }
+            if (isset($data['refund']) && (! $full || empty($data['refund']['source_id']) || empty($data['refund']['method']))) {
+                throw ValidationException::withMessages(['refund' => 'حدد السند وطريقة رد قيمة الفاتورة كاملة.']);
+            }
             if (! $current && Units::toUnits($unknown) > 0) {
                 throw ValidationException::withMessages(['items' => 'راجع طلبات هذه الفاتورة القديمة وحدد أصنافها قبل تسجيل مرتجع آخر.']);
             }
@@ -184,13 +200,19 @@ class GoodsReturnService
                 $selected->put($line->id, $copy);
             }
             $capacity = $lines->sum(fn ($line): int => Units::toUnits($line->quantity)) - array_sum($used) - Units::toUnits($unknown);
-            if ($quantity > $capacity || ($current && $quantity !== Units::toUnits(number_format((float) $current->total_quantity, 4, '.', '')))) {
+            if ($full && ($quantity !== $capacity || $selected->count() !== $lines->count())) {
+                throw ValidationException::withMessages(['items' => 'اختر كل أصناف الفاتورة بكامل كمياتها.']);
+            }
+            if ($quantity > $capacity || ($current && ! $full && $quantity !== Units::toUnits(number_format((float) $current->total_quantity, 4, '.', '')))) {
                 throw ValidationException::withMessages(['total_quantity' => 'راجع الكمية المحجوزة في طلبات الإرجاع السابقة.']);
             }
             $date = $data['date'] ?? today()->toDateString();
             $posting = $status === 'completed';
             $values = ['items' => json_encode($details, JSON_THROW_ON_ERROR), 'status' => $status, 'updated_at' => now(), 'posted_on' => $posting ? $date : null, 'posting_key' => $data['posting_key'] ?? null];
             if ($current) {
+                if ($full) {
+                    $values['total_quantity'] = Units::fromUnits($quantity);
+                }
                 (clone $rows)->where('id', $id)->update($values);
             } else {
                 $id = DB::table('return_requests')->insertGetId($values + [
@@ -219,11 +241,23 @@ class GoodsReturnService
                         'reason' => mb_substr(($doc->isSale() ? 'مرتجع بيع' : 'مرتجع شراء').' · '.$record->reason, 0, 160),
                         'notes' => $record->notes, 'created_by' => $actor,
                     ]);
-                    $this->audit->record($entry, 'posted', $actor, $entry->reason, null, ['return_id' => $id, 'items' => $details]);
+                    $this->audit->record($entry, 'posted', $actor, $entry->reason, null, ['return_id' => $id, 'items' => $details, 'previous_quantity' => $current?->total_quantity, 'full_invoice' => $full]);
                     $this->documents->recalculatePaymentState($doc);
                 }
             }
 
+            if (isset($data['refund'])) {
+                if ($total <= 0 || Units::toUnits($doc->credit_total) < $total) {
+                    throw ValidationException::withMessages(['refund' => 'لا يتوفر رصيد دائن يكفي لرد كامل المبلغ. راجع دفعات الفاتورة.']);
+                }
+                $payment = $this->refunds->record($request->user(), [
+                    'source_id' => $data['refund']['source_id'], 'document_id' => $doc->id,
+                    'amount' => Units::fromUnits($total), 'date' => $date, 'method' => $data['refund']['method'],
+                    'account_label' => $data['refund']['account_label'] ?? null, 'reason' => mb_substr('RMA-'.$id.' · '.$record->reason, 0, 160),
+                    'posting_key' => $data['posting_key'],
+                ]);
+                $record->refund = $payment->only(['id', 'number', 'amount', 'status']);
+            }
             $record->items = self::publicItems($record->items);
 
             return $record;
