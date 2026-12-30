@@ -4,6 +4,7 @@ namespace App\Services\Finance;
 
 use App\Exceptions\SafeValidationException;
 use App\Models\CashAllocation;
+use App\Models\CashMovement;
 use App\Models\Department;
 use App\Models\FinancialDocument;
 use App\Models\FinancialDocumentLine;
@@ -268,6 +269,7 @@ class FinanceDocumentService
                     ->lockForUpdate()
                     ->findOrFail($locked->corrected_from_id);
 
+                $this->guardReturns($previous);
                 if (! in_array($previous->status, ['issued', 'partially_paid', 'paid', 'overpaid'], true)) {
                     throw ValidationException::withMessages([
                         'correction' => ['The source document can no longer be corrected.'],
@@ -428,6 +430,14 @@ class FinanceDocumentService
         }
     }
 
+    private function guardReturns(FinancialDocument $document): void
+    {
+        if (DB::table('return_requests')->where('financial_document_id', $document->id)->whereNotIn('status', ['cancelled', 'rejected'])->exists()
+            || CashMovement::query()->where('refund_document_id', $document->id)->whereIn('status', ['draft', 'posted'])->exists()) {
+            throw ValidationException::withMessages(['status' => 'الفاتورة مرتبطة بمرتجعات أو مبالغ مستردة.']);
+        }
+    }
+
     public function startCorrection(
         FinancialDocument $document,
         string $reason,
@@ -439,6 +449,7 @@ class FinanceDocumentService
                 ->lockForUpdate()
                 ->findOrFail($document->id);
 
+            $this->guardReturns($locked);
             if (! in_array($locked->status, ['issued', 'partially_paid', 'paid', 'overpaid'], true)) {
                 throw ValidationException::withMessages([
                     'status' => ['Only active issued documents can be corrected.'],
@@ -541,6 +552,7 @@ class FinanceDocumentService
                 ->lockForUpdate()
                 ->findOrFail($document->id);
 
+            $this->guardReturns($locked);
             if (! in_array($locked->status, ['draft', 'issued', 'partially_paid', 'paid', 'overpaid'], true)) {
                 throw ValidationException::withMessages([
                     'status' => ['This document cannot be voided.'],
@@ -642,6 +654,7 @@ class FinanceDocumentService
             ->where('status', PartyAdjustment::STATUS_POSTED)
             ->sum('amount');
 
+        $paid -= (float) CashMovement::query()->where('refund_document_id', $document->id)->where('status', 'posted')->sum('amount');
         $paid = round($paid, 4);
         $total = round((float) $document->total, 4);
         $balance = max($total - $paid, 0);

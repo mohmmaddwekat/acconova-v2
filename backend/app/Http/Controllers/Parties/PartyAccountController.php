@@ -1332,7 +1332,8 @@ class PartyAccountController extends Controller
             'url' => null,
             'status' => $adjustment->status,
             'method' => null,
-            'editable' => $adjustment->status === PartyAdjustment::STATUS_POSTED && $adjustment->offset_group === null,
+            'return_id' => $adjustment->return_request_id,
+            'editable' => ! $adjustment->return_request_id && $adjustment->status === PartyAdjustment::STATUS_POSTED && $adjustment->offset_group === null,
             'offset_group' => $adjustment->offset_group,
             'document_number' => $adjustment->document?->number,
             'adjustment_reason' => $adjustment->reason,
@@ -1378,7 +1379,7 @@ class PartyAccountController extends Controller
                 .$movement->id,
             'source_id' => $movement->id,
             'side' => $side,
-            'type' => 'cash',
+            'type' => 'cash', 'refund_of_id' => $movement->refund_of_id,
             'date' => $movement
                 ->movement_date
                 ->format(
@@ -1413,8 +1414,7 @@ class PartyAccountController extends Controller
             ),
             'unallocated' => number_format(
                 max(
-                    (float) $movement
-                        ->amount
+                    ($movement->category === 'refund' ? 0 : (float) $movement->amount - (float) $movement->refunded_advance)
                     - (float) (
                         $movement
                             ->allocated_total
@@ -1663,8 +1663,7 @@ class PartyAccountController extends Controller
                 fn (
                     CashMovement $movement,
                 ): float => max(
-                    (float) $movement
-                        ->amount
+                    ($movement->category === 'refund' ? 0 : (float) $movement->amount - (float) $movement->refunded_advance)
                     - (float) (
                         $movement
                             ->allocated_total

@@ -33,7 +33,7 @@ class PartyAdjustment extends Model
     public const DIRECTION_WE_OWE = 'we_owe';
 
     protected $fillable = [
-        'party_id',
+        'return_request_id', 'return_breakdown', 'party_id',
         'financial_document_id',
         'offset_group',
         'number',
@@ -54,7 +54,7 @@ class PartyAdjustment extends Model
     protected function casts(): array
     {
         return [
-            'amount' => 'decimal:4',
+            'amount' => 'decimal:4', 'return_breakdown' => 'array',
             'adjustment_date' => 'date',
             'voided_at' => 'datetime',
         ];

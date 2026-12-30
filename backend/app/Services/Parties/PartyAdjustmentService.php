@@ -152,6 +152,9 @@ class PartyAdjustmentService
         return DB::transaction(function () use ($adjustment, $data, $actorId): PartyAdjustment {
             $locked = PartyAdjustment::query()->lockForUpdate()->findOrFail($adjustment->id);
 
+            if ($locked->return_request_id) {
+                throw ValidationException::withMessages(['status' => 'القيد مرتبط بمرتجع بضاعة ولا يمكن تغييره منفرداً.']);
+            }
             if ($locked->status !== PartyAdjustment::STATUS_POSTED) {
                 throw ValidationException::withMessages([
                     'status' => [$this->message('لا يمكن تعديل قيد ملغى.', 'A voided entry cannot be edited.')],
@@ -237,6 +240,9 @@ class PartyAdjustmentService
         return DB::transaction(function () use ($adjustment, $reason, $actorId): PartyAdjustment {
             $locked = PartyAdjustment::query()->lockForUpdate()->findOrFail($adjustment->id);
 
+            if ($locked->return_request_id) {
+                throw ValidationException::withMessages(['status' => 'القيد مرتبط بمرتجع بضاعة ولا يمكن تغييره منفرداً.']);
+            }
             if ($locked->status !== PartyAdjustment::STATUS_POSTED) {
                 throw ValidationException::withMessages([
                     'status' => [$this->message('هذا القيد ملغى من قبل.', 'This entry is already voided.')],

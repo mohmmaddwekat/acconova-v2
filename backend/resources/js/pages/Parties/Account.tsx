@@ -111,6 +111,8 @@ type AccountTransaction = {
     allocated?: string;
     unallocated?: string;
     editable?: boolean;
+    return_id?: number | null;
+    refund_of_id?: number | null;
     adjustment_reason?: string | null;
     offset_group?: string | null;
     offset_sale_numbers?: string[];
@@ -411,6 +413,8 @@ function transactionLabel(
         return ar ? 'تسوية' : 'Settlement';
     }
 
+    if (transaction.refund_of_id) return ar ? 'رد دفعة' : 'Payment refund';
+    if (transaction.return_id) return ar ? 'مرتجع بضاعة' : 'Goods return';
     if (transaction.type === 'adjustment') {
         return ar ? 'فروقات' : 'Difference';
     }
@@ -2658,7 +2662,7 @@ export default function PartyAccount({
                                                         locale={locale}
                                                         ar={ar}
                                                         onVoid={
-                                                            transaction.type === 'adjustment'
+                                                            transaction.type === 'adjustment' && !transaction.return_id
                                                             && (transaction.side === 'customer' ? data.permissions.sales_manage : data.permissions.purchases_manage)
                                                                 ? () => void voidAdjustment(transaction)
                                                                 : undefined

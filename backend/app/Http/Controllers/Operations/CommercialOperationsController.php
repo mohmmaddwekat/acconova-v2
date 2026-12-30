@@ -10,6 +10,8 @@ use App\Models\Warehouse;
 use App\Services\Finance\CashMovementService;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Finance\FinanceDocumentService;
+use App\Services\Finance\GoodsReturnService;
+use App\Services\Finance\PaymentRefundService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -45,7 +47,11 @@ class CommercialOperationsController extends Controller
             'promises' => $this->promises($request, $organizationId),
             'pipeline' => $this->pipeline($organizationId),
             'backorders' => $this->backorders($organizationId),
-            'returns' => $this->returns($organizationId),
+            'returns' => match ($request->query('lookup')) {
+                'goods' => app(GoodsReturnService::class)->options($request),
+                'payments' => app(PaymentRefundService::class)->options($request),
+                default => $this->returns($organizationId, $request),
+            },
             'warranties' => $this->warranties($organizationId),
             'serials' => $this->serials($organizationId),
             'batches' => $this->batches($organizationId),
@@ -70,7 +76,9 @@ class CommercialOperationsController extends Controller
         $record = match ($feature) {
             'promises' => $this->storePromise($request, $organizationId),
             'pipeline' => $this->storeOpportunity($request, $organizationId),
-            'returns' => $this->storeReturn($request, $organizationId),
+            'returns' => $request->input('type') === 'refund'
+                ? app(PaymentRefundService::class)->refund($request)->only(['id', 'number', 'amount', 'currency', 'party_id', 'status'])
+                : app(GoodsReturnService::class)->save($request),
             'warranties' => $this->storeWarranty($request, $organizationId),
             'serials' => $this->storeSerial($request, $organizationId),
             'batches' => $this->storeBatch($request, $organizationId),
@@ -107,11 +115,7 @@ class CommercialOperationsController extends Controller
                 $organizationId,
                 (int) $record,
             ),
-            'returns' => $this->updateReturn(
-                $request,
-                $organizationId,
-                (int) $record,
-            ),
+            'returns' => app(GoodsReturnService::class)->save($request, (int) $record),
             'warranties' => $this->updateSimpleStatus(
                 $request,
                 $organizationId,
@@ -623,7 +627,7 @@ class CommercialOperationsController extends Controller
                 'movement.number',
                 'movement.direction',
                 'movement.movement_date',
-                'movement.amount',
+                'movement.amount', 'movement.refunded_advance',
                 'movement.currency',
                 'movement.method',
                 'party.name',
@@ -633,7 +637,7 @@ class CommercialOperationsController extends Controller
             ->map(function ($row) use ($request): ?array {
                 $unallocated =
                     (float) $row->amount
-                    - (float) $row->allocated;
+                    - (float) $row->refunded_advance - (float) $row->allocated;
 
                 if ($unallocated <= 0.00005) {
                     return null;
@@ -1510,9 +1514,19 @@ class CommercialOperationsController extends Controller
             ->all();
     }
 
-    private function returns(int $organizationId): array
+    private function returns(int $organizationId, Request $request): array
     {
+        $kinds = [];
+        if (FinanceAuthorization::allows($request->user(), 'finance.sales.view')) {
+            $kinds[] = 'sale_return';
+        }
+        if (FinanceAuthorization::allows($request->user(), 'finance.purchases.view')) {
+            $kinds[] = 'purchase_return';
+        }
+
         return DB::table('return_requests as request')
+            ->whereIn('request.kind', $kinds)
+            ->leftJoin('party_adjustments as credit', 'credit.return_request_id', '=', 'request.id')
             ->leftJoin(
                 'financial_documents as document',
                 'document.id',
@@ -1532,7 +1546,8 @@ class CommercialOperationsController extends Controller
                 'request.kind',
                 'request.status',
                 'request.reason',
-                'request.total_quantity',
+                'request.total_quantity', 'request.posted_on', 'request.items', 'request.party_id', 'request.financial_document_id',
+                'credit.amount', 'credit.number as credit_number', 'document.currency',
                 'request.notes',
                 'request.created_at',
                 'document.number as document_number',
@@ -1541,6 +1556,7 @@ class CommercialOperationsController extends Controller
             ])
             ->map(fn ($row): array => [
                 ...((array) $row),
+                'items' => GoodsReturnService::publicItems($row->items),
                 'party' => $row->company_name ?: $row->name,
             ])
             ->all();
@@ -2089,97 +2105,6 @@ class CommercialOperationsController extends Controller
                 ->where('id', $id)
                 ->first();
         });
-    }
-
-    private function storeReturn(
-        Request $request,
-        int $organizationId,
-    ): object {
-        $data = $request->validate([
-            'financial_document_id' => ['required', 'integer'],
-            'reason' => ['required', 'string', 'max:160'],
-            'total_quantity' => ['required', 'numeric', 'gt:0'],
-            'notes' => ['nullable', 'string', 'max:5000'],
-        ]);
-
-        $document = DB::table('financial_documents')
-            ->where('organization_id', $organizationId)
-            ->where('id', (int) $data['financial_document_id'])
-            ->whereIn(
-                'kind',
-                ['sale_invoice', 'purchase_invoice'],
-            )
-            ->whereIn(
-                'status',
-                ['issued', 'partially_paid', 'paid', 'overpaid'],
-            )
-            ->first();
-
-        abort_unless($document, 404);
-
-        $documentQuantity = (float) DB::table(
-            'financial_document_lines',
-        )
-            ->where(
-                'financial_document_id',
-                $document->id,
-            )
-            ->sum('quantity');
-
-        $reservedReturnQuantity = (float) DB::table(
-            'return_requests',
-        )
-            ->where(
-                'organization_id',
-                $organizationId,
-            )
-            ->where(
-                'financial_document_id',
-                $document->id,
-            )
-            ->whereNotIn(
-                'status',
-                ['rejected', 'cancelled'],
-            )
-            ->sum('total_quantity');
-
-        $returnableQuantity = max(
-            $documentQuantity
-            - $reservedReturnQuantity,
-            0,
-        );
-
-        if (
-            (float) $data['total_quantity']
-            > $returnableQuantity + 0.00005
-        ) {
-            throw ValidationException::withMessages([
-                'total_quantity' => [
-                    'Return quantity exceeds the quantity still available to return on the original invoice.',
-                ],
-            ]);
-        }
-
-        $id = DB::table('return_requests')->insertGetId([
-            'organization_id' => $organizationId,
-            'financial_document_id' => $document->id,
-            'party_id' => $document->party_id,
-            'kind' => $document->kind === 'sale_invoice'
-                ? 'sale_return'
-                : 'purchase_return',
-            'status' => 'requested',
-            'reason' => $data['reason'],
-            'total_quantity' => $data['total_quantity'],
-            'items' => null,
-            'notes' => $data['notes'] ?? null,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return DB::table('return_requests')
-            ->where('organization_id', $organizationId)
-            ->where('id', $id)
-            ->first();
     }
 
     private function storeWarranty(
@@ -2945,83 +2870,6 @@ class CommercialOperationsController extends Controller
         }
 
         return DB::table('trade_documents')
-            ->where('organization_id', $organizationId)
-            ->where('id', $record)
-            ->first();
-    }
-
-    private function updateReturn(
-        Request $request,
-        int $organizationId,
-        int $record,
-    ): object {
-        $current = DB::table('return_requests')
-            ->where('organization_id', $organizationId)
-            ->where('id', $record)
-            ->first();
-
-        abort_unless($current, 404);
-
-        $data = $request->validate([
-            'status' => [
-                'required',
-                Rule::in([
-                    'requested',
-                    'approved',
-                    'received',
-                    'completed',
-                    'rejected',
-                    'cancelled',
-                ]),
-            ],
-        ]);
-
-        $transitions = [
-            'requested' => [
-                'approved',
-                'rejected',
-                'cancelled',
-            ],
-            'approved' => [
-                'received',
-                'cancelled',
-            ],
-            'received' => [
-                'completed',
-            ],
-            'completed' => [],
-            'rejected' => [],
-            'cancelled' => [],
-        ];
-
-        $allowed =
-            $transitions[$current->status]
-            ?? [];
-
-        if (
-            $data['status'] !== $current->status
-            && ! in_array(
-                $data['status'],
-                $allowed,
-                true,
-            )
-        ) {
-            throw ValidationException::withMessages([
-                'status' => [
-                    'This return status transition is not allowed.',
-                ],
-            ]);
-        }
-
-        DB::table('return_requests')
-            ->where('organization_id', $organizationId)
-            ->where('id', $record)
-            ->update([
-                'status' => $data['status'],
-                'updated_at' => now(),
-            ]);
-
-        return DB::table('return_requests')
             ->where('organization_id', $organizationId)
             ->where('id', $record)
             ->first();

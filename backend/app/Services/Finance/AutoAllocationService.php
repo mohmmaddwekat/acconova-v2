@@ -247,7 +247,7 @@ class AutoAllocationService
 
     private function unallocated(CashMovement $movement): float
     {
-        return (float) $movement->amount - (float) ($movement->allocated_total ?? 0);
+        return (float) $movement->amount - (float) $movement->refunded_advance - (float) ($movement->allocated_total ?? 0);
     }
 
     /**
