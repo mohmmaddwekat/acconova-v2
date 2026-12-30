@@ -523,6 +523,21 @@ class LedgerPostingService
         }
 
         $party = (int) $adjustment->party_id;
+        if ($breakdown = $adjustment->return_breakdown) {
+            $tax = $breakdown['tax'];
+            $net = $amount - $tax;
+            $stock = $breakdown['inventory'];
+            $cost = $breakdown['cost'];
+            $lines = $adjustment->side === 'customer' ? [
+                $this->line('4200', $net, 0), $this->line('2100', $tax, 0), $this->line('1100', 0, $amount, $party),
+                $this->line('1200', $cost, 0), $this->line('5000', 0, $cost),
+            ] : [
+                $this->line('2000', $amount, 0, $party), $this->line('1200', 0, $stock),
+                $this->line('5100', 0, $net - $stock), $this->line('1300', 0, $tax),
+            ];
+
+            return $this->entry($date, $adjustment->currency, $adjustment->number, $lines);
+        }
         $raises = $adjustment->side === 'customer'
             ? $adjustment->direction === PartyAdjustment::DIRECTION_OWED_TO_US
             : $adjustment->direction === PartyAdjustment::DIRECTION_WE_OWE;

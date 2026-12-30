@@ -70,6 +70,10 @@ class CashMovementService
         return DB::transaction(function () use ($movement, $data, $actorId): CashMovement {
             $locked = CashMovement::query()->lockForUpdate()->findOrFail($movement->id);
 
+            if ($locked->refund_of_id) {
+                throw ValidationException::withMessages(['status' => 'لا يمكن تغيير بيانات ردّ مرتبط بدفعة أصلية.']);
+            }
+
             if ($locked->status !== 'draft') {
                 throw ValidationException::withMessages([
                     'status' => ['Posted cash movements are immutable. Start a correction instead.'],
@@ -132,6 +136,9 @@ class CashMovementService
             }
 
             $this->periods->assertOpen($locked->movement_date);
+            if ($locked->refund_of_id) {
+                $this->applyRefund($locked);
+            }
 
             if ($locked->method === 'check' && $locked->direction === 'outgoing' && ($endorsedId = $locked->method_details['endorsed_movement_id'] ?? null)) {
                 $endorsed = CashMovement::query()->where('method', 'check')->where('direction', 'incoming')->where('status', 'posted')->whereNull('reversal_of_id')->lockForUpdate()->find($endorsedId);
@@ -168,6 +175,7 @@ class CashMovementService
                     ->lockForUpdate()
                     ->findOrFail($locked->corrected_from_id);
 
+                $this->guardRefunds($source);
                 if ($source->status !== 'posted') {
                     throw ValidationException::withMessages([
                         'correction' => ['The source cash movement can no longer be corrected.'],
@@ -229,6 +237,9 @@ class CashMovementService
             $locked->save();
 
             $this->refreshLinkedBalances($locked);
+            if ($locked->refund_document_id) {
+                $this->documents->recalculatePaymentState(FinancialDocument::query()->findOrFail($locked->refund_document_id));
+            }
 
             $this->audit->record(
                 $locked,
@@ -243,6 +254,37 @@ class CashMovementService
         }, 3);
     }
 
+    /** Recheck the original balance when a delayed approval is finally posted. */
+    private function applyRefund(CashMovement $refund): void
+    {
+        $source = CashMovement::query()->where('status', 'posted')->lockForUpdate()->findOrFail($refund->refund_of_id);
+        if ($source->party_id !== $refund->party_id || $source->currency !== $refund->currency || $source->direction === $refund->direction
+            || ($source->method === 'check' && $source->check_status !== 'cleared')) {
+            throw ValidationException::withMessages(['status' => 'تغيّر السند الأصلي.']);
+        }
+        if ($refund->refund_document_id) {
+            $doc = FinancialDocument::query()->whereIn('status', ['issued', 'partially_paid', 'paid', 'overpaid'])->lockForUpdate()->findOrFail($refund->refund_document_id);
+            $available = (float) $source->allocations()->where('financial_document_id', $doc->id)->lockForUpdate()->get()->sum('amount')
+                - (float) $source->refunds()->where('refund_document_id', $doc->id)->lockForUpdate()->get()->sum('amount');
+        } else {
+            $available = (float) $source->amount - (float) $source->refunded_advance - (float) $source->allocations()->lockForUpdate()->get()->sum('amount');
+        }
+        if ((float) $refund->amount > round($available, 4)) {
+            throw ValidationException::withMessages(['amount' => 'المبلغ أكبر من الرصيد المتاح للردّ.']);
+        }
+        if (! $refund->refund_document_id) {
+            $source->refunded_advance = round((float) $source->refunded_advance + (float) $refund->amount, 4);
+            $source->save();
+        }
+    }
+
+    private function guardRefunds(CashMovement $movement): void
+    {
+        if ($movement->refund_of_id || CashMovement::query()->where('refund_of_id', $movement->id)->whereIn('status', ['posted', 'draft'])->exists()) {
+            throw ValidationException::withMessages(['status' => 'السند مرتبط برد دفعة ولا يمكن تغييره منفرداً.']);
+        }
+    }
+
     public function reverse(CashMovement $movement, string $reason, int $actorId): CashMovement
     {
         return DB::transaction(function () use ($movement, $reason, $actorId): CashMovement {
@@ -251,6 +293,7 @@ class CashMovementService
                 ->lockForUpdate()
                 ->findOrFail($movement->id);
 
+            $this->guardRefunds($locked);
             if ($locked->status !== 'posted') {
                 throw ValidationException::withMessages([
                     'status' => ['Only posted cash movements can be reversed.'],
@@ -304,6 +347,7 @@ class CashMovementService
                 ->lockForUpdate()
                 ->findOrFail($movement->id);
 
+            $this->guardRefunds($locked);
             if ($locked->status !== 'posted') {
                 throw ValidationException::withMessages([
                     'status' => ['Only posted cash movements can be corrected.'],
@@ -445,7 +489,7 @@ class CashMovementService
 
             $requested = round((float) $amount, 4);
             $allocated = (float) $allocations->sum(fn (CashAllocation $allocation): float => (float) $allocation->amount);
-            $available = max((float) $lockedMovement->amount - $allocated, 0);
+            $available = max((float) $lockedMovement->amount - (float) $lockedMovement->refunded_advance - $allocated, 0);
             $outstanding = max((float) $lockedDocument->balance_due, 0);
 
             if ($requested <= 0) {
@@ -558,6 +602,7 @@ class CashMovementService
             }
 
             foreach ($affected as $movement) {
+                $this->guardRefunds($movement);
                 if ($movement->currency !== $original->currency || abs((float) $movement->amount - (float) $original->amount) > 0.00005 || $movement->check_status === 'cancelled') {
                     throw SafeValidationException::forField('movement', 'cheque_return_link_conflict');
                 }
@@ -608,6 +653,7 @@ class CashMovementService
         return DB::transaction(function () use ($movement, $status, $actorId): CashMovement {
             $locked = CashMovement::query()->lockForUpdate()->findOrFail($movement->id);
 
+            $this->guardRefunds($locked);
             if ($locked->method !== 'check') {
                 throw ValidationException::withMessages([
                     'method' => ['This cash movement is not a check.'],
@@ -849,6 +895,7 @@ class CashMovementService
         return CashMovement::query()
             ->with('allocations')
             ->where('id', '!=', $movement->id)
+            ->whereNotIn('id', CashMovement::query()->whereNotNull('refund_of_id')->whereIn('status', ['draft', 'posted'])->select('refund_of_id'))
             ->where('status', 'posted')
             ->whereNull('reversal_of_id')
             ->whereNull('government_obligation_id')

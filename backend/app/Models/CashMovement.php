@@ -71,6 +71,11 @@ class CashMovement extends Model
         return $this->belongsTo(Department::class);
     }
 
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(self::class, 'refund_of_id')->where('status', 'posted');
+    }
+
     public function allocations(): HasMany
     {
         return $this->hasMany(CashAllocation::class);

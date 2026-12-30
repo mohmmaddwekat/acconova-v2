@@ -65,6 +65,13 @@ final class PartyCollectionsStatement
             ->groupBy('financial_document_id')
             ->map(fn (Collection $group): float => (float) $group->sum('amount'));
 
+        $refundsByDocument = CashMovement::query()->whereIn('refund_document_id', $documents->pluck('id'))
+            ->where('status', 'posted')->whereDate('movement_date', '<=', $asOf->toDateString())
+            ->selectRaw('refund_document_id, SUM(amount) as refunded')->groupBy('refund_document_id')->get();
+        foreach ($refundsByDocument as $refund) {
+            $adjusted->put($refund->refund_document_id, $adjusted->get($refund->refund_document_id, 0) - (float) $refund->refunded);
+        }
+
         /*
          * Balances are rebuilt from the allocations that counted on the as-of
          * date, so a past statement does not show today's stored balance.
@@ -209,7 +216,7 @@ final class PartyCollectionsStatement
         return CashMovement::query()
             ->where('party_id', $party->id)
             ->where('status', 'posted')
-            ->whereIn('category', [$category, 'refund'])
+            ->where(fn ($q) => $q->where('category', $category)->orWhere(['category' => 'refund', 'direction' => $side === 'customer' ? 'outgoing' : 'incoming']))
             ->whereDate('movement_date', '<=', $asOf->toDateString())
             ->when($cutoff, fn ($query) => $query->whereDate('movement_date', '>', $cutoff))
             ->withSum('allocations as allocated_total', 'amount')
@@ -334,7 +341,7 @@ final class PartyCollectionsStatement
             ->sum('amount');
         $openingAmount = (float) ($opening?->amount ?? 0);
 
-        $expected = $openingAmount + $balanceDue - $credits - $unapplied + $refunds - $settlements;
+        $expected = $openingAmount + $balanceDue - $credits - $unapplied + $refunds - (float) $movements->whereNotNull('refund_document_id')->sum('amount') - $settlements;
         $difference = $ledger - $expected;
 
         return [

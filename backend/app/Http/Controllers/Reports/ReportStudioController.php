@@ -2292,6 +2292,19 @@ class ReportStudioController extends Controller
                 'amount' => (float) $row->amount,
             ]);
 
+        $postedReturns = DB::table('party_adjustments as credit')
+            ->join('parties as party', 'party.id', '=', 'credit.party_id')
+            ->where('credit.organization_id', $org)->where('credit.status', 'posted')
+            ->whereNotNull('credit.return_request_id')->where('credit.currency', $currency)
+            ->where('credit.adjustment_date', '>=', $from->toDateString())->where('credit.adjustment_date', '<', $to->copy()->addDay()->toDateString())
+            ->get(['credit.side', 'credit.amount', 'credit.reason', 'party.name', 'party.company_name'])
+            ->map(fn ($row): array => [
+                'kind' => $row->side === 'customer' ? 'sale_credit_note' : 'purchase_credit_note',
+                'party' => $row->company_name ?: $row->name, 'reason' => $row->reason,
+                'status' => 'posted', 'count' => 1, 'amount' => (float) $row->amount,
+            ]);
+        $credits = $credits->concat($postedReturns);
+
         // A request's original invoice total is not a refund amount. Request
         // quantities can combine incompatible products and units, too.
         $requests = DB::table('return_requests as request')
@@ -2303,6 +2316,7 @@ class ReportStudioController extends Controller
             })
             ->where('request.organization_id', $org)
             ->where('source.currency', $currency)
+            ->whereNull('request.posted_on')
             ->where('request.created_at', '>=', $from->toDateString())
             ->where('request.created_at', '<', $until)
             ->selectRaw('request.kind, request.status, request.reason')
@@ -2377,15 +2391,34 @@ class ReportStudioController extends Controller
                 ];
             });
 
+        $rows = $rows->keyBy('period');
+        $returns = DB::table('party_adjustments')->where('organization_id', $org)->where('status', 'posted')
+            ->whereNotNull('return_request_id')->where('currency', $currency)
+            ->where('adjustment_date', '>=', $from->toDateString())->where('adjustment_date', '<', $to->copy()->addDay()->toDateString())
+            ->get(['adjustment_date', 'side', 'amount', 'return_breakdown']);
+        foreach ($returns as $return) {
+            $month = substr($return->adjustment_date, 0, 7);
+            $row = $rows->get($month, ['period' => $month, 'currency' => $currency, 'sales_tax' => 0.0, 'purchase_tax' => 0.0, 'zero_tax_sales' => 0.0, 'zero_tax_purchases' => 0.0]);
+            $tax = json_decode($return->return_breakdown, true, flags: JSON_THROW_ON_ERROR)['tax'] / 10000;
+            $sale = $return->side === 'customer';
+            $row[$sale ? 'sales_tax' : 'purchase_tax'] -= $tax;
+            if ($tax == 0) {
+                $row[$sale ? 'zero_tax_sales' : 'zero_tax_purchases'] -= (float) $return->amount;
+            }
+            $row['net_tax_position'] = $row['sales_tax'] - $row['purchase_tax'];
+            $rows->put($month, $row);
+        }
+        $rows = $rows->sortKeys()->values();
+
         return [
             'columns' => ['period', 'currency', 'sales_tax', 'purchase_tax', 'net_tax_position', 'zero_tax_sales', 'zero_tax_purchases'],
             'rows' => $rows,
             'available_currencies' => $this->documentCurrencies(),
             'meta' => [
                 'currency' => $currency,
-                'sales_tax' => (float) $rows->sum('sales_tax'),
-                'purchase_tax' => (float) $rows->sum('purchase_tax'),
-                'net_tax_position' => (float) $rows->sum('net_tax_position'),
+                'sales_tax' => round((float) $rows->sum('sales_tax'), 4),
+                'purchase_tax' => round((float) $rows->sum('purchase_tax'), 4),
+                'net_tax_position' => round((float) $rows->sum('net_tax_position'), 4),
                 'basis' => 'recorded_document_tax_not_tax_return_or_exemption_classification',
             ],
         ];

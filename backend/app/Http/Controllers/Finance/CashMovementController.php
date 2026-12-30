@@ -598,7 +598,7 @@ class CashMovementController extends Controller
             ),
             'unallocated_total' => number_format(
                 max(
-                    (float) $movement->amount
+                    ($movement->category === 'refund' ? 0 : (float) $movement->amount - (float) $movement->refunded_advance)
                     - (float) (
                         $movement->allocated_total
                         ?? $movement->allocations->sum(

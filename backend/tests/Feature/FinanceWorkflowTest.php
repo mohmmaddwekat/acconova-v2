@@ -9,11 +9,177 @@ use App\Tenancy\OrganizationAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class FinanceWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_split_returns_keep_a_separate_limit_and_price_for_each_invoice_line(): void
+    {
+        [$owner,$org] = $this->workspace('owner', 'Multiple lines');
+        $this->actingInWorkspace($owner, $org);
+        $party = $this->party('customer', 'Customer');
+        $payload = $this->serviceInvoicePayload($party, '2026-09-20', '100');
+        $payload['lines'][] = array_replace($payload['lines'][0], ['quantity' => '3', 'unit_price' => '12', 'description' => 'Second service']);
+        $doc = $this->postJson('/api/finance/documents', $payload)->assertCreated()->json('data.id');
+        $this->postJson("/api/finance/documents/$doc/issue", ['acknowledge_warnings' => true])->assertOk();
+        $lines = $this->getJson("/api/operations/returns?lookup=goods&invoice=$doc")->assertOk()->json('data.lines');
+        $request = ['financial_document_id' => $doc, 'reason' => 'Partial return', 'post' => true, 'posting_key' => (string) Str::uuid(),
+            'items' => [['line_id' => $lines[1]['id'], 'quantity' => '1.5'], ['line_id' => $lines[0]['id'], 'quantity' => '1']]];
+        $this->postJson('/api/operations/returns', $request)->assertCreated()->assertJsonPath('data.items.0.amount', '18.0000');
+        $this->assertDatabaseHas('financial_documents', ['id' => $doc, 'balance_due' => 18]);
+        $request['posting_key'] = (string) Str::uuid();
+        $request['items'] = [['line_id' => $lines[0]['id'], 'quantity' => '0.5']];
+        $this->postJson('/api/operations/returns', $request)->assertUnprocessable()->assertJsonValidationErrors('total_quantity');
+        $this->getJson("/api/operations/returns?lookup=goods&invoice=$doc")->assertOk()->assertJsonPath('data.lines.0.available', '0.0000')->assertJsonPath('data.lines.1.available', '1.5000');
+    }
+
+    public function test_completed_legacy_return_requires_explicit_posting_and_matches_the_original_quantity_once(): void
+    {
+        [$owner,$org] = $this->workspace('owner', 'Legacy returns');
+        $this->actingInWorkspace($owner, $org);
+        $party = $this->party('customer', 'Legacy customer');
+        $doc = $this->issuedServiceInvoice($party, '2026-09-20', '100');
+        $id = DB::table('return_requests')->insertGetId(['organization_id' => $org->id, 'financial_document_id' => $doc, 'party_id' => $party, 'total_quantity' => 1, 'kind' => 'sale_return', 'status' => 'completed', 'reason' => 'Previous return', 'created_at' => now(), 'updated_at' => now()]);
+        $line = DB::table('financial_document_lines')->where('financial_document_id', $doc)->value('id');
+        $this->getJson('/api/operations/returns')->assertOk()->assertJsonPath('data.0.posted_on', null);
+        $this->assertDatabaseCount('party_adjustments', 0);
+        $payload = ['status' => 'completed', 'post' => true, 'posting_key' => (string) Str::uuid(), 'date' => '2026-09-21', 'items' => [['line_id' => $line, 'quantity' => '0.5']]];
+        $this->patchJson("/api/operations/returns/$id", $payload)->assertUnprocessable()->assertJsonValidationErrors('total_quantity');
+        $payload['items'][0]['quantity'] = '1';
+        $this->patchJson("/api/operations/returns/$id", $payload)->assertOk()->assertJsonPath('data.posted_on', '2026-09-21');
+        $this->patchJson("/api/operations/returns/$id", $payload)->assertOk();
+        $this->assertDatabaseCount('party_adjustments', 1);
+        $this->assertDatabaseHas('financial_documents', ['id' => $doc, 'balance_due' => 0]);
+        $this->assertDatabaseCount('stock_movements', 0);
+        [$other,$second] = $this->workspace('owner', 'Another workspace');
+        $this->actingInWorkspace($other, $second);
+        $this->patchJson("/api/operations/returns/$id", $payload)->assertNotFound();
+        $this->getJson("/api/operations/returns?lookup=goods&invoice=$doc")->assertNotFound();
+    }
+
+    public function test_bank_refund_needs_approval_and_cannot_change_advance_credit_until_posted(): void
+    {
+        [$owner,$org] = $this->workspace('owner', 'Approval');
+        $reviewer = User::factory()->create();
+        $org->users()->attach($reviewer->id, ['role' => 'manager']);
+        $this->actingInWorkspace($owner, $org);
+        $party = $this->party('customer', 'Customer');
+        $receipt = $this->postJson('/api/finance/cash-movements', ['direction' => 'incoming', 'category' => 'customer_receipt', 'party_id' => $party, 'method' => 'cash', 'movement_date' => '2026-09-21', 'currency' => 'ILS', 'amount' => '130', 'allocations' => []])->assertCreated()->json('data.id');
+        $this->postJson("/api/finance/cash-movements/$receipt/post")->assertOk();
+        $id = $this->postJson('/api/operations/returns', ['type' => 'refund', 'source_id' => $receipt, 'amount' => '40', 'method' => 'bank_transfer', 'account_label' => 'Main', 'reason' => 'Refund', 'date' => '2026-09-22', 'posting_key' => (string) Str::uuid()])->assertCreated()->assertJsonPath('data.status', 'draft')->json('data.id');
+        $this->assertDatabaseHas('cash_movements', ['id' => $receipt, 'refunded_advance' => 0]);
+        $this->postJson("/api/finance/cash-movements/$id/post")->assertUnprocessable()->assertJsonValidationErrors('approval');
+        $approval = $this->getJson('/api/approval-requests?status=pending')->assertOk()->json('data.0.id');
+        $this->actingInWorkspace($reviewer, $org);
+        $this->patchJson("/api/approval-requests/$approval", ['decision' => 'approved'])->assertOk();
+        $this->actingInWorkspace($owner, $org);
+        $this->postJson("/api/finance/cash-movements/$id/post")->assertOk();
+        $this->assertDatabaseHas('cash_movements', ['id' => $receipt, 'refunded_advance' => 40]);
+    }
+
+    public function test_paid_supplier_return_and_incoming_refund_settle_without_double_counting(): void
+    {
+        [$owner,$org] = $this->workspace('owner', 'Supplier refund');
+        $this->actingInWorkspace($owner, $org);
+        $party = $this->party('supplier', 'Supplier');
+        $payload = $this->serviceInvoicePayload($party, '2026-09-20', '100');
+        $payload['kind'] = 'purchase_invoice';
+        $doc = $this->postJson('/api/finance/documents', $payload)->assertCreated()->json('data.id');
+        $this->postJson("/api/finance/documents/$doc/issue", ['acknowledge_warnings' => true])->assertOk();
+        $payment = $this->postJson('/api/finance/cash-movements', ['direction' => 'outgoing', 'category' => 'supplier_payment', 'party_id' => $party, 'method' => 'cash', 'movement_date' => '2026-09-21', 'currency' => 'ILS', 'amount' => '100', 'allocations' => [['financial_document_id' => $doc, 'amount' => '100']]])->assertCreated()->json('data.id');
+        $this->postJson("/api/finance/cash-movements/$payment/post")->assertOk();
+        $this->postJson('/api/operations/returns', ['post' => true, 'posting_key' => (string) Str::uuid(), 'financial_document_id' => $doc, 'total_quantity' => '1', 'date' => '2026-09-22', 'reason' => 'Return'])->assertCreated();
+        $this->assertDatabaseHas('financial_documents', ['id' => $doc, 'credit_total' => 100]);
+        $this->postJson('/api/operations/returns', ['type' => 'refund', 'source_id' => $payment, 'document_id' => $doc, 'amount' => '100', 'method' => 'cash', 'reason' => 'Refund', 'date' => '2026-09-23', 'posting_key' => (string) Str::uuid()])->assertCreated();
+        $this->assertDatabaseHas('cash_movements', ['refund_of_id' => $payment, 'direction' => 'incoming', 'amount' => 100]);
+        $this->assertDatabaseHas('financial_documents', ['id' => $doc, 'credit_total' => 0, 'balance_due' => 0, 'status' => 'paid']);
+        $this->getJson("/api/parties/$party/account?scope=all&date_from=2026-01-01&date_to=2026-12-31")->assertOk()->assertJsonPath('positions.supplier', '0.0000');
+    }
+
+    public function test_goods_returns_reverse_only_selected_stock_and_post_a_single_invoice_credit(): void
+    {
+        [$owner,$org] = $this->workspace('owner', 'Goods returns');
+        $this->actingInWorkspace($owner, $org);
+        $supplier = $this->party('supplier', 'Supplier');
+        $customer = $this->party('customer', 'Customer');
+        $product = $this->product('Bottle', '10', '5');
+        $warehouse = $this->warehouse('Main');
+        $this->patchJson("/api/inventory/products/$product/settings", ['track_inventory' => true, 'low_stock_threshold' => '1'])->assertOk();
+        foreach ([['purchase_invoice', $supplier, 10], ['sale_invoice', $customer, 6]] as [$kind,$party,$qty]) {
+            $payload = $this->invoicePayload($kind, $party, $warehouse, $product, (string) $qty, '10');
+            $payload['lines'][0]['discount_percent'] = '10';
+            $payload['lines'][0]['tax_rate'] = '10';
+            $doc = $this->postJson('/api/finance/documents', $payload)->assertCreated()->json('data.id');
+            $this->postJson("/api/finance/documents/$doc/issue", ['acknowledge_warnings' => true])->assertOk();
+            $ids[$kind] = $doc;
+        }
+        $sale = $ids['sale_invoice'];
+        $purchase = $ids['purchase_invoice'];
+        $line = $this->getJson("/api/operations/returns?lookup=goods&invoice=$sale")->assertOk()->json('data.lines.0.id');
+        $request = ['financial_document_id' => $sale, 'post' => true, 'posting_key' => (string) Str::uuid(),
+            'reason' => 'Wrong size', 'items' => [['line_id' => $line, 'quantity' => '2']]];
+        $id = $this->postJson('/api/operations/returns', $request)->assertCreated()->assertJsonPath('data.status', 'completed')->json('data.id');
+        $this->postJson('/api/operations/returns', $request)->assertUnprocessable()->assertJsonValidationErrors('posting_key');
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $product, 'warehouse_id' => $warehouse, 'on_hand' => 6]);
+        $this->assertDatabaseHas('financial_documents', ['id' => $sale, 'balance_due' => 39.6]);
+        $this->assertDatabaseHas('party_adjustments', ['return_request_id' => $id, 'amount' => 19.8, 'party_id' => $customer]);
+        $this->getJson("/api/parties/$customer/account?scope=all&date_from=2026-01-01&date_to=".today()->toDateString())
+            ->assertOk()->assertJsonPath('positions.customer', '39.6000')->assertJsonFragment(['return_id' => $id, 'editable' => false]);
+        $this->assertDatabaseCount('cash_movements', 0);
+        $period = ['date_from' => '2026-09-01', 'date_to' => today()->toDateString(), 'currency' => 'ILS'];
+        $this->postJson('/api/report-studio/run', $period + ['feature' => 'returns-analysis'])->assertOk()->assertJsonPath('data.meta.sales_credit_note_total', 19.8);
+        $this->postJson('/api/report-studio/run', $period + ['feature' => 'tax-center'])->assertOk()->assertJsonPath('data.meta.sales_tax', 3.6);
+        $request['posting_key'] = (string) Str::uuid();
+        $request['items'][0]['quantity'] = '5';
+        $this->postJson('/api/operations/returns', $request)->assertUnprocessable()->assertJsonValidationErrors('total_quantity');
+        $request['financial_document_id'] = $purchase;
+        $this->postJson('/api/operations/returns', $request)->assertUnprocessable();
+        $request['items'][0]['line_id'] = DB::table('financial_document_lines')->where('financial_document_id', $purchase)->value('id');
+        $request['items'][0]['quantity'] = '7';
+        $this->postJson('/api/operations/returns', $request)->assertUnprocessable();
+        $this->assertDatabaseCount('return_requests', 1);
+        $request['items'][0]['quantity'] = '3';
+        $this->postJson('/api/operations/returns', $request)->assertCreated();
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $product, 'on_hand' => 3]);
+        $this->getJson("/api/parties/$supplier/account?scope=all&date_from=2026-01-01&date_to=".today()->toDateString())
+            ->assertOk()->assertJsonPath('positions.supplier', '69.3000');
+    }
+
+    public function test_partial_refunds_reopen_paid_invoices_and_remove_refunded_advances_from_available_credit(): void
+    {
+        [$owner,$org] = $this->workspace('owner', 'Refunds');
+        $this->actingInWorkspace($owner, $org);
+        $party = $this->party('customer', 'Customer');
+        $doc = $this->issuedServiceInvoice($party, '2026-09-20', '100');
+        $receipt = $this->postJson('/api/finance/cash-movements', [
+            'direction' => 'incoming', 'category' => 'customer_receipt', 'party_id' => $party, 'method' => 'cash',
+            'movement_date' => '2026-09-21', 'currency' => 'ILS', 'amount' => '130',
+            'allocations' => [['financial_document_id' => $doc, 'amount' => '100']],
+        ])->assertCreated()->json('data.id');
+        $this->postJson("/api/finance/cash-movements/$receipt/post")->assertOk();
+        $this->getJson('/api/operations/returns?lookup=payments')->assertOk()->assertJsonCount(2, 'data.sources');
+        $refund = ['type' => 'refund', 'source_id' => $receipt, 'amount' => '40', 'method' => 'cash', 'reason' => 'Refund',
+            'date' => '2026-09-22', 'document_id' => $doc, 'posting_key' => (string) Str::uuid()];
+
+        $this->postJson('/api/operations/returns', $refund)->assertCreated();
+        $this->postJson('/api/operations/returns', $refund)->assertUnprocessable()->assertJsonValidationErrors('posting_key');
+        $this->assertDatabaseHas('financial_documents', ['id' => $doc, 'balance_due' => 40, 'status' => 'partially_paid']);
+        $this->assertDatabaseHas('cash_movements', ['refund_of_id' => $receipt, 'direction' => 'outgoing', 'category' => 'refund', 'amount' => 40]);
+        $refund['posting_key'] = (string) Str::uuid();
+        $refund['amount'] = '61';
+        $this->postJson('/api/operations/returns', $refund)->assertUnprocessable()->assertJsonValidationErrors('amount');
+        $refund['document_id'] = null;
+        $refund['amount'] = '30';
+        $this->postJson('/api/operations/returns', $refund)->assertCreated();
+        $this->getJson('/api/operations/unallocated')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("/api/parties/$party/account?scope=all&date_from=2026-01-01&date_to=2026-12-31")
+            ->assertOk()->assertJsonPath('positions.customer', '40.0000')->assertJsonPath('positions.customer_advance', '0.0000')
+            ->assertJsonFragment(['refund_of_id' => $receipt]);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
 
     public function test_sales_invoice_warns_on_price_typo_and_correction_preserves_stock_history(): void
     {

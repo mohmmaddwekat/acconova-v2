@@ -755,7 +755,7 @@ Route::middleware([
 
     Route::get(
         '/app/returns',
-        fn () => Inertia::render('Operations/Workspace', ['feature' => 'returns']),
+        fn () => Inertia::render('Operations/Returns'),
     )->name('app.returns');
 
     Route::get(

@@ -62,7 +62,7 @@ class IncomeStatementService
             $months[$month->format('Y-m')] = $this->emptyMonth();
         }
 
-        $lines = $this->saleLines($from, $to);
+        $lines = [...$this->saleLines($from, $to), ...$this->returnedLines($from, $to)];
         $costs = $this->materialCosts($lines);
 
         foreach ($lines as $line) {
@@ -188,6 +188,7 @@ class IncomeStatementService
             ])
             ->all();
 
+        $rows = [...$rows, ...$this->returnedLines($from, $to)];
         $unitCosts = $this->materialCosts($rows);
         $grouped = [];
         $withoutCost = 0;
@@ -212,7 +213,7 @@ class IncomeStatementService
             $discounts = DB::table('party_adjustments')
                 ->where('organization_id', $this->tenant->id())
                 ->where('status', 'posted')
-                ->whereNull('offset_group')
+                ->whereNull('offset_group')->whereNull('return_request_id')
                 ->where('side', 'customer')
                 ->where('direction', 'we_owe')
                 ->where('adjustment_date', '>=', $from->toDateString())
@@ -299,10 +300,31 @@ class IncomeStatementService
     }
 
     /**
-     * Sale lines of the range, one row per month and product.
+     * Returned items reduce net revenue and cost in the month they were posted.
      *
      * @return list<array{month: string, product_id: int, revenue: float, quantity: float, snapshot_cost: float}>
      */
+    private function returnedLines(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $returns = DB::table('return_requests')->where('organization_id', $this->tenant->id())
+            ->where('kind', 'sale_return')->where('status', 'completed')
+            ->whereBetween('posted_on', [$from->toDateString(), $to->toDateString()])->get();
+        $lines = [];
+        foreach ($returns as $return) {
+            foreach (json_decode($return->items, true, flags: JSON_THROW_ON_ERROR) as $item) {
+                $lines[] = [
+                    'month' => substr($return->posted_on, 0, 7), 'party_id' => (int) $return->party_id,
+                    'product_id' => (int) $item['product_id'], 'unit' => (string) $item['unit'],
+                    'revenue' => (float) $item['tax'] - (float) $item['amount'], 'quantity' => -(float) $item['quantity'],
+                    'snapshot_cost' => -(float) $item['quantity'] * (float) $item['cost'],
+                    'missing_cost_count' => (float) $item['cost'] <= 0 ? 1 : 0,
+                ];
+            }
+        }
+
+        return $lines;
+    }
+
     private function saleLines(CarbonImmutable $from, CarbonImmutable $to): array
     {
         return DB::table('financial_document_lines as l')
@@ -411,7 +433,7 @@ class IncomeStatementService
         return DB::table('party_adjustments')
             ->where('organization_id', $this->tenant->id())
             ->where('status', 'posted')
-            ->whereNull('offset_group')
+            ->whereNull('offset_group')->whereNull('return_request_id')
             ->where('adjustment_date', '>=', $from->toDateString())
             ->where('adjustment_date', '<', $to->addDay()->toDateString())
             ->selectRaw('substr(adjustment_date, 1, 7) as month, side, direction, sum(amount) as total')
