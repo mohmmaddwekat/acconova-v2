@@ -1,3 +1,4 @@
+import { isInternalOffset, statementRows } from '@/lib/statement-offsets';
 import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { DataPagination } from '@/components/data/DataPagination';
@@ -1054,6 +1055,12 @@ export default function PartyAccount({
         }
     }, [initialTab]);
 
+    const [detailed, setDetailed] = useState(false);
+    const rows = useMemo(
+        () => statementRows(data?.transactions ?? [], data?.scope ?? scope, detailed || transactionType === 'offset'),
+        [data, scope, detailed, transactionType],
+    );
+
     const filtered =
         useMemo(
             () => {
@@ -1068,9 +1075,7 @@ export default function PartyAccount({
                         .trim()
                         .toLowerCase();
 
-                return data
-                    .transactions
-                    .filter(
+                return rows.filter(
                         transaction => {
                             const typeMatches =
                                 transactionType ===
@@ -1127,6 +1132,7 @@ export default function PartyAccount({
             },
             [
                 data,
+                rows,
                 search,
                 transactionType,
                 ar,
@@ -2159,7 +2165,7 @@ export default function PartyAccount({
                                         </div>
 
                                         <div className="divide-y divide-[var(--ac-line)]">
-                                            {data.transactions
+                                            {rows
                                                 .slice(-6)
                                                 .reverse()
                                                 .map(transaction => (
@@ -2214,7 +2220,7 @@ export default function PartyAccount({
                                                     </div>
                                                 ))}
 
-                                            {data.transactions.length === 0 && (
+                                            {rows.length === 0 && (
                                                 <div className="px-5 py-12 text-center text-xs text-[var(--ac-text-muted)]">
                                                     {ar
                                                         ? 'لا توجد حركات على هذا الحساب بعد.'
@@ -2473,6 +2479,27 @@ export default function PartyAccount({
                                 </div>
                             </div>
 
+                            {scope === 'all' && data.transactions.some(isInternalOffset) && (
+                                <div className="mt-4 flex flex-wrap items-center gap-2 print:hidden">
+                                    <ScopeButton active={!detailed && transactionType !== 'offset'} onClick={() => {
+                                        setDetailed(false);
+                                        setTransactionType('all');
+                                        setPage(1);
+                                    }}>
+                                        {ar ? 'كشف العميل' : 'Customer copy'}
+                                    </ScopeButton>
+                                    <ScopeButton active={detailed || transactionType === 'offset'} onClick={() => {
+                                        setDetailed(true);
+                                        setTransactionType('all');
+                                        setPage(1);
+                                    }}>
+                                        {ar ? 'كشف محاسبي تفصيلي' : 'Detailed ledger'}
+                                    </ScopeButton>
+                                    <span className="text-xs text-[var(--ac-text-muted)]">
+                                        {ar ? 'المقاصات المتوازنة تظهر في التفصيلي فقط. الطباعة والتصدير حسب العرض المختار.' : 'Balanced offsets appear in detail only. Print and export follow your selection.'}
+                                    </span>
+                                </div>
+                            )}
                             <div className={panel + ' mt-4 p-4 sm:p-5'}>
                                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[1.15fr_1fr_minmax(260px,1.5fr)_auto]">
                                     <label className="text-[10px] font-semibold text-[var(--ac-text-soft)]">

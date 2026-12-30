@@ -2,7 +2,8 @@ import { ApiError, apiRequest } from '@/lib/http';
 import { DataPagination } from '@/components/data/DataPagination';
 import { t, useLocale } from '@/lib/i18n';
 import type { AppPageProps } from '@/types/app';
-import { usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
+import { AppShell } from '@/layouts/AppShell';
 import {
     ArrowDownLeft,
     ArrowUpRight,
@@ -1405,5 +1406,18 @@ function ChoiceField({
                 ))}
             </div>
         </fieldset>
+    );
+}
+
+export default function RecurringPaymentsPage() {
+    const title = useLocale() === 'ar' ? 'المدفوعات المتكررة' : 'Recurring payments';
+    return (
+        <AppShell>
+            <Head title={title} />
+            <main className="mx-auto max-w-[1680px] space-y-5 px-4 py-6 text-[var(--ac-text)]">
+                <h1 className="text-xl font-bold">{title}</h1>
+                <RecurringPaymentsPanel />
+            </main>
+        </AppShell>
     );
 }

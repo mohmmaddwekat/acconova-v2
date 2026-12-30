@@ -371,7 +371,7 @@ class FinanceDocumentService
 
         $offsets = app(PartyOffsetService::class);
 
-        if ($offsets->plan($party)['pairs'] === []) {
+        if ($offsets->plan($party, currency: $document->currency)['pairs'] === []) {
             return;
         }
 
@@ -381,8 +381,8 @@ class FinanceDocumentService
             null,
             'مقاصة تلقائية عند إصدار '.$document->number,
             $actorId,
-            null,
-            false,
+            strict: false,
+            currency: $document->currency,
         );
     }
 

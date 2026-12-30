@@ -58,6 +58,24 @@ class AutoPartyOffsetTest extends TestCase
         $this->assertDatabaseHas('financial_documents', ['id' => $saleBoth, 'status' => 'issued', 'balance_due' => '400.0000']);
     }
 
+    public function test_offsets_do_not_net_different_currencies_or_mislabel_the_offset_currency(): void
+    {
+        $this->signIn();
+        $party = $this->party(['customer', 'supplier'], 'Two currencies');
+        $product = $this->product('Multi currency item');
+        $purchase = $this->issued('purchase_invoice', $party, $product, '800', '2026-01-01');
+        Organization::query()->update(['preferences' => ['currency' => 'USD']]);
+        $sale = $this->issued('sale_invoice', $party, $product, '100', '2026-01-02', 'USD');
+        $this->assertDatabaseHas('financial_documents', ['id' => $sale, 'currency' => 'USD', 'balance_due' => '100.0000']);
+        $this->getJson('/api/parties/offsets')->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson("/api/parties/{$party}/offsets", [])->assertUnprocessable();
+        $this->issued('purchase_invoice', $party, $product, '30', '2026-01-03', 'USD');
+        $this->getJson('/api/parties/offsets/history')->assertOk()->assertJsonPath('data.0.amount', '30.0000')->assertJsonPath('data.0.currency', 'USD');
+        $this->assertDatabaseHas('financial_documents', ['id' => $sale, 'balance_due' => '70.0000']);
+        $this->assertDatabaseHas('financial_documents', ['id' => $purchase, 'balance_due' => '800.0000']);
+        $this->assertDatabaseCount('cash_movements', 0);
+    }
+
     private function signIn(): void
     {
         $user = User::factory()->create();
@@ -84,10 +102,10 @@ class AutoPartyOffsetTest extends TestCase
         ])->assertCreated()->json('data.id');
     }
 
-    private function issued(string $kind, int $party, int $product, string $price, string $date): int
+    private function issued(string $kind, int $party, int $product, string $price, string $date, string $currency = 'ILS'): int
     {
         $id = (int) $this->postJson('/api/finance/documents', [
-            'kind' => $kind, 'party_id' => $party, 'issue_date' => $date, 'currency' => 'ILS',
+            'kind' => $kind, 'party_id' => $party, 'issue_date' => $date, 'currency' => $currency, 'exchange_rate' => $currency === 'USD' ? '3.5' : '1',
             'lines' => [[
                 'product_id' => $product, 'description' => 'Line', 'quantity' => '1', 'unit' => 'unit', 'unit_price' => $price,
                 'discount_percent' => '0', 'tax_rate' => '0', 'affects_inventory' => false,

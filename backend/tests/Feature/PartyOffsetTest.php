@@ -20,6 +20,7 @@ class PartyOffsetTest extends TestCase
         $purchaseId = $this->issuedInvoice('purchase_invoice', $partyId, $productId, '9000', '2026-01-05');
         $saleId = $this->issuedInvoice('sale_invoice', $partyId, $productId, '5000', '2026-01-10');
 
+        $this->getJson('/api/parties/offsets')->assertOk()->assertJsonPath('data.0.available', 5000)->assertJsonPath('data.0.currency', 'ILS');
         $preview = $this->postJson("/api/parties/{$partyId}/offsets/preview")->assertOk()->json('data');
         $this->assertSame(5000.0, (float) $preview['total']);
         $this->assertCount(1, $preview['pairs']);
@@ -81,6 +82,42 @@ class PartyOffsetTest extends TestCase
         ])->assertCreated()->json('data.id');
 
         $this->postJson("/api/parties/{$customerOnly}/offsets")->assertUnprocessable();
+    }
+
+    public function test_history_keeps_both_sides_of_a_matched_group_and_counts_each_pair_once(): void
+    {
+        $this->signIn();
+        $party = $this->dualParty('History buyer');
+        $product = $this->product('History item');
+        $this->issuedInvoice('purchase_invoice', $party, $product, '70', '2026-02-01');
+        $this->issuedInvoice('purchase_invoice', $party, $product, '50', '2026-02-02');
+        $this->issuedInvoice('sale_invoice', $party, $product, '100', '2026-02-03');
+        $path = "/api/parties/{$party}/offsets";
+        $this->postJson($path.'/preview', ['amount' => '101'])->assertUnprocessable();
+        $preview = $this->postJson($path.'/preview')->assertOk()->json('data');
+        $this->postJson($path, ['amount' => '60', 'preview_key' => $preview['preview_key']])
+            ->assertUnprocessable()->assertJsonValidationErrors('preview_key');
+        $group = $this->postJson($path, ['preview_key' => $preview['preview_key']])->assertCreated()->json('data.group');
+        $history = '/api/parties/offsets/history';
+        $this->getJson($history.'?q='.$preview['pairs'][0]['purchase_number'])->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.group', $group)
+            ->assertJsonPath('data.0.amount', '100.0000')->assertJsonPath('data.0.status', 'posted')
+            ->assertJsonCount(4, 'data.0.entries')->assertJsonFragment(['document' => $preview['pairs'][1]['purchase_number']]);
+        $this->postJson("/api/parties/offsets/{$group}/void", ['reason' => 'Correction'])->assertOk();
+        $this->getJson($history.'?status=posted')->assertOk()->assertJsonPath('total', 0);
+        $this->getJson($history.'?q=History&status=voided')->assertOk()->assertJsonPath('data.0.status', 'voided');
+        $this->getJson($history.'?status=unknown')->assertUnprocessable();
+        $this->signIn();
+        $this->getJson($history)->assertOk()->assertJsonPath('total', 0);
+    }
+
+    public function test_history_requires_management_of_both_invoice_types(): void
+    {
+        $user = User::factory()->create();
+        $org = Organization::create(['name' => 'Read only']);
+        $org->users()->attach($user->id, ['role' => 'employee']);
+        $this->actingAs($user)->withSession([OrganizationAccess::SESSION_KEY => $org->id])
+            ->getJson('/api/parties/offsets/history')->assertForbidden();
     }
 
     private function signIn(): void

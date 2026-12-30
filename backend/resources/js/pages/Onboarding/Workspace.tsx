@@ -1,3 +1,5 @@
+import { GuideButton } from '@/components/navigation/GuidePanel';
+import { adminGuide } from '@/features/guide/content/admin';
 import { useLocale } from '@/lib/i18n';
 import { t } from '@/lib/i18n';
 import {
@@ -343,6 +345,7 @@ export default function WorkspaceOnboarding() {
 
             <main className="flex min-h-screen items-center justify-center bg-[var(--ac-bg)] p-6">
                 <section className="w-full max-w-2xl rounded-[32px] border border-[var(--ac-line)] bg-white p-8 shadow-[var(--ac-shadow-panel)] sm:p-12">
+                    <GuideButton standalone entry={adminGuide('onboarding')} />
                     <div className="flex size-12 items-center justify-center rounded-[18px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent-strong)]">
                         {paymentFlow
                             ? <CreditCard size={20} />

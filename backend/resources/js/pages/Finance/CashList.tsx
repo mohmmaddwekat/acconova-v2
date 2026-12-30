@@ -1,3 +1,4 @@
+import { linkedParty, paymentTab } from '@/lib/finance-links';
 import {
     AdvancedFilterBuilder,
     type AdvancedFilterCondition,
@@ -97,11 +98,7 @@ export function CashList({
     const [category, setCategory] = useState('');
     const [advancedConditions, setAdvancedConditions] =
         useState<AdvancedFilterCondition[]>([]);
-    const [partyId, setPartyId] = useState(() => {
-        const value = new URLSearchParams(window.location.search).get('party_id') ?? '';
-
-        return /^d+$/.test(value) ? value : '';
-    });
+    const [partyId, setPartyId] = useState(() => linkedParty(window.location.search));
     const [tableSort, setTableSort] = useState<TableSort>(null);
     const [columnFilters, setColumnFilters] = useState({
         min_amount: '',
@@ -117,7 +114,7 @@ export function CashList({
     const [archivingId, setArchivingId] = useState<number | null>(null);
     const [paymentView, setPaymentView] =
         useState<'transactions' | 'recurring'>(
-            'transactions',
+            () => paymentTab(window.location.search, incoming, lookups.permissions.recurring_payments_view),
         );
 
     function changePaymentView(

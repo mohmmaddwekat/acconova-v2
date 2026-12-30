@@ -37,6 +37,27 @@ export function FinanceHub({
         ar ? arabic : english;
 
     const cards: HubCard[] = [
+        {
+            title: text('المدفوعات المتكررة', 'Recurring payments'),
+            description: text('راجع مواعيد الاستحقاق وسجّل الدفعات المنفّذة.', 'Review due dates and record completed payments.'),
+            href: '/app/payments/recurring',
+            icon: CalendarDays,
+            visible: lookups.permissions.recurring_payments_view,
+        },
+        {
+            title: text('الأرشيف المالي', 'Finance archive'),
+            description: text('راجع الفواتير والسندات والقيود الملغاة قبل أي حذف نهائي.', 'Review cancelled invoices, payments and adjustments before permanent deletion.'),
+            href: '/app/finance/archive',
+            icon: ClipboardList,
+            visible: lookups.permissions.sales_view || lookups.permissions.purchases_view || lookups.permissions.cash_view,
+        },
+        {
+            title: text('النثريات', 'Petty expenses'),
+            description: text('سجّل المصاريف اليومية الصغيرة وراجع السندات المدفوعة.', 'Record small daily expenses and review payments.'),
+            href: '/app/finance/petty-expenses',
+            icon: Banknote,
+            visible: lookups.permissions.cash_view,
+        },
         { title: text('الشيكات الراجعة', 'Returned cheques'), description: text('سجل رجوع الشيك من السند الأصلي وأعد احتساب الذمم والصندوق.', 'Record a returned cheque from the original movement and recalculate balances.'), href: '/app/finance/returned-cheques', icon: AlertTriangle, visible: lookups.permissions.cash_view },
         { title: text('الجمعيات المالية', 'Savings groups'), description: text('الأقساط المدفوعة والاستلام وربط الصندوق.', 'Actual contributions, payouts and cash box.'), href: '/app/finance/savings-groups', icon: HandCoins, visible: lookups.permissions.cash_view },
         {
@@ -82,12 +103,9 @@ export function FinanceHub({
                 'سداد الموردين والمصاريف والتحويلات والشيكات، ومن داخلها المدفوعات المتكررة.',
                 'Supplier settlements, expenses, transfers, checks, and recurring payments inside the same area.',
             ),
-            href: lookups.permissions.cash_view
-                ? '/app/payments'
-                : '/app/payments/recurring',
+            href: '/app/payments',
             icon: Banknote,
-            visible: lookups.permissions.cash_view
-                || lookups.permissions.recurring_payments_view,
+            visible: lookups.permissions.cash_view,
         },
         {
             title: text('الإدخال السريع', 'Quick entry'),
@@ -105,7 +123,7 @@ export function FinanceHub({
         {
             title: text('مقاصة العميل والمورد', 'Customer-supplier offsets'),
             description: text(
-                'تسديد فواتير البيع من فواتير الشراء لنفس الطرف دون حركة نقدية.',
+                'سوِّ فواتير البيع والشراء لنفس الطرف وراجع سجل المقاصات دون حركة نقدية.',
                 'Settle sales invoices against purchase invoices of the same party with no cash movement.',
             ),
             href: '/app/finance/offsets',
@@ -211,10 +229,10 @@ export function FinanceHub({
             visible: lookups.permissions.sales_view,
         },
         {
-            title: text('المرتجعات / RMA', 'Returns / RMA'),
+            title: text('المرتجعات وردّ الدفعات', 'Returns & refunds'),
             description: text(
-                'مرتجعات بيع وشراء مرتبطة بالفاتورة الأصلية مع السبب والحالة.',
-                'Track sales and purchase returns against their source invoice.',
+                'أرجع البضاعة من الفاتورة وسجّل المبلغ الذي رددته أو استرددته من السند الأصلي.',
+                'Return items against their invoice and record refunds against the original payment.',
             ),
             href: '/app/returns',
             icon: ClipboardCheck,

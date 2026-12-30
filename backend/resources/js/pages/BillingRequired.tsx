@@ -1,3 +1,4 @@
+import { GuideButton } from '@/components/navigation/GuidePanel';
 import { BillingGrowthCenter } from '@/components/settings/BillingGrowthCenter';
 import { BillingPanel } from '@/components/settings/BillingPanel';
 import { apiRequest } from '@/lib/http';
@@ -144,6 +145,7 @@ export default function BillingRequired() {
                             </div>
                         </div>
 
+                        <GuideButton standalone pathname="/app/billing" />
                         <Link
                             href="/app"
                             className="inline-flex items-center justify-center gap-2 rounded-[11px] border border-[var(--acs-line-strong)] bg-transparent px-3.5 py-2 text-[9px] font-bold transition hover:border-[var(--acs-accent)] hover:bg-[var(--acs-accent-soft)]"

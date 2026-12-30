@@ -1,3 +1,4 @@
+import { GuideButton } from '@/components/navigation/GuidePanel';
 import {
     ApiError,
     apiRequest,
@@ -56,6 +57,7 @@ export default function SubscriptionRequired() {
 
             <main className="flex min-h-screen items-center justify-center bg-[var(--acs-bg)] p-5 text-[var(--acs-text)]">
                 <section className="w-full max-w-xl rounded-[24px] border border-[var(--acs-line)] bg-[var(--acs-surface)] p-7 text-center shadow-[0_18px_50px_rgba(30,75,140,.08)]">
+                    <GuideButton standalone pathname="/app/subscription-required" />
                     <span className="mx-auto flex size-14 items-center justify-center rounded-[18px] border border-[var(--acs-line)] bg-[var(--acs-accent-soft)] text-[var(--acs-accent)]">
                         <ShieldAlert size={22} />
                     </span>

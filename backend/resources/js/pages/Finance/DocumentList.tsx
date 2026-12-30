@@ -1,3 +1,4 @@
+import { linkedParty } from '@/lib/finance-links';
 import { SmartEmptyState } from '@/components/data/SmartEmptyState';
 import { DataPagination } from '@/components/data/DataPagination';
 import {
@@ -167,11 +168,7 @@ export function DocumentList({
         setAdvancedConditions,
     ] = useState<AdvancedFilterCondition[]>([]);
 
-    const [partyId, setPartyId] = useState(() => {
-        const value = new URLSearchParams(window.location.search).get('party_id') ?? '';
-
-        return /^d+$/.test(value) ? value : '';
-    });
+    const [partyId, setPartyId] = useState(() => linkedParty(window.location.search));
     const [tableSort, setTableSort] = useState<TableSort>(null);
     const [groupBy, setGroupBy] = useState<'' | 'party' | 'status' | 'month'>('');
 

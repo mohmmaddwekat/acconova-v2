@@ -1,3 +1,4 @@
+import { pagesBySection } from './content/pages';
 import { controlSection } from './content/control';
 import { financeSection } from './content/finance';
 import { b } from './content/helpers';
@@ -13,7 +14,7 @@ import type { Bilingual, GuideEntry, GuideSection } from './types';
 export type { Bilingual, GuideAudience, GuideEntry, GuideSection } from './types';
 
 /** Every entry, regardless of the file it is written in. */
-const allEntries: GuideEntry[] = [
+const tutorials: GuideEntry[] = [
     startSection,
     salesSection,
     peopleSection,
@@ -24,6 +25,8 @@ const allEntries: GuideEntry[] = [
     toolsSection,
     controlSection,
 ].flatMap(section => section.entries);
+const specific = Object.values(pagesBySection).flat();
+const allEntries = [...tutorials, ...specific];
 
 /**
  * How the guide is organised for the reader: sections follow the way a business thinks
@@ -113,7 +116,7 @@ function buildSections(): GuideSection[] {
             id: section.id,
             title: section.title,
             description: section.description,
-            entries: section.entries.flatMap(id => {
+            entries: [...section.entries, ...(pagesBySection[section.id] ?? []).map(entry => entry.id)].flatMap(id => {
                 const entry = byId.get(id);
 
                 if (entry) {
@@ -145,10 +148,23 @@ function normalizePath(pathname: string): string {
 /** Guide entries explaining the given page: those sharing its longest matching prefix. Empty when none. */
 export function findGuideEntries(pathname: string): GuideEntry[] {
     const path = normalizePath(pathname);
+    // A literal page such as payments/create wins over payments/{movement}.
+    const exact = specific.filter(entry => entry.paths.includes(path + '$'));
+    if (exact.length) return exact;
+    const segments = path.split('/');
+    const details = specific.filter(entry => entry.paths.some(pattern => {
+        if (!pattern.includes('{')) return false;
+        const parts = pattern.slice(0, -1).split('/');
+        return parts.length === segments.length && parts.every((part, i) =>
+            part === segments[i] || (part.startsWith('{') && (
+                ['{kind}', '{side}'].includes(part) ? !!segments[i] : /^\d+$/.test(segments[i])
+            )));
+    }));
+    if (details.length) return details;
     let best: GuideEntry[] = [];
     let bestLength = -1;
 
-    for (const entry of allEntries) {
+    for (const entry of tutorials) {
         const length = Math.max(-1, ...entry.paths.filter(prefix => prefix.endsWith('$') ? path === prefix.slice(0, -1) : path === prefix || path.startsWith(`${prefix}/`)).map(prefix => prefix.length));
 
         if (length > bestLength) {
