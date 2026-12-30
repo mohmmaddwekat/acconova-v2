@@ -499,7 +499,7 @@ Route::middleware([
 
     Route::get(
         '/app/payments/recurring',
-        fn () => redirect('/app/payments?view=recurring'),
+        fn () => Inertia::render('Finance/RecurringPaymentsPanel'),
     )->name('app.payments.recurring');
 
     Route::get(

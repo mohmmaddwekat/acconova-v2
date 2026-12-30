@@ -395,7 +395,7 @@ function CountStepper({ value, label, onChange }: { value: number; label: string
     );
 }
 
-type OffsetPlan = { sales_open: number; purchases_open: number; available: number };
+type OffsetPlan = { currency: string | null; preview_key: string; sales_open: number; purchases_open: number; available: number };
 
 /**
  * For a party that is both customer and supplier: shows what is open in each direction on
@@ -420,15 +420,17 @@ function OffsetHint({ partyId, name, ar }: { partyId: number; name: string; ar: 
     }, [load]);
 
     async function apply(): Promise<void> {
+        if (!plan || busy) return;
         setBusy(true);
         setError('');
 
         try {
-            const response = await apiRequest<{ data: { total: number } }>(`/api/parties/${partyId}/offsets`, { method: 'POST', body: JSON.stringify({}) });
+            const response = await apiRequest<{ data: { total: number } }>(`/api/parties/${partyId}/offsets`, { method: 'POST', body: JSON.stringify({ currency: plan.currency, preview_key: plan.preview_key }) });
 
-            setDone(ar ? `تمت المقاصة بمبلغ ${money(Number(response.data.total))}.` : `Offset of ${money(Number(response.data.total))} done.`);
+            setDone(ar ? `تمت المقاصة بمبلغ ${money(Number(response.data.total))} ${plan.currency}.` : `Offset of ${money(Number(response.data.total))} ${plan.currency} done.`);
             load();
         } catch (exception) {
+            load();
             setError(exception instanceof Error ? exception.message : (ar ? 'تعذّرت المقاصة.' : 'Offset failed.'));
         } finally {
             setBusy(false);
@@ -443,11 +445,11 @@ function OffsetHint({ partyId, name, ar }: { partyId: number; name: string; ar: 
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-[14px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
             <span className="min-w-0 flex-1">
                 {done || (ar
-                    ? `${name}: له علينا ${money(plan.purchases_open)} وعليه لنا ${money(plan.sales_open)} (فواتير محفوظة مفتوحة). يمكن مقاصة ${money(plan.available)} من بعض بدون حركة نقد.`
-                    : `${name}: we owe ${money(plan.purchases_open)} and they owe ${money(plan.sales_open)} on saved open invoices. ${money(plan.available)} can be offset with no cash moving.`)}
+                    ? `${name} (${plan.currency}): له علينا ${money(plan.purchases_open)} وعليه لنا ${money(plan.sales_open)} (فواتير محفوظة مفتوحة). يمكن مقاصة ${money(plan.available)} من بعض بدون حركة نقد.`
+                    : `${name} (${plan.currency}): we owe ${money(plan.purchases_open)} and they owe ${money(plan.sales_open)} on saved open invoices. ${money(plan.available)} can be offset with no cash moving.`)}
                 {error && <b className="ms-2 text-red-600">{error}</b>}
             </span>
-            {plan.available > 0 && (
+            {!done && plan.available > 0 && (
                 <button type="button" disabled={busy} onClick={() => void apply()} className="rounded-full bg-amber-600 px-3 py-1 font-bold text-white disabled:opacity-60">
                     {ar ? 'اعمل مقاصة' : 'Offset now'}
                 </button>
@@ -2870,7 +2872,7 @@ export default function QuickEntry() {
                         <td />
                         <td />
                         <td colSpan={9} className="px-3 py-3">
-                            {offsetParty(row) && <OffsetHint partyId={row.partyId as number} name={offsetParty(row)?.name ?? ''} ar={ar} />}
+                            {offsetParty(row) && <OffsetHint key={row.partyId} partyId={row.partyId as number} name={offsetParty(row)?.name ?? ''} ar={ar} />}
                             {detailPanel(row)}
                         </td>
                     </tr>

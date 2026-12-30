@@ -30,12 +30,18 @@ class PartyOffsetService
     /**
      * What would be offset now, oldest invoices first on both sides.
      *
-     * @return array{pairs: list<array<string, mixed>>, total: float, available: float, sales_open: float, purchases_open: float}
+     * @return array{preview_key: string, currency: ?string, pairs: list<array<string, mixed>>, total: float, available: float, sales_open: float, purchases_open: float}
      */
-    public function plan(Party $party, ?float $amount = null, ?FinancialDocument $anchor = null): array
+    public function plan(Party $party, ?float $amount = null, ?FinancialDocument $anchor = null, ?string $currency = null): array
     {
         $sales = $this->openDocuments($party, 'sale_invoice', $anchor);
         $purchases = $this->openDocuments($party, 'purchase_invoice', $anchor);
+
+        // Never compare nominal amounts from different currencies. Legacy callers
+        // without a selection get the oldest sale with a matching purchase.
+        $currency ??= $anchor?->currency ?? $sales->pluck('currency')->intersect($purchases->pluck('currency'))->first();
+        $sales = $sales->where('currency', $currency);
+        $purchases = $purchases->where('currency', $currency);
 
         $salesOpen = round($sales->sum(fn (FinancialDocument $document): float => (float) $document->balance_due), 4);
         $purchasesOpen = round($purchases->sum(fn (FinancialDocument $document): float => (float) $document->balance_due), 4);
@@ -77,6 +83,8 @@ class PartyOffsetService
         }
 
         return [
+            'currency' => $currency,
+            'preview_key' => hash('sha256', json_encode([$currency, $pairs], JSON_THROW_ON_ERROR)),
             'pairs' => $pairs,
             'total' => round($limit - $remaining, 4),
             'available' => $available,
@@ -90,9 +98,9 @@ class PartyOffsetService
      *
      * @return array{group: string|null, pairs: list<array<string, mixed>>, total: float}
      */
-    public function apply(Party $party, ?float $amount, ?string $date, string $notes, int $actorId, ?FinancialDocument $anchor = null, bool $strict = true): array
+    public function apply(Party $party, ?float $amount, ?string $date, string $notes, int $actorId, ?FinancialDocument $anchor = null, bool $strict = true, ?string $previewKey = null, ?string $currency = null): array
     {
-        return DB::transaction(function () use ($party, $amount, $date, $notes, $actorId, $anchor, $strict): array {
+        return DB::transaction(function () use ($party, $amount, $date, $notes, $actorId, $anchor, $strict, $previewKey, $currency): array {
             $locked = Party::query()->with('roles')->lockForUpdate()->findOrFail($party->id);
             $roles = $locked->roles->map(fn ($role): string => is_object($role->role) ? $role->role->value : (string) $role->role)->all();
 
@@ -100,7 +108,11 @@ class PartyOffsetService
                 $this->fail('party', 'المقاصة ممكنة فقط لطرف هو عميل ومورد معاً.');
             }
 
-            $plan = $this->plan($locked, $amount, $anchor);
+            $plan = $this->plan($locked, $amount, $anchor, $currency);
+
+            if ($previewKey !== null && $previewKey !== $plan['preview_key']) {
+                $this->fail('preview_key', 'تغيّرت الفواتير أو المبالغ. حدّث المعاينة قبل تنفيذ المقاصة.');
+            }
 
             if ($plan['pairs'] === []) {
                 $this->fail('amount', 'لا توجد فواتير مفتوحة على الجهتين لإجراء مقاصة.');

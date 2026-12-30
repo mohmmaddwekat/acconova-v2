@@ -33,7 +33,7 @@ export const startSection: GuideSection = {
                 b('اختر "طريقة الدفع" إذا طلبها النموذج.', 'Choose the payment method if the form asks for it.'),
                 b('راجع تنبيه "مراجعة التكرار" إذا ظهر، عشان ما تسجل نفس العملية مرتين، ثم احفظ.', 'If a "Check for duplicate" notice appears, review it so you do not record the same thing twice, then save.'),
             ],
-            tips: [b('لو دفعت لمورد هو نفسه عميلك، استخدم "اعمل مقاصة" لتسوية الفرق.', 'If a supplier is also your customer, use "Offset" to settle the difference.')],
+            tips: [b('إذا كان الطرف عميلاً ومورداً، راجع الفواتير المفتوحة بنفس العملة قبل اختيار "اعمل مقاصة". لا تسجّل سند دفع للمبلغ الذي تمت مقاصته.', 'For a customer who is also a supplier, verify open invoices in the same currency before offsetting. Do not record a second payment for that amount.')],
             audience: ['shop', 'factory'],
         },
         {

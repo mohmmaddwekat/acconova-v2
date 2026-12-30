@@ -38,7 +38,7 @@ export const financeSection: GuideSection = {
         },
         {
             id: 'bank-reconciliation',
-            paths: ['/app/finance/bank-reconciliation', '/app/finance/unallocated'],
+            paths: ['/app/finance/bank-reconciliation'],
             href: '/app/finance/bank-reconciliation',
             title: b('بدي أتأكد إن حركات البنك مطابقة لتسجيلاتي', 'I want to make sure my bank lines match my records'),
             benefit: b('بتكتشف أي مبلغ ناقص أو مكرر قبل ما يصير مشكلة.', 'Catch any missing or duplicate amount before it becomes a problem.'),
@@ -69,16 +69,13 @@ export const financeSection: GuideSection = {
         },
         {
             id: 'taxes-budgets',
-            paths: ['/app/finance/taxes', '/app/finance/budgets', '/app/finance/cashflow', '/app/finance/recurring-expenses'],
+            paths: ['/app/finance/taxes'],
             href: '/app/finance/taxes',
-            title: b('بدي أتابع الضرائب والميزانية والمصاريف المتكررة', 'I want to follow taxes, budgets and recurring expenses'),
-            benefit: b('ما بتفاجأ بضريبة أو التزام جاي، وبتعرف إذا التزمت بميزانيتك.', 'No surprise taxes or bills, and you know whether you stayed within budget.'),
+            title: b('كيف أتابع الضرائب والمستحقات؟', 'How do I track taxes and obligations?'),
+            benefit: b('راجع ما استحقّ وما بقي عليك دفعه.', 'Check outstanding obligations and amounts due.'),
             steps: [
                 b('"الضرائب والمستحقات الحكومية": اضغط "إضافة قاعدة ضريبة"، واكتب "اسم القاعدة" و"نوع الضريبة" (ضريبة مبيعات، استقطاع، رواتب، شركات، جمارك...) و"النسبة %" و"تطبق على" (البيع والشراء / البيع / الشراء)، ثم "حفظ القاعدة".', '"Taxes & government dues": click "Add tax rule", type the rule name, tax type (sales, withholding, payroll, corporate, customs...), the rate % and what it applies to (sales and purchases / sales / purchases), then "Save rule".'),
                 b('لتسجيل رسم أو التزام للدولة اضغط "إضافة مستحق حكومي"، وبتتابع "مستحقات مفتوحة" و"إجمالي المتبقي".', 'To record a fee or obligation to the state click "Add government due", and follow "Open dues" and "Total remaining".'),
-                b('"الميزانية مقابل الفعلي": قارن اللي خططت له باللي صرفته.', '"Budget vs actual": compare what you planned with what you spent.'),
-                b('"المصاريف المتكررة": التزاماتك الشهرية مثل الإيجار.', '"Recurring expenses": monthly commitments like rent.'),
-                b('"تقويم التدفق النقدي": شو داخل وشو طالع بالأيام الجاية.', '"Cash-flow calendar": what is coming in and going out in the next days.'),
             ],
             audience: ['accountant', 'shop', 'factory'],
         },

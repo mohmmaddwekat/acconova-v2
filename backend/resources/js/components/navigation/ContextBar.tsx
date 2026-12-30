@@ -1,13 +1,11 @@
 import {
     ChevronLeft,
     ChevronRight,
-    CircleHelp,
     Menu,
     Star,
 } from 'lucide-react';
-import { useState } from 'react';
 
-import { GuidePanel } from '@/components/navigation/GuidePanel';
+import { GuideButton } from '@/components/navigation/GuidePanel';
 
 import { AiToggleButton } from '@/components/ai/AiToggleButton';
 import {
@@ -60,7 +58,6 @@ export function ContextBar({
 }: ContextBarProps) {
     const locale =
         useLocale();
-    const [guideOpen, setGuideOpen] = useState(false);
     const page =
         usePage<AppPageProps>();
     const organizationId =
@@ -190,8 +187,8 @@ export function ContextBar({
             'Backorders',
         ],
         '/app/returns': [
-            'المرتجعات',
-            'Returns / RMA',
+            'المرتجعات وردّ الدفعات',
+            'Returns & refunds',
         ],
         '/app/products/warranties': [
             'الضمانات',
@@ -441,21 +438,7 @@ export function ContextBar({
                         <AiToggleButton />
                     </div>
 
-                    <button
-                        type="button"
-                        aria-label={locale === 'ar' ? 'مساعدة: كيف أستخدم هذه الصفحة' : 'Help: how to use this page'}
-                        title={locale === 'ar' ? 'مساعدة' : 'Help'}
-                        onClick={() => setGuideOpen(true)}
-                        className="flex size-9 shrink-0 items-center justify-center rounded-[13px] border border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text-muted)] transition hover:bg-[var(--ac-surface-soft)] sm:size-10"
-                    >
-                        <CircleHelp size={16} />
-                    </button>
-
-                    <GuidePanel
-                        open={guideOpen}
-                        onClose={() => setGuideOpen(false)}
-                        pathname={pathname}
-                    />
+                    <GuideButton pathname={pathname} />
 
                     <LanguageSwitcher />
 

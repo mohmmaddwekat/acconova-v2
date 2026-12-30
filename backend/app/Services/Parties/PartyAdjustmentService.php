@@ -91,7 +91,7 @@ class PartyAdjustmentService
                 'side' => $data['side'],
                 'direction' => $data['direction'],
                 'amount' => number_format((float) $data['amount'], 4, '.', ''),
-                'currency' => $currency,
+                'currency' => ! empty($data['offset_group']) && $document ? $document->currency : $currency,
                 'adjustment_date' => $data['adjustment_date'],
                 'reason' => trim($data['reason']),
                 'notes' => isset($data['notes']) ? (trim((string) $data['notes']) ?: null) : null,

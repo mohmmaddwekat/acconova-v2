@@ -155,7 +155,7 @@ export function DailyBusinessBrief({
                 icon:
                     CalendarClock,
                 href:
-                    '/app/payments?view=recurring',
+                    '/app/payments/recurring',
                 tone:
                     brief.due_payments
                         ? 'amber'

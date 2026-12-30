@@ -15,6 +15,13 @@ class PaymentPlanTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_recurring_page_opens_the_plan_panel_without_redirecting_to_cash_transactions(): void
+    {
+        $this->workspace();
+        $this->get('/app/payments/recurring')->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Finance/RecurringPaymentsPanel'));
+    }
+
     public function test_expenses_and_collections_do_not_require_customers_or_suppliers(): void
     {
         $this->workspace();

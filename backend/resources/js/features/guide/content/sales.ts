@@ -23,7 +23,7 @@ export const salesSection: GuideSection = {
         },
         {
             id: 'purchase-invoice',
-            paths: ['/app/invoices/purchases'],
+            paths: ['/app/invoices/purchases', '/app/invoices/purchases/create'],
             href: '/app/invoices/purchases/create',
             title: b('اشتريت بضاعة من مورد، كيف أسجل فاتورة الشراء؟', 'I bought goods from a supplier, how do I record the purchase invoice?'),
             benefit: b('بتزيد الكمية بالمخزون وبيتسجل الدين للمورد.', 'Stock goes up and the amount you owe the supplier is recorded.'),
@@ -96,7 +96,8 @@ export const salesSection: GuideSection = {
             steps: [
                 b('افتح المرتجعات واختر إرجاع بضاعة. ابحث برقم الفاتورة أو اسم الطرف.', 'Open Returns, select Return goods and find the original invoice or party.'),
                 b('حدّد الكمية لكل صنف وراجع المستودع والقيمة، ثم أدخل السبب والتاريخ واضغط ترحيل المرتجع.', 'Review quantities, warehouse and value, enter the reason and date, then post the return.'),
-                b('إذا ردّيت مصاري أو استردّيتها من المورد، اختر ردّ دفعة وحدّد السند والمبلغ والطريقة. لا تسجلها مرة ثانية في الصندوق.', 'To record a refund, select the original payment, amount and method. Do not enter it again in the cash box.'),
+                b('لإرجاع الكل اختر إرجاع كامل الفاتورة. إذا رددت المبلغ بنفس اليوم ولم تسجّله، اختر تسجيله مع البضاعة وحدّد الطريقة الفعلية عند ظهور السند.', 'Choose Return full invoice for all items. If you refunded the money the same day and have not recorded it, select the linked payment option and actual method when offered.'),
+                b('لتسجيل ردّ مبلغ منفصل لم تسجّله بعد، اختر ردّ دفعة وحدّد السند والمبلغ والطريقة. لا تسجّل المبلغ مرة ثانية في الصندوق.', 'To record a separate refund that has not been entered yet, select the original payment, amount and method. Do not enter it again in the cash box.'),
                 b('افتح كشف الحساب لمراجعة حركة البضاعة وحركة المبلغ كلٌّ على حدة.', 'Check both entries separately in the account statement.'),
             ],
             audience: ['shop', 'factory'],

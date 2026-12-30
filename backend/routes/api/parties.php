@@ -119,6 +119,7 @@ Route::middleware([
         ->whereNumber(['party', 'adjustment'])
         ->middleware('throttle:30,1');
 
+    Route::get('parties/offsets/history', [PartyOffsetController::class, 'history']);
     Route::get('parties/offsets', [PartyOffsetController::class, 'index']);
     Route::post('parties/{party}/offsets/preview', [PartyOffsetController::class, 'preview'])->whereNumber('party');
     Route::post('parties/{party}/offsets', [PartyOffsetController::class, 'store'])->whereNumber('party')->middleware('throttle:30,1');

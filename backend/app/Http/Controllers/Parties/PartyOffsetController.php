@@ -8,8 +8,10 @@ use App\Models\Party;
 use App\Models\PartyAdjustment;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Parties\PartyOffsetService;
+use App\Support\InventoryQuantity as Units;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Offsets ("مقاصة") of a customer-and-supplier Party's open sales invoices
@@ -17,32 +19,87 @@ use Illuminate\Http\Request;
  */
 class PartyOffsetController extends Controller
 {
-    public function index(Request $request, PartyOffsetService $service): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $this->authorizeBoth($request);
 
         $parties = Party::query()
-            ->whereHas('roles', fn ($query) => $query->where('role', 'customer'))
-            ->whereHas('roles', fn ($query) => $query->where('role', 'supplier'))
-            ->whereIn('id', FinancialDocument::query()->where('kind', 'sale_invoice')->whereIn('status', ['issued', 'partially_paid'])->where('balance_due', '>', 0)->select('party_id'))
-            ->whereIn('id', FinancialDocument::query()->where('kind', 'purchase_invoice')->whereIn('status', ['issued', 'partially_paid'])->where('balance_due', '>', 0)->select('party_id'))
-            ->orderBy('name')
-            ->limit(500)
-            ->get();
+            ->whereHas('roles', fn ($q) => $q->where('role', 'customer'))
+            ->whereHas('roles', fn ($q) => $q->where('role', 'supplier'));
 
-        $rows = $parties->map(function (Party $party) use ($service): array {
-            $plan = $service->plan($party);
-
-            return [
-                'party_id' => $party->id,
-                'name' => $party->name,
-                'sales_open' => $plan['sales_open'],
-                'purchases_open' => $plan['purchases_open'],
-                'available' => $plan['available'],
-            ];
-        })->filter(fn (array $row): bool => $row['available'] > 0)->values();
+        $rows = FinancialDocument::query()
+            ->whereIn('party_id', $parties->select('id'))
+            ->whereIn('kind', ['sale_invoice', 'purchase_invoice'])
+            ->whereIn('status', ['issued', 'partially_paid'])
+            ->where('balance_due', '>', 0)
+            ->select('party_id', 'currency')
+            ->selectRaw("SUM(CASE WHEN kind = 'sale_invoice' THEN balance_due ELSE 0 END) AS sales_open")
+            ->selectRaw("SUM(CASE WHEN kind = 'purchase_invoice' THEN balance_due ELSE 0 END) AS purchases_open")
+            ->groupBy('party_id', 'currency')->havingRaw('COUNT(DISTINCT kind) = 2')
+            ->with('party:id,name,company_name')->orderBy('currency')->get()
+            ->map(fn ($row) => [
+                'party_id' => $row->party_id,
+                'name' => $row->party->company_name ?: $row->party->name,
+                'currency' => $row->currency,
+                'sales_open' => round((float) $row->sales_open, 4),
+                'purchases_open' => round((float) $row->purchases_open, 4),
+                'available' => round(min((float) $row->sales_open, (float) $row->purchases_open), 4),
+            ])->sortBy('name')->values();
 
         return response()->json(['data' => $rows]);
+    }
+
+    public function history(Request $request): JsonResponse
+    {
+        $this->authorizeBoth($request);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'status' => ['nullable', 'in:posted,voided'],
+        ]);
+        $term = trim($filters['q'] ?? '');
+        $groups = PartyAdjustment::query()->whereNotNull('offset_group')
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->when($term !== '', function ($query) use ($term): void {
+                $like = '%'.$term.'%';
+                $query->where(fn ($q) => $q->where('number', 'like', $like)
+                    ->orWhereHas('document', fn ($d) => $d->where('number', 'like', $like))
+                    ->orWhereHas('party', fn ($p) => $p->where('name', 'like', $like)->orWhere('company_name', 'like', $like)));
+            })
+            ->select('offset_group')->selectRaw('MAX(adjustment_date) AS last_date, MAX(id) AS last_id')
+            ->groupBy('offset_group')->orderByDesc('last_date')->orderByDesc('last_id')->paginate(15);
+
+        // Load both sides even if the search matched just one invoice.
+        $entries = PartyAdjustment::query()->with(['party:id,name,company_name', 'document:id,number,currency'])
+            ->whereIn('offset_group', $groups->pluck('offset_group'))->orderBy('id')->get()->groupBy('offset_group');
+        $data = $groups->getCollection()->map(function ($group) use ($entries): array {
+            $rows = $entries->get($group->offset_group);
+            $first = $rows->first();
+            $sales = $rows->where('side', 'customer')->sum(fn ($entry) => Units::toUnits($entry->amount));
+            $purchases = $rows->where('side', 'supplier')->sum(fn ($entry) => Units::toUnits($entry->amount));
+            $balanced = $sales === $purchases && $rows->pluck('currency')->unique()->count() === 1
+                && $rows->every(fn ($entry) => $entry->document?->currency === $entry->currency)
+                && $rows->pluck('status')->unique()->count() === 1 && $rows->pluck('party_id')->unique()->count() === 1;
+
+            return [
+                'group' => $group->offset_group,
+                'party' => $first->party?->company_name ?: $first->party?->name,
+                'party_id' => $first->party_id,
+                'date' => $rows->max('adjustment_date')->toDateString(),
+                'reference' => $first->number,
+                'currency' => $first->currency,
+                'amount' => $balanced ? Units::fromUnits($sales) : null,
+                'status' => $balanced ? $first->status : 'review',
+                'entries' => $rows->map(fn ($entry) => [
+                    'reference' => $entry->number, 'side' => $entry->side,
+                    'document' => $entry->document?->number, 'document_id' => $entry->document?->id,
+                    'date' => $entry->adjustment_date->toDateString(), 'amount' => $entry->amount,
+                    'currency' => $entry->currency, 'status' => $entry->status,
+                ])->values(),
+            ];
+        });
+
+        return response()->json(['data' => $data, 'total' => $groups->total(), 'last_page' => $groups->lastPage()]);
     }
 
     public function preview(Request $request, int $party, PartyOffsetService $service): JsonResponse
@@ -51,10 +108,16 @@ class PartyOffsetController extends Controller
         $record = $this->party($request, $party);
 
         $validated = $request->validate([
-            'amount' => ['nullable', 'numeric', 'gt:0', 'max:999999999999'],
+            'amount' => ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,4'],
+            'currency' => ['nullable', 'string', 'regex:/^[A-Z]{3}$/'],
         ]);
 
-        return response()->json(['data' => $service->plan($record, isset($validated['amount']) ? (float) $validated['amount'] : null)]);
+        $plan = $service->plan($record, isset($validated['amount']) ? (float) $validated['amount'] : null, currency: $validated['currency'] ?? null);
+        if (isset($validated['amount']) && (float) $validated['amount'] > $plan['available']) {
+            throw ValidationException::withMessages(['amount' => 'المبلغ أكبر من المتاح للمقاصة.']);
+        }
+
+        return response()->json(['data' => $plan]);
     }
 
     public function store(Request $request, int $party, PartyOffsetService $service): JsonResponse
@@ -63,8 +126,10 @@ class PartyOffsetController extends Controller
         $record = $this->party($request, $party);
 
         $validated = $request->validate([
-            'amount' => ['nullable', 'numeric', 'gt:0', 'max:999999999999'],
+            'amount' => ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,4'],
+            'currency' => ['nullable', 'string', 'regex:/^[A-Z]{3}$/'],
             'date' => ['nullable', 'date', 'before_or_equal:today'],
+            'preview_key' => ['sometimes', 'string', 'size:64'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
@@ -74,6 +139,8 @@ class PartyOffsetController extends Controller
             $validated['date'] ?? null,
             (string) ($validated['notes'] ?? ''),
             (int) $request->user()->id,
+            previewKey: $validated['preview_key'] ?? null,
+            currency: $validated['currency'] ?? null,
         );
 
         return response()->json(['data' => $result], 201);

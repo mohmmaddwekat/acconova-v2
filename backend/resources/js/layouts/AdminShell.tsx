@@ -1,3 +1,5 @@
+import { GuideButton } from '@/components/navigation/GuidePanel';
+import { adminGuide } from '@/features/guide/content/admin';
 import { confirmBeforeNavigationOrDraftRestore } from '@/lib/confirmation';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ExternalLink, Globe2 } from 'lucide-react';
@@ -139,6 +141,7 @@ export function AdminShell({
                         >
                             <ExternalLink size={14} /> {text('فتح التطبيق', 'Open app')}
                         </Link>
+                        <GuideButton standalone entry={adminGuide(active)} />
                         <AdminHeaderControls />
                         <AdminNotificationBell counts={counts} />
                     </div>
