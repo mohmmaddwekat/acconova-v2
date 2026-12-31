@@ -97,7 +97,7 @@ export function CashBoxReview({ ar, from, to, currency, mode, onConverted, filte
     </div>;
     return <section className={panelClass}>
         <h2 className="text-lg font-bold">{mode==='statement'?t('كشف حركة الصندوق','Cash statement'):t('مراجعة قيود الفروقات','Review differences')}</h2>
-        <p className="mt-1 text-sm text-[var(--ac-text-muted)]">{mode==='statement'?t('جميع الحركات المعتمدة للفترة المحددة.','All posted movements for the selected period.'):t('حوّل الدفعات الفعلية غير المسجلة فقط، بعد التحقق من السند.','Convert only verified payments not already recorded.')}</p>
+        <p className="mt-1 text-sm text-[var(--ac-text-muted)]">{mode==='statement'?t('الرصيد التراكمي يشمل كل طرق الدفع والحركات السابقة، حتى عند تصفية الجدول.','Running balances include all payment methods and earlier movements, even when filtered.'):t('حوّل الدفعات الفعلية غير المسجلة فقط، بعد التحقق من السند.','Convert only verified payments not already recorded.')}</p>
         {loading && <p className="mt-3 text-sm">{t('جارٍ تحميل السجلات...', 'Loading records...')}</p>}
         {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
         {!loading && !error && review && (mode === 'adjustments' ? <>
@@ -117,9 +117,58 @@ export function CashBoxReview({ ar, from, to, currency, mode, onConverted, filte
                 {!review.adjustments.data.length && <tr><td colSpan={6} className="p-4 text-center">{t('لا توجد قيود فروقات في الفترة','No difference entries in the period')}</td></tr>}
             </tbody></table></div>{pagination(review.adjustments,setAdjustmentPage)}
         </> : <>
-            <p className="my-3 text-xs text-[var(--ac-text-muted)]">{t('الرصيد التراكمي يشمل كل طرق الدفع والحركات السابقة، حتى عند تصفية الجدول. ترتيب اليوم الواحد حسب نوع السجل ورقمه وليس وقت الحركة.', 'Running balance includes all methods and preceding movements even when filtered. Same-day order is by record type and ID, not time.')}</p>
+            <p className="my-3 text-xs text-[var(--ac-text-muted)]">{t('حركات اليوم الواحد مرتبة حسب نوع السجل ورقمه، وليس حسب الساعة.', 'Same-day entries are ordered by record type and ID, not time.')}</p>
             {filterKey !== '{}' && <button className={buttonClass + ' mb-2'} onClick={onClearFilter}>{t('إلغاء تصفية الحركات','Clear movement filter')}</button>}
-            <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="bg-[var(--ac-surface-soft)]"><tr>{[t('التاريخ','Date'),t('الحركة','Movement'),t('الطرف / الملاحظات','Party / notes'),t('مقبوض','In'),t('مدفوع','Out'),t('الرصيد','Balance')].map(h => <th key={h} className="p-2 text-start">{h}</th>)}</tr></thead><tbody>{review.statement.data.map(m => <tr key={m.source + m.id} className="border-t border-[var(--ac-line)]"><td className="p-2">{m.movement_day}</td><td className="p-2">{m.source === 'cash' ? <Link className="text-[var(--ac-accent)]" href={'/app/' + (Number(m.incoming) > 0 ? 'receipts/' : 'payments/') + m.id}>{m.number}</Link> : m.source === 'partner' ? <Link className="text-[var(--ac-accent)]" href="/app/finance/partners">{t('شريك','Partner')} #{m.id}</Link> : m.source === 'savings' ? <Link className="text-[var(--ac-accent)]" href="/app/finance/savings-groups">{t('جمعية','Savings group')} #{m.id}</Link> : t('موظف','Staff')}<br/>{category(m.category)} · {methodLabel(m.method)}</td><td className="p-2">{m.party_name}<br/>{m.notes}</td>{[m.incoming,m.outgoing,m.running_balance].map((v,i) => <td key={i} dir="ltr" className="p-2 text-end tabular-nums">{money(v)}</td>)}</tr>)}{!review.statement.data.length && <tr><td colSpan={6} className="p-4 text-center">{t('لا توجد حركات','No movements')}</td></tr>}</tbody></table></div>{pagination(review.statement,setPage)}
+            <div className="lg:max-h-[65vh] lg:overflow-auto lg:rounded-xl lg:border lg:border-[var(--ac-line)] print:max-h-none print:overflow-visible">
+                <table className="block w-full text-sm lg:table print:table">
+                    <thead className="sticky top-0 z-10 hidden bg-[var(--ac-surface-soft)] lg:table-header-group print:static print:table-header-group">
+                        <tr>
+                            {[t('التاريخ','Date'), t('الطرف والبيان','Party and description'), t('السند','Reference'), t('طريقة الدفع','Method'),
+                              t('مقبوض','Received'), t('مدفوع','Paid'), t('الرصيد التراكمي','Running balance')].map((label, i) =>
+                                <th key={label} className={'bg-[var(--ac-surface-soft)] px-3 py-3 font-semibold ' + (i >= 4 ? 'text-right' : 'text-start')}>
+                                    {label}{i >= 4 && <small className="block font-normal">{currency}</small>}
+                                </th>)}
+                        </tr>
+                    </thead>
+                    <tbody className="block space-y-3 lg:table-row-group lg:space-y-0 print:table-row-group">
+                        {review.statement.data.map(m => (
+                            <tr key={m.source + ':' + m.id} className="grid grid-cols-2 items-center gap-2 rounded-xl border border-[var(--ac-line)] p-3 hover:bg-[var(--ac-surface-soft)] lg:table-row lg:border-x-0 lg:border-b-0 lg:even:bg-[var(--ac-surface-soft)] print:table-row print:break-inside-avoid">
+                                <td className="whitespace-nowrap tabular-nums lg:p-3"><bdi dir="ltr">{m.movement_day}</bdi></td>
+                                <td className="col-span-2 row-start-2 min-w-0 [overflow-wrap:anywhere] lg:min-w-40 lg:max-w-xs lg:p-3">
+                                    <div className="font-semibold">{m.party_name || category(m.category)}</div>
+                                    {m.party_name && <div className="mt-1 text-xs text-[var(--ac-text-muted)]">{category(m.category)}</div>}
+                                    {m.notes && <>
+                                        <details className="mt-1 text-xs print:hidden">
+                                            <summary className="cursor-pointer text-[var(--ac-accent)] hover:underline">{t('الملاحظات','Notes')}</summary>
+                                            <p className="mt-2 whitespace-pre-wrap leading-5">{m.notes}</p>
+                                        </details>
+                                        <p className="hidden whitespace-pre-wrap text-xs print:block">{m.notes}</p>
+                                    </>}
+                                </td>
+                                <td className="text-end font-medium lg:p-3 lg:text-start">
+                                    <bdi>{m.source === 'cash' ? <Link className="text-[var(--ac-accent)]" href={'/app/' + (Number(m.incoming) > 0 ? 'receipts/' : 'payments/') + m.id}>{m.number || '#' + m.id}</Link> : m.source === 'partner' ? <Link className="text-[var(--ac-accent)]" href="/app/finance/partners">{t('شريك','Partner')} #{m.id}</Link> : m.source === 'savings' ? <Link className="text-[var(--ac-accent)]" href="/app/finance/savings-groups">{t('جمعية','Savings group')} #{m.id}</Link> : t('موظف','Staff')}</bdi>
+                                </td>
+                                <td className="col-span-2 lg:p-3">
+                                    <span className="inline-block rounded-md border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2 py-1 text-xs font-medium">{methodLabel(m.method)}</span>
+                                </td>
+                                {[m.incoming, m.outgoing, m.running_balance].map((value, i) => (
+                                    <td key={i} className={'min-w-0 border-t border-[var(--ac-line)] pt-2 font-semibold tabular-nums lg:border-0 lg:p-3 lg:text-right ' +
+                                        (i === 2 ? 'col-span-2 font-bold ' : i === 0 ? 'text-emerald-700 dark:text-emerald-400 ' : 'text-red-700 dark:text-red-400 ')}>
+                                        <span className="block text-xs font-normal text-[var(--ac-text-muted)] lg:hidden print:hidden">
+                                            {[t('مقبوض','Received'), t('مدفوع','Paid'), t('الرصيد التراكمي','Running balance')][i]}
+                                        </span>
+                                        {i !== 2 && Number(value) === 0
+                                            ? <span className="text-[var(--ac-text-muted)]">—</span>
+                                            : <bdi dir="ltr" className="[overflow-wrap:anywhere]">{formatAmount(Number(value))}<span className="lg:hidden print:hidden"> {currency}</span></bdi>}
+                                    </td>
+                                ))}
+                            </tr>
+                        ))}
+                        {!review.statement.data.length && <tr><td colSpan={7} className="p-6 text-center">{t('لا توجد حركات','No movements')}</td></tr>}
+                    </tbody>
+                </table>
+            </div>
+            {pagination(review.statement,setPage)}
         </>)}
         {bulkOpen && <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4 print:hidden"><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-5 text-[var(--ac-text)]">
             <h3 className="font-bold">{t('تأكيد تحويل كامل المبالغ المحددة','Confirm full selected amounts')} ({checked.length})</h3>
