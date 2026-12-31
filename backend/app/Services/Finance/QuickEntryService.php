@@ -480,7 +480,22 @@ class QuickEntryService
             'allocations' => [],
         ], $user->id);
 
-        $this->approvals->assertPaymentApproved($movement, $user->id);
+        try {
+            $this->approvals->assertPaymentApproved($movement, $user->id);
+        } catch (SafeValidationException $exception) {
+            if (! isset($exception->safeErrorCodes['approval'])) {
+                throw $exception;
+            }
+
+            return [
+                'movement_id' => $movement->id,
+                'movement_number' => $movement->number,
+                'awaiting_approval' => true,
+                'paid' => '0.0000',
+                'allocated' => '0.0000',
+                'advance' => '0.0000',
+            ];
+        }
 
         $posted = $this->cash->post($movement, $user->id);
 

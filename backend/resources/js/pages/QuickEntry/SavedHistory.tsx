@@ -1,3 +1,4 @@
+import { PETTY_CATEGORIES } from './pettyCategories';
 import { requestConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import { useLiveRefresh } from '@/lib/live';
@@ -23,6 +24,7 @@ const labels:Record<string,[string,string]> = {draft:['مسودة','Draft'],post
 export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,financialAccounts,names,colors,onChange}:{ar:boolean;date:string;today:string;setDate:(date:string)=>void;selectedDays:string[];lookups:FinanceLookups|null;financialAccounts:FinancialAccounts;names:Record<string,string>;colors:Record<string,string>;onChange:()=>void}) {
     const t=(a:string,e:string)=>ar?a:e;
     const label=(value:string)=>labels[value]?.[ar?0:1]??value;
+    const pettyCategory=(value?:string)=>PETTY_CATEGORIES.find(([key])=>key===value)?.[ar?1:2]??t('نثرية غير مصنفة','Unclassified petty expense');
     const [groups,setGroups]=useState<Group[]>([]);
     const [collapsedDays,setCollapsedDays]=useState<string[]>([]);
     const [endDate,setEndDate]=useState(date);
@@ -189,11 +191,14 @@ export function SavedHistory({ar,date,today,setDate,selectedDays,lookups,financi
                         {!folded&&group.map(({row,type:rowType})=>{
                     const active=editor?.row.id===row.id&&editor.type===rowType;
                     const rowColor=colors[rowType]??'var(--ac-accent)';
+                    const petty=rowType==='petty';
+                    const category=petty?pettyCategory(row.kind):null;
+                    const detail=petty&&row.detail===row.reference&&/^PETTY-\d{8}-[a-z_]+$/.test(row.reference??'')?null:row.detail;
                     return <Fragment key={rowType+':'+row.id}>
                         <tr className={'border-t border-[var(--ac-line)] '+(active?'bg-[var(--ac-accent-soft)]':'hover:bg-[var(--ac-surface-soft)]')} style={{backgroundColor:`color-mix(in srgb, ${rowColor} ${active?18:7}%, var(--ac-surface))`}}>
                             <td className="p-3 font-semibold whitespace-nowrap" style={{borderInlineStart:`6px solid ${rowColor}`}}><span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{backgroundColor:rowColor}}/>{names[rowType]??rowType}</span></td>
                             <td className="p-3 whitespace-nowrap"><bdi>{row.date}</bdi></td>
-                            <td className="p-3">{row.name||(rowType==='misc'?t('متفرقات','Walk-in sale'):'—')}<p className="mt-1 max-w-[240px] break-words text-[11px] text-[var(--ac-text-muted)]">{[row.kind?label(row.kind):null,row.detail].filter(Boolean).join(' · ')}</p></td>
+                            <td className="p-3">{row.name||(petty?category:rowType==='misc'?t('متفرقات','Walk-in sale'):'—')}<p className="mt-1 max-w-[240px] break-words text-[11px] text-[var(--ac-text-muted)]">{[petty?(row.name?category:null):row.kind?label(row.kind):null,detail].filter(Boolean).join(' · ')}</p></td>
                             <td className="p-3 whitespace-nowrap font-semibold">{row.number}<p className="mt-1 text-[11px] font-normal text-[var(--ac-text-muted)]">{row.check_number?t('شيك: ','Cheque: ')+row.check_number:row.line_count!=null?row.line_count+' '+t('بنود','lines'):''}</p></td>
                             <td className="p-3 whitespace-nowrap font-semibold"><bdi>{row.amount==null?'—':Number(row.amount).toLocaleString('en',{maximumFractionDigits:4})+' '+(row.currency??'')}</bdi></td>
                             <td className="p-3">{row.method?label(row.method):'—'}</td>

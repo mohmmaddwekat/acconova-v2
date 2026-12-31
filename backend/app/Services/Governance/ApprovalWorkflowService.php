@@ -2,11 +2,13 @@
 
 namespace App\Services\Governance;
 
+use App\Enums\OrganizationRole;
 use App\Exceptions\SafeValidationException;
 use App\Models\CashMovement;
 use App\Models\FinancialDocument;
 use App\Services\Notifications\NotificationRuleService;
 use App\Tenancy\TenantContext;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ApprovalWorkflowService
@@ -219,7 +221,7 @@ class ApprovalWorkflowService
                 && (float) $movement->amount >= $threshold
             );
 
-        if ($needsApproval) {
+        if ($needsApproval && ! $this->ownerPostingOwnCash($movement, $actorId)) {
             $requirements[] = [
                 'category' => 'payment',
                 'reason' => sprintf(
@@ -460,6 +462,7 @@ class ApprovalWorkflowService
             $reason,
             $actorId,
             $snapshot,
+            $subjectType === 'cash_movement' && $category === 'payment' && ($snapshot['method'] ?? null) === 'cash',
         );
 
         return $id;
@@ -474,8 +477,62 @@ class ApprovalWorkflowService
         string $reason,
         int $requesterId,
         array $snapshot,
+        bool $cashHierarchy,
     ): void {
-        $reviewers = DB::table('memberships as memberships')
+        $reviewers = $cashHierarchy
+            ? collect($this->cashSupervisors($organizationId, $requesterId))->reject(fn ($id): bool => (int) $id === $requesterId)
+            : $this->generalReviewers($organizationId, $requesterId);
+
+        foreach ($reviewers as $userId) {
+            $data = [
+                'name' => 'Approval required',
+                'detail' => $reason,
+                'invoice_total' => $snapshot['total']
+                    ?? (
+                        ($snapshot['field'] ?? null) === 'total'
+                            ? ($snapshot['actual'] ?? null)
+                            : null
+                    ),
+                'amount_value' => $snapshot['amount']
+                    ?? (
+                        ($snapshot['field'] ?? null) === 'amount'
+                            ? ($snapshot['actual'] ?? null)
+                            : null
+                    ),
+            ];
+
+            if (! app(NotificationRuleService::class)->allows(
+                $organizationId,
+                (int) $userId,
+                'approval_required',
+                'activity',
+                $data,
+            )) {
+                continue;
+            }
+
+            DB::table('workspace_notifications')
+                ->insertOrIgnore([
+                    'organization_id' => $organizationId,
+                    'user_id' => $userId,
+                    'event_key' => 'approval-required:'.$approvalId.':'.$userId,
+                    'kind' => 'approval_required',
+                    'category' => 'activity',
+                    'data' => json_encode(
+                        $data,
+                        JSON_THROW_ON_ERROR,
+                    ),
+                    'url' => '/app/finance/approvals',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+        }
+    }
+
+    /** @return Collection<int, int> */
+    private function generalReviewers(int $organizationId, int $requesterId): Collection
+    {
+        return DB::table('memberships as memberships')
             ->leftJoin(
                 'workspace_roles as workspace_roles',
                 'workspace_roles.id',
@@ -536,51 +593,6 @@ class ApprovalWorkflowService
             ->pluck('user_id')
             ->unique()
             ->values();
-
-        foreach ($reviewers as $userId) {
-            $data = [
-                'name' => 'Approval required',
-                'detail' => $reason,
-                'invoice_total' => $snapshot['total']
-                    ?? (
-                        ($snapshot['field'] ?? null) === 'total'
-                            ? ($snapshot['actual'] ?? null)
-                            : null
-                    ),
-                'amount_value' => $snapshot['amount']
-                    ?? (
-                        ($snapshot['field'] ?? null) === 'amount'
-                            ? ($snapshot['actual'] ?? null)
-                            : null
-                    ),
-            ];
-
-            if (! app(NotificationRuleService::class)->allows(
-                $organizationId,
-                (int) $userId,
-                'approval_required',
-                'activity',
-                $data,
-            )) {
-                continue;
-            }
-
-            DB::table('workspace_notifications')
-                ->insertOrIgnore([
-                    'organization_id' => $organizationId,
-                    'user_id' => $userId,
-                    'event_key' => 'approval-required:'.$approvalId.':'.$userId,
-                    'kind' => 'approval_required',
-                    'category' => 'activity',
-                    'data' => json_encode(
-                        $data,
-                        JSON_THROW_ON_ERROR,
-                    ),
-                    'url' => '/app/finance/approvals',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-        }
     }
 
     private function ruleMatches(
@@ -654,6 +666,105 @@ class ApprovalWorkflowService
                 JSON_THROW_ON_ERROR,
             ),
         );
+    }
+
+    private function ownerPostingOwnCash(CashMovement $movement, int $actorId): bool
+    {
+        return $movement->method === 'cash'
+            && $movement->direction === 'outgoing'
+            && (int) $movement->created_by === $actorId
+            && (int) $movement->organization_id === app(TenantContext::class)->id()
+            && app(TenantContext::class)->role() === OrganizationRole::Owner
+            && (int) auth()->id() === $actorId;
+    }
+
+    /** Close only an identical legacy threshold request, in the posting transaction. */
+    public function recordOwnerCashDecision(CashMovement $movement, int $actorId): void
+    {
+        if (! $this->ownerPostingOwnCash($movement, $actorId)) {
+            return;
+        }
+
+        $organizationId = app(TenantContext::class)->id();
+        $requests = DB::table('approval_requests')
+            ->where('organization_id', $organizationId)
+            ->where('subject_type', 'cash_movement')
+            ->where('subject_id', $movement->id)
+            ->where('category', 'payment')
+            ->where('requested_by', $actorId)
+            ->where('required_approvals', 1)
+            ->where('status', 'pending')
+            ->lockForUpdate()->get(['id', 'snapshot']);
+
+        foreach ($requests as $request) {
+            $snapshot = json_decode((string) $request->snapshot, true);
+            if (($snapshot['fingerprint'] ?? null) !== $this->movementFingerprint($movement)) {
+                continue;
+            }
+
+            DB::table('approval_decisions')->insert([
+                'organization_id' => $organizationId, 'approval_request_id' => $request->id,
+                'reviewer_id' => $actorId, 'decision' => 'approved', 'decided_at' => now(),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('approval_requests')->where('organization_id', $organizationId)->where('id', $request->id)
+                ->update(['status' => 'approved', 'approved_count' => 1, 'reviewed_by' => $actorId, 'reviewed_at' => now(), 'updated_at' => now()]);
+            DB::table('workspace_notifications')->where('organization_id', $organizationId)
+                ->where('event_key', 'like', 'approval-required:'.$request->id.':%')
+                ->whereNull('read_at')->update(['read_at' => now(), 'updated_at' => now()]);
+        }
+    }
+
+    /** @return list<int> */
+    public function cashSupervisors(int $organizationId, int $requesterId): array
+    {
+        $members = DB::table('memberships as m')
+            ->leftJoin('workspace_roles as r', fn ($join) => $join->on('r.id', '=', 'm.workspace_role_id')
+                ->on('r.organization_id', '=', 'm.organization_id'))
+            ->where('m.organization_id', $organizationId)
+            ->get(['m.user_id', 'm.role', 'r.is_custom', 'r.permissions'])->keyBy('user_id');
+
+        $role = $members->get($requesterId)?->role;
+        $owners = $members->where('role', 'owner')->keys()->all();
+        if (! $role || in_array($role, ['owner', 'admin'], true)) {
+            return $owners;
+        }
+
+        $higher = $members->whereIn('role', ['owner', 'admin'])->keys()->all();
+        if ($role === 'manager') {
+            return $higher;
+        }
+
+        $manager = DB::table('staff_members as employee')
+            ->join('departments as d', fn ($join) => $join->on('d.id', '=', 'employee.department_id')
+                ->on('d.organization_id', '=', 'employee.organization_id'))
+            ->join('staff_members as supervisor', fn ($join) => $join->on('supervisor.id', '=', 'd.manager_id')
+                ->on('supervisor.organization_id', '=', 'employee.organization_id'))
+            ->where('employee.organization_id', $organizationId)->where('employee.user_id', $requesterId)
+            ->where('employee.active', true)->whereNull('employee.deleted_at')
+            ->where('supervisor.active', true)->whereNull('supervisor.deleted_at')
+            ->value('supervisor.user_id');
+
+        if (! $manager) {
+            $managers = $members->where('role', 'manager');
+            if ($managers->count() !== 1) {
+                return $higher;
+            }
+            $manager = $managers->first()->user_id;
+        }
+
+        $eligible = $members->filter(function ($member) use ($manager, $requesterId): bool {
+            if ((int) $member->user_id === $requesterId || (int) $member->user_id !== (int) $manager) {
+                return false;
+            }
+            if ($member->is_custom) {
+                return in_array('finance.approvals.review', json_decode((string) $member->permissions, true) ?? [], true);
+            }
+
+            return $member->role === 'manager';
+        });
+
+        return array_values(array_unique([...$higher, ...$eligible->keys()->all()]));
     }
 
     private function movementFingerprint(

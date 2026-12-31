@@ -37,6 +37,32 @@ class QuickEntryExistingOtherTest extends TestCase
         $this->getJson('/api/quick-entry/existing?type=staff&date=2026-03-02')->assertUnprocessable();
     }
 
+    public function test_petty_history_exposes_item_category_and_notes_for_old_and_named_rows(): void
+    {
+        $user = User::factory()->create();
+        $organization = Organization::create(['name' => 'Petty history workspace']);
+        $organization->users()->attach($user->id, ['role' => 'owner']);
+        $this->actingAs($user)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
+
+        $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'petty', 'date' => '2026-03-02', 'category' => 'utilities', 'amount' => '40', 'item' => 'كهرباء', 'notes' => 'فاتورة المصنع'],
+            ['type' => 'petty', 'date' => '2026-03-02', 'category' => 'operating_expense', 'amount' => '20'],
+        ]])->assertOk();
+
+        foreach ([0, 1] as $unified) {
+            $groups = $this->getJson('/api/quick-entry/history?type=petty&date=2026-03-02&unified='.$unified)->assertOk()->json('data');
+            $rows = collect($groups)->firstWhere('type', 'petty')['rows'];
+            $this->assertCount(2, $rows);
+            $named = collect($rows)->firstWhere('kind', 'utilities');
+            $this->assertSame('كهرباء', $named['name']);
+            $this->assertSame('فاتورة المصنع', $named['detail']);
+            $this->assertSame('PETTY-20260302-utilities', $named['reference']);
+            $unnamed = collect($rows)->firstWhere('kind', 'operating_expense');
+            $this->assertNull($unnamed['name']);
+            $this->assertSame('PETTY-20260302-operating_expense', $unnamed['reference']);
+        }
+    }
+
     public function test_a_production_run_of_the_same_product_and_day_is_reported(): void
     {
         $user = User::factory()->create();

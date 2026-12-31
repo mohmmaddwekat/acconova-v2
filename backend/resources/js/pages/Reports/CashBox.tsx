@@ -13,6 +13,7 @@ import { CashBoxReview } from '@/pages/Reports/CashBoxReview';
 type Row = { key: string; incoming: number; outgoing: number; net: number };
 type CashBox = {
     physical?: PhysicalCashData; can_confirm_physical?: boolean;
+    petty_drafts?: { count: number; total: number };
     from: string; to: string; currency: string; as_of: string; today: number;
     opening_date: string | null; opening_in_period: number; opening: number;
     incoming: number; outgoing: number; net: number; closing: number;
@@ -98,6 +99,15 @@ export default function CashBox() {
             <nav aria-label={text('أقسام صندوق النقدية','Cash box sections')} className="mt-5 flex flex-wrap gap-1 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-1.5 print:hidden">
                 {navigation.map(({key,label,icon:Icon})=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>chooseTab(key)} className={'inline-flex min-h-10 flex-1 basis-auto items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition sm:flex-none sm:text-sm '+(tab===key?'bg-[var(--ac-accent-solid)] text-white':'text-[var(--ac-text-muted)] hover:bg-[var(--ac-surface-soft)] hover:text-[var(--ac-text)]')}><Icon size={16} className="shrink-0"/>{label}</button>)}
             </nav>
+
+            {(tab === 'overview' || tab === 'statement') && !!d.petty_drafts?.count && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm" role="status">
+                    <span>{text('مسودات نثريات لم تُخصم من الصندوق', 'Petty drafts excluded from the cash box')} ({d.petty_drafts.count}) · <bdi className="font-semibold">{amount(d.petty_drafts.total)}</bdi></span>
+                    <Link className="font-semibold text-[var(--ac-accent)] underline print:hidden" href={'/app/finance/petty-expenses?status=draft&date_from=' + d.from + '&date_to=' + d.to + '&currency=' + d.currency}>
+                        {text('مراجعة المسودات', 'Review drafts')}
+                    </Link>
+                </div>
+            )}
 
             <div className={tab==='overview'?'mt-4 space-y-4':'hidden print:block print:space-y-4'}>
                 <section className={panel+' overflow-hidden'}>

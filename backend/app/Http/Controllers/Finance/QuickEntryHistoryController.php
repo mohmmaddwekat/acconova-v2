@@ -144,11 +144,12 @@ class QuickEntryHistoryController extends Controller
         if ($allows('finance.cash.view')) {
             $cash = fn () => CashMovement::query()->with(['party:id,name,company_name', 'governmentObligation:id,title'])->whereIn('status', ['posted', 'draft'])->whereNull('reversal_of_id');
             $cashRow = fn (CashMovement $movement, string $type): array => $row($movement, [
-                'name' => $movement->party?->company_name ?: ($movement->party?->name ?: $movement->governmentObligation?->title),
+                'name' => $type === 'petty' ? $movement->cost_center : ($movement->party?->company_name ?: ($movement->party?->name ?: $movement->governmentObligation?->title)),
                 'amount' => $movement->amount, 'currency' => $movement->currency,
                 'status' => $movement->method === 'check' && $movement->check_status === 'bounced' ? 'bounced' : $movement->status,
                 'detail' => $type === 'cheque_return' ? $movement->check_return_reason : ($movement->notes ?: $movement->reference),
                 'kind' => $movement->category, 'method' => $movement->method, 'check_number' => $movement->check_number,
+                'reference' => $movement->reference,
                 'url' => '/app/'.($movement->direction === 'incoming' ? 'receipts/' : 'payments/').$movement->id,
                 'editor' => $type === 'cheque_return' && $canCorrect ? 'cheque_return' : ($type !== 'cheque_return' && ! $movement->is_misc_sale && $movement->check_status !== 'bounced' && ($movement->direction === 'incoming' ? $allows('finance.cash.receive') : $allows('finance.cash.pay')) && ($movement->status === 'draft' || $canCorrect) ? 'cash' : null),
                 'direction' => $movement->direction,

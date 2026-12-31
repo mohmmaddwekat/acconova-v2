@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\FinancialDocument;
 use App\Models\GovernmentObligation;
 use App\Models\Party;
+use App\Services\Governance\ApprovalWorkflowService;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -235,6 +236,7 @@ class CashMovementService
             $locked->posted_at = now();
             $locked->updated_by = $actorId;
             $locked->save();
+            app(ApprovalWorkflowService::class)->recordOwnerCashDecision($locked, $actorId);
 
             $this->refreshLinkedBalances($locked);
             if ($locked->refund_document_id) {

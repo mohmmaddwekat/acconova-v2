@@ -27,6 +27,7 @@ type ApprovalRow = {
     reason: string;
     snapshot: Record<string, unknown> | null;
     requested_by: number;
+    can_review: boolean;
     requested_by_name: string | null;
     required_approvals?: number;
     approved_count?: number;
@@ -148,7 +149,7 @@ export default function Approvals() {
     ): Promise<void> {
         if (
             busy
-            || ! canReview
+            || ! rows.some(row => row.id === id && row.can_review)
         ) {
             return;
         }
@@ -503,6 +504,7 @@ export default function Approvals() {
 
                                                 {row.status ===
                                                     'pending'
+                                                    && !row.can_review
                                                     && canReview
                                                     && !isOwner
                                                     && auth.user?.id === row.requested_by && (
@@ -516,9 +518,7 @@ export default function Approvals() {
 
                                                 {row.status ===
                                                     'pending'
-                                                    && canReview
-                                                    && (isOwner
-                                                        || auth.user?.id !== row.requested_by) && (
+                                                    && row.can_review && (
                                                         <div className="flex items-center gap-2">
                                                             <button
                                                                 type="button"
