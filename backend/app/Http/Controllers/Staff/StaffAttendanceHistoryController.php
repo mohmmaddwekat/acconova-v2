@@ -7,11 +7,11 @@ use App\Models\StaffEntry;
 use App\Models\StaffMember;
 use App\Services\Staff\StaffMonthlyEntitlementService;
 use App\Support\InventoryQuantity as Decimal;
+use App\Support\StaffTermsTimeline;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -106,6 +106,16 @@ class StaffAttendanceHistoryController extends Controller
 
         $currentMonth = CarbonImmutable::today()->startOfMonth();
         $firstMonth = CarbonImmutable::parse((string) $member->started_on)->startOfMonth();
+
+        // Moving a hire date forward must not hide payments made before it.
+        $firstEntry = StaffEntry::where('staff_member_id', $member->id)
+            ->where('kind', '!=', 'terms')
+            ->whereDate('occurred_on', '<', $firstMonth->toDateString())
+            ->min('occurred_on');
+
+        if ($firstEntry) {
+            $firstMonth = CarbonImmutable::parse((string) $firstEntry)->startOfMonth();
+        }
 
         if ($firstMonth->gt($currentMonth)) {
             $firstMonth = $currentMonth;
@@ -335,7 +345,7 @@ class StaffAttendanceHistoryController extends Controller
         ): array {
             $row = (array) $row;
             $date = substr((string) $row['occurred_on'], 0, 10);
-            $terms = $this->termsAt($member, $date, $history);
+            $terms = StaffTermsTimeline::forDate($member, $date, $history);
             $basis = (string) ($terms['basis'] ?? $member->basis);
 
             $workEntry = $workByAttendance->get((int) $row['id']);
@@ -351,7 +361,7 @@ class StaffAttendanceHistoryController extends Controller
                 return $row;
             }
 
-            if ($basis === 'month' && (string) $row['status'] === 'present') {
+            if ($basis === 'month' && $date >= $terms['started_on'] && (string) $row['status'] === 'present') {
                 $monthStart = CarbonImmutable::parse($date)->startOfMonth();
                 $calendarDays = $monthStart->daysInMonth;
                 $rateUnits = Decimal::toUnits((string) ($terms['rate'] ?? $member->rate ?? '0'));
@@ -373,23 +383,5 @@ class StaffAttendanceHistoryController extends Controller
 
             return $row;
         });
-    }
-
-    /**
-     * Resolve the employment terms effective on one date.
-     *
-     * @return array<string, mixed>
-     */
-    private function termsAt(StaffMember $member, string $date, Collection $history): array
-    {
-        $terms = $history->first()?->terms['before'] ?? $member->toArray();
-
-        foreach ($history as $change) {
-            if (substr((string) $change->occurred_on, 0, 10) <= $date) {
-                $terms = $change->terms['after'] ?? $terms;
-            }
-        }
-
-        return $terms;
     }
 }

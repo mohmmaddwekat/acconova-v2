@@ -10,6 +10,32 @@ use Illuminate\Support\Facades\DB;
 class StaffTermsTimeline
 {
     /**
+     * Salary, basis and activity follow their effective dates. The hire date
+     * is a correction to the employment boundary, including for past months.
+     * Keep the original snapshots intact for the audit trail.
+     *
+     * @param  Collection<int, StaffEntry>  $history
+     * @return array<string, mixed>
+     */
+    public static function forDate(StaffMember $member, string $date, Collection $history): array
+    {
+        $terms = $history->first()?->terms['before'] ?? $member->toArray();
+
+        foreach ($history as $change) {
+            if (substr((string) $change->occurred_on, 0, 10) > $date) {
+                break;
+            }
+
+            $terms = $change->terms['after'] ?? $terms;
+        }
+
+        $terms = is_array($terms) ? $terms : $member->toArray();
+        $terms['started_on'] = substr((string) $member->started_on, 0, 10);
+
+        return $terms;
+    }
+
+    /**
      * Last date a stopped employee with no recorded terms history was working.
      *
      * Without history, the member row only says that the employee is stopped

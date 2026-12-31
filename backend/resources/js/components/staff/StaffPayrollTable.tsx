@@ -123,6 +123,27 @@ function quantityLabel(row: StaffPayrollRow, ar: boolean): string {
     return `${row.present} ${ar ? 'يوم حضور' : 'present days'}`;
 }
 
+function hasAttendanceWithoutSalary(row: StaffPayrollRow): boolean {
+    return row.basis === 'month' && row.present > 0 && Number(row.work) === 0;
+}
+
+function AttendanceSummary({ row, ar }: { row: StaffPayrollRow; ar: boolean }) {
+    const recorded = row.present + row.absent > 0;
+
+    return (
+        <div className="mt-1 text-[11px] font-normal leading-4 text-[var(--ac-text-muted)]">
+            {recorded
+                ? (ar ? `حضور ${row.present} · غياب ${row.absent}` : `${row.present} present · ${row.absent} absent`)
+                : (ar ? 'لا يوجد سجل دوام' : 'No attendance records')}
+            {hasAttendanceWithoutSalary(row) && (
+                <div className="mt-1 font-semibold text-amber-800 dark:text-amber-300">
+                    {ar ? 'حضور مسجّل والراتب صفر' : 'Attendance recorded with zero base pay'}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function basisLabel(basis: StaffPayrollEmployee['basis'], ar: boolean): string {
     const labels: Record<StaffPayrollEmployee['basis'], [string, string]> = {
         hour: ['بالساعة', 'Hourly'],
@@ -355,7 +376,10 @@ export function StaffPayrollTable({
                     <div className="divide-y divide-[var(--ac-line)] sm:hidden">
                         {visibleRows.map((row) => <article key={row.period} className="space-y-3 p-4">
                             <div className="flex items-center justify-between gap-2">
-                                <h4 className="text-sm font-semibold">{periodLabel(row.period, ar)}</h4>
+                                <div>
+                                    <h4 className="text-sm font-semibold">{periodLabel(row.period, ar)}</h4>
+                                    <AttendanceSummary row={row} ar={ar} />
+                                </div>
                                 <button type="button" className={buttonClass} onClick={() => { setPaymentError(''); setPaymentRow(row); }}><List size={14} />{ar ? 'التفاصيل' : 'Details'}</button>
                             </div>
                             <dl className="grid grid-cols-2 gap-3 text-xs">
@@ -384,7 +408,7 @@ export function StaffPayrollTable({
                                     <tr key={row.period} className="transition hover:bg-[var(--ac-surface-soft)]">
                                         <td className="ac-payroll-period whitespace-nowrap px-4 py-3.5 font-semibold">
                                             <div>{periodLabel(row.period, ar)}</div>
-                                            <div className="mt-1 text-[9px] font-normal text-[var(--ac-text-muted)]">{row.period}</div>
+                                            <AttendanceSummary row={row} ar={ar} />
                                         </td>
                                         <MoneyCell value={row.opening_balance} currency={currency} />
                                         <MoneyCell value={row.net_entitlement} currency={currency} strong />
@@ -444,7 +468,15 @@ export function StaffPayrollTable({
                             <PayrollMetric label={ar ? 'المدفوع' : 'Paid'} value={money(paymentRow.payments, currency)} />
                             <PayrollMetric label={ar ? 'فرق الشهر فقط' : 'This month only'} value={money(paymentRow.remaining, currency)} />
                         </div>
-                        <p className="mt-3 text-xs text-[var(--ac-text-muted)]">{quantityLabel(paymentRow, ar)} · {ar ? 'غياب' : 'Absent'}: {paymentRow.absent}</p>
+                        <p className="mt-3 text-xs text-[var(--ac-text-muted)]">
+                            {quantityLabel(paymentRow, ar)} · {ar ? 'غياب' : 'Absent'} {paymentRow.absent}
+                            {employee?.started_on && <> · {ar ? 'تاريخ المباشرة' : 'Start date'} <bdi>{employee.started_on}</bdi></>}
+                        </p>
+                        {hasAttendanceWithoutSalary(paymentRow) && (
+                            <p className="mt-2 rounded-xl bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+                                {ar ? 'الحضور مسجّل ومبلغ الراتب صفر. راجع تاريخ المباشرة والأجر والخصومات قبل إضافة دفعة جديدة.' : 'Attendance is recorded but base pay is zero. Check the start date, rate and deductions before adding another payment.'}
+                            </p>
+                        )}
                         <div className="mt-5 flex items-center justify-between gap-2">
                             <h4 className="text-sm font-semibold">{ar ? 'الدفعات' : 'Payments'}</h4>
                             {canPay && <button type="button" className={buttonClass} disabled={paymentBusy} onClick={openNewPayment}><Plus size={14} />{ar ? 'إضافة دفعة' : 'Add payment'}</button>}

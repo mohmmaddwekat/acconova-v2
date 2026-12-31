@@ -542,22 +542,12 @@ class StaffBulkAttendanceService
         string $date,
         Collection $history,
     ): array {
-        $terms = $history->first()?->terms['before'] ?? $member->toArray();
-
-        foreach ($history as $change) {
-            if (substr((string) $change->occurred_on, 0, 10) <= $date) {
-                $terms = $change->terms['after'] ?? $terms;
-            }
-        }
-
-        $terms = is_array($terms) ? $terms : $member->toArray();
-
         if (! array_key_exists($member->id, $this->legacyActiveUntil)) {
             $this->legacyActiveUntil[$member->id] = StaffTermsTimeline::legacyActiveUntil($member, $history);
         }
 
         return StaffTermsTimeline::withLegacyActivity(
-            $terms,
+            StaffTermsTimeline::forDate($member, $date, $history),
             $this->legacyActiveUntil[$member->id],
             $date,
         );

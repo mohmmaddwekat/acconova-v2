@@ -105,9 +105,7 @@ class StaffMonthlyEntitlementService
         $monthlyPeriods = collect();
 
         if ($hasMonthlyTerms) {
-            $initialTerms = $history->first()?->terms['before'] ?? [];
-            $employmentStart = (string) ($initialTerms['started_on'] ?? $member->started_on);
-            $firstMonth = CarbonImmutable::parse($employmentStart)->startOfMonth();
+            $firstMonth = CarbonImmutable::parse((string) $member->started_on)->startOfMonth();
             $lastMonth = CarbonImmutable::today()->startOfMonth();
 
             for ($month = $firstMonth; $month->lte($lastMonth); $month = $month->addMonth()) {
@@ -470,7 +468,7 @@ class StaffMonthlyEntitlementService
         $monthStart = $month->startOfMonth();
         $monthEnd = $month->endOfMonth();
         $terms = $this->termsAt($member, $monthStart->toDateString(), $history);
-        $employmentStart = substr((string) ($terms['started_on'] ?? $member->started_on), 0, 10);
+        $employmentStart = $terms['started_on'];
 
         $amountUnits = ($terms['basis'] ?? null) === 'month'
             && ($terms['active'] ?? true)
@@ -674,20 +672,12 @@ class StaffMonthlyEntitlementService
         string $date,
         Collection $history,
     ): array {
-        $terms = $history->first()?->terms['before'] ?? $member->toArray();
-
-        foreach ($history as $change) {
-            if (substr((string) $change->occurred_on, 0, 10) <= $date) {
-                $terms = $change->terms['after'] ?? $terms;
-            }
-        }
-
         if (! array_key_exists($member->id, $this->legacyActiveUntil)) {
             $this->legacyActiveUntil[$member->id] = StaffTermsTimeline::legacyActiveUntil($member, $history);
         }
 
         return StaffTermsTimeline::withLegacyActivity(
-            $terms,
+            StaffTermsTimeline::forDate($member, $date, $history),
             $this->legacyActiveUntil[$member->id],
             $date,
         );

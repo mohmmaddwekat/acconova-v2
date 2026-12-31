@@ -12,6 +12,7 @@ use App\Services\Billing\SeatUsage;
 use App\Services\Staff\StaffMonthlyEntitlementService;
 use App\Support\CompanyEmailDomains;
 use App\Support\InventoryQuantity as Decimal;
+use App\Support\StaffTermsTimeline;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -1631,14 +1632,7 @@ class StaffController extends Controller
                             )
                             ->get();
 
-                    $initial =
-                        $history->first()?->terms['before']
-                        ?? $member->toArray();
-
-                    $started =
-                        CarbonImmutable::parse(
-                            $initial['started_on'],
-                        );
+                    $started = CarbonImmutable::parse((string) $member->started_on);
 
                     $start =
                         $started->day ===
@@ -1700,24 +1694,7 @@ class StaffController extends Controller
                         $month =
                             $month->addMonth()
                     ) {
-                        $terms =
-                            $initial;
-
-                        foreach (
-                            $history as $change
-                        ) {
-                            if (
-                                substr(
-                                    (string) $change->occurred_on,
-                                    0,
-                                    10,
-                                ) <=
-                                $month->toDateString()
-                            ) {
-                                $terms =
-                                    $change->terms['after'];
-                            }
-                        }
+                        $terms = StaffTermsTimeline::forDate($member, $month->toDateString(), $history);
 
                         if (
                             (
