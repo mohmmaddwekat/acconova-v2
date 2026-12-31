@@ -75,6 +75,76 @@ class StaffFixedMonthlySalaryTest extends TestCase
         $this->assertSame(1, DB::table('staff_entries')->where('staff_member_id', $staff)->where('kind', 'work')->whereNull('deleted_at')->count());
     }
 
+    public function test_correcting_hire_date_restores_july_salary_for_bulk_attendance_and_preserves_the_payment_and_raise(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2021-09-01'));
+        $staff = $this->employee('2021-08-01', 'month', '3500');
+        $profile = ['name' => 'Worker', 'basis' => 'month', 'rate' => '5000', 'monthly_allowance' => '0', 'active' => true];
+        $this->patchJson('/api/staff/'.$staff, [...$profile, 'started_on' => '2021-08-01'])->assertOk();
+
+        $this->travelTo(CarbonImmutable::parse('2021-09-30'));
+        $this->patchJson('/api/staff/'.$staff, [...$profile, 'started_on' => '2021-07-01'])->assertOk();
+        $this->assertDatabaseHas('staff_entries', [
+            'staff_member_id' => $staff, 'kind' => 'work', 'occurred_on' => '2021-07-01',
+            'amount' => '3500.0000', 'deleted_at' => null,
+        ]);
+        $this->postJson('/api/staff/'.$staff.'/entries', [
+            'request_id' => (string) Str::uuid(), 'kind' => 'payment', 'occurred_on' => '2021-07-31', 'amount' => '3500',
+        ])->assertCreated();
+
+        $dates = [];
+        for ($day = CarbonImmutable::parse('2021-07-01'); $day->month === 7; $day = $day->addDay()) {
+            if (! $day->isFriday()) {
+                $dates[] = $day->toDateString();
+            }
+        }
+        $this->postJson('/api/staff-attendance/bulk', [
+            'scope' => 'selected', 'staff_ids' => [$staff], 'dates' => $dates, 'occurred_on' => $dates[0],
+            'status' => 'present', 'quantity' => '1', 'overtime_hours' => '0', 'overtime_rate' => '0',
+        ])->assertOk()->assertJsonPath('processed', 26);
+
+        $july = DB::table('staff_entries')->where('staff_member_id', $staff)->where('kind', 'work')
+            ->whereDate('occurred_on', '2021-07-01')->whereNull('deleted_at')->sole();
+        $this->assertSame(26, json_decode($july->terms, true)['present_days']);
+        $this->assertEquals(3500, $july->amount);
+
+        // A legacy profile can already have the corrected date but no live salary row.
+        DB::table('staff_entries')->where('id', $july->id)->update(['deleted_at' => now()]);
+        $this->getJson('/api/staff/'.$staff.'/workforce?month=2021-07')->assertOk()
+            ->assertJsonPath('summary.present', 26)->assertJsonPath('summary.absent', 0)
+            ->assertJsonPath('payroll.rows.2.period', '2021-07')->assertJsonPath('payroll.rows.2.present', 26)
+            ->assertJsonPath('payroll.rows.2.work', '3500.0000')->assertJsonPath('payroll.rows.2.payments', '3500.0000')
+            ->assertJsonPath('payroll.rows.2.remaining', '0.0000')->assertJsonPath('payroll.rows.2.status', 'paid')
+            ->assertJsonPath('payroll.rows.1.work', '3500.0000')->assertJsonPath('payroll.rows.0.work', '5000.0000');
+        $this->balance($staff, '8500.0000');
+        $this->balance($staff, '8500.0000');
+        $live = DB::table('staff_entries')->where('staff_member_id', $staff)->whereNull('deleted_at');
+        $this->assertSame(3, (clone $live)->where('kind', 'work')->count());
+        $this->assertSame(1, (clone $live)->where('kind', 'payment')->count());
+    }
+
+    public function test_a_later_corrected_start_removes_only_unearned_salary_and_retains_the_payment_in_the_statement(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-09-30'));
+        $staff = $this->employee('2026-08-01');
+        $this->balance($staff, '6000.0000');
+        $this->postJson('/api/staff/'.$staff.'/entries', [
+            'request_id' => (string) Str::uuid(), 'kind' => 'payment', 'occurred_on' => '2026-08-31', 'amount' => '2000',
+        ])->assertCreated();
+        $this->patchJson('/api/staff/'.$staff, [
+            'name' => 'Worker', 'basis' => 'month', 'rate' => '3000', 'monthly_allowance' => '0',
+            'started_on' => '2026-09-16', 'active' => true,
+        ])->assertOk();
+
+        $this->postJson('/api/staff/'.$staff.'/accrue', ['through' => '2026-08'])->assertOk()->assertJsonPath('created', 0);
+        $this->getJson('/api/staff/'.$staff.'/workforce')->assertOk()
+            ->assertJsonPath('payroll.rows.0.work', '1500.0000')
+            ->assertJsonPath('payroll.rows.1.period', '2026-08')
+            ->assertJsonPath('payroll.rows.1.work', '0.0000')
+            ->assertJsonPath('payroll.rows.1.payments', '2000.0000');
+        $this->balance($staff, '-500.0000');
+    }
+
     public function test_first_month_includes_only_employed_calendar_days_even_when_starting_on_friday(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-09-30'));
