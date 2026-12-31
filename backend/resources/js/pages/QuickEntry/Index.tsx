@@ -1,3 +1,4 @@
+import { PETTY_CATEGORIES as CATEGORIES } from './pettyCategories';
 import { requestConfirmation } from '@/lib/confirmation';
 import { ModalPortal } from '@/components/feedback/ModalPortal';
 import { PettyItemPicker, itemKey, type PettyItem } from '@/components/data/PettyItemPicker';
@@ -153,15 +154,7 @@ const FINANCIAL_KINDS: Record<string, Array<[string,string,string]>> = {
     tax: [['tax_payment','دفع ضريبة','Tax payment'],['government_fee','رسوم حكومية','Government fee']],
 };
 
-const CATEGORIES: Array<[string, string, string]> = [
-    ['operating_expense', 'مصاريف تشغيل', 'Operating expense'],
-    ['utilities', 'كهرباء ومياه', 'Utilities'],
-    ['maintenance', 'صيانة', 'Maintenance'],
-    ['shipping_customs', 'شحن وجمارك', 'Shipping & customs'],
-    ['rent', 'إيجار', 'Rent'],
-    ['asset_purchase', 'شراء أصل', 'Asset purchase'],
-    ['other', 'أخرى', 'Other'],
-];
+
 
 const STAFF_KINDS: Array<[string, string, string]> = [
     ['payment', 'دفعة راتب', 'Salary payment'],
