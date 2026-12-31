@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Finance\PettyExpenseController;
+use App\Models\CashMovement;
 use App\Models\Party;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Parties\PartyBalanceOverview;
@@ -109,6 +111,13 @@ class ReportOverviewController extends Controller
         abort_if($to->gt($today), 422, 'The cash report cannot include future dates.');
 
         $data = $cash->forRange($from, $to);
+        $drafts = CashMovement::query()
+            ->where('direction', 'outgoing')->where('status', 'draft')->where('is_misc_sale', false)
+            ->whereNull('party_id')->whereNull('reversal_of_id')->whereIn('category', PettyExpenseController::CATEGORIES)
+            ->where('currency', $data['currency'])
+            ->whereDate('movement_date', '>=', $data['from'])->whereDate('movement_date', '<=', $data['to'])
+            ->selectRaw('count(*) as draft_count, coalesce(sum(amount), 0) as draft_total')->first();
+        $data['petty_drafts'] = ['count' => (int) $drafts->draft_count, 'total' => round((float) $drafts->draft_total, 2)];
         $physical = app(PhysicalCashService::class)->forRange((int) app(TenantContext::class)->id(), $data['currency'], $data['from'], $data['to'], $data['opening_date'], $data['methods']);
 
         return response()->json(['data' => [

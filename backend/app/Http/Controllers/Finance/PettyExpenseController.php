@@ -193,6 +193,7 @@ class PettyExpenseController extends Controller
 
         $created = [];
         $pending = [];
+        $unposted = [];
 
         foreach ($dates as $date) {
             $compactDate = str_replace('-', '', $date);
@@ -224,8 +225,12 @@ class PettyExpenseController extends Controller
                     $approvals->assertPaymentApproved($movement, $userId);
                     $service->post($movement, $userId);
                     $created[] = $movement->id;
-                } catch (ValidationException) {
-                    $pending[] = $movement->id;
+                } catch (ValidationException $exception) {
+                    if (isset($exception->errors()['approval'])) {
+                        $pending[] = $movement->id;
+                    } else {
+                        $unposted[] = $movement->id;
+                    }
                 }
             }
         }
@@ -234,6 +239,7 @@ class PettyExpenseController extends Controller
             'data' => [
                 'posted' => count($created),
                 'awaiting_approval' => count($pending),
+                'unposted' => count($unposted),
             ],
         ], 201);
     }
@@ -297,7 +303,11 @@ class PettyExpenseController extends Controller
         try {
             $approvals->assertPaymentApproved($replacement, $userId);
             $service->post($replacement, $userId);
-        } catch (ValidationException) {
+        } catch (ValidationException $exception) {
+            if (! isset($exception->errors()['approval'])) {
+                throw $exception;
+            }
+
             return response()->json(['data' => ['id' => $replacement->id, 'awaiting_approval' => true]]);
         }
 

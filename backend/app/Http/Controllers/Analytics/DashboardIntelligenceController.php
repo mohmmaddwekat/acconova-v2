@@ -454,15 +454,8 @@ class DashboardIntelligenceController extends Controller
                 'document.status',
                 self::POSTED_DOCUMENT_STATUSES,
             )
-            ->whereBetween(
-                'document.issue_date',
-                [
-                    $start
-                        ->toDateString(),
-                    $end
-                        ->toDateString(),
-                ],
-            );
+            ->where('document.issue_date', '>=', $start->toDateString())
+            ->where('document.issue_date', '<', $end->addDay()->toDateString());
 
         $summary =
             (clone $base)
@@ -705,16 +698,8 @@ class DashboardIntelligenceController extends Controller
                                         'status',
                                         'posted',
                                     )
-                                    ->whereBetween(
-                                        'movement_date',
-                                        [
-                                            $monthStart
-                                                ->toDateString(),
-                                            $monthStart
-                                                ->endOfMonth()
-                                                ->toDateString(),
-                                        ],
-                                    )
+                                    ->where('movement_date', '>=', $monthStart->toDateString())
+                                    ->where('movement_date', '<', $monthStart->addMonth()->toDateString())
                                     ->sum(
                                         'amount',
                                     )
@@ -909,15 +894,8 @@ class DashboardIntelligenceController extends Controller
                     'status',
                     self::POSTED_DOCUMENT_STATUSES,
                 )
-                ->whereBetween(
-                    'issue_date',
-                    [
-                        $start
-                            ->toDateString(),
-                        $end
-                            ->toDateString(),
-                    ],
-                )
+                ->where('issue_date', '>=', $start->toDateString())
+                ->where('issue_date', '<', $end->addDay()->toDateString())
                 ->sum('total');
         };
 
@@ -1001,15 +979,8 @@ class DashboardIntelligenceController extends Controller
                     'status',
                     'posted',
                 )
-                ->whereBetween(
-                    'movement_date',
-                    [
-                        $start
-                            ->toDateString(),
-                        $end
-                            ->toDateString(),
-                    ],
-                )
+                ->where('movement_date', '>=', $start->toDateString())
+                ->where('movement_date', '<', $end->addDay()->toDateString())
                 ->sum('amount');
         };
 

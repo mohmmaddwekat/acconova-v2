@@ -13,6 +13,7 @@ use App\Tenancy\TenantContext;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -28,6 +29,7 @@ class CashMovementController extends Controller
             'category' => ['nullable', 'string', 'max:48'],
             'party_id' => ['nullable', 'integer'],
             'petty' => ['sometimes', 'boolean'],
+            'petty_currency' => ['nullable', 'regex:/^[A-Z]{3}$/'],
             'misc' => ['sometimes', 'boolean'],
             'exclude_petty' => ['sometimes', 'boolean'],
             'government' => ['sometimes', 'boolean'],
@@ -55,7 +57,9 @@ class CashMovementController extends Controller
             )
             ->when($data['category'] ?? null, fn ($query, $category) => $query->where('category', $category))
             ->when($data['party_id'] ?? null, fn ($query, $partyId) => $query->where('party_id', $partyId))
-            ->when($data['petty'] ?? false, fn ($query) => $query->whereNull('party_id')->whereIn('category', PettyExpenseController::CATEGORIES))
+            ->when($data['petty'] ?? false, fn ($query) => $query->whereNull('party_id')->whereNull('reversal_of_id')
+                ->whereIn('category', PettyExpenseController::CATEGORIES)
+                ->when($data['petty_currency'] ?? null, fn ($q, $currency) => $q->where('currency', $currency)))
             ->when($data['exclude_petty'] ?? false, fn ($query) => $query->whereNot(fn ($inner) => $inner->whereNull('party_id')->whereIn('category', PettyExpenseController::CATEGORIES)))
             ->when($data['government'] ?? false, fn ($query) => $query->whereIn('category', ['tax_payment', 'government_fee']))
             ->when($data['method'] ?? null, fn ($query, $method) => $query->where('method', $method))
@@ -69,6 +73,7 @@ class CashMovementController extends Controller
                         ->where('number', 'like', '%'.$search.'%')
                         ->orWhere('reference', 'like', '%'.$search.'%')
                         ->orWhere('notes', 'like', '%'.$search.'%')
+                        ->orWhere('cost_center', 'like', '%'.$search.'%')
                         ->orWhereHas('party', fn ($party) => $party
                             ->where('name', 'like', '%'.$search.'%')
                             ->orWhere('company_name', 'like', '%'.$search.'%'));
@@ -124,9 +129,19 @@ class CashMovementController extends Controller
                     || ! in_array($group->check_status, ['bounced', 'cancelled'], true),
             );
         $paginator = $query->paginate($data['per_page'] ?? 20);
+        $draftIds = $paginator->getCollection()->where('status', 'draft')->pluck('id');
+        $pending = ($request->boolean('petty') && $draftIds->isNotEmpty())
+            ? DB::table('approval_requests')
+                ->where('organization_id', app(TenantContext::class)->id())
+                ->where('subject_type', 'cash_movement')->where('status', 'pending')
+                ->whereIn('subject_id', $draftIds)->pluck('subject_id')->flip()
+            : collect();
 
         return response()->json([
-            'data' => collect($paginator->items())->map(fn (CashMovement $movement) => $this->row($movement))->values(),
+            'data' => collect($paginator->items())->map(fn (CashMovement $movement): array => [
+                ...$this->row($movement),
+                ...($request->boolean('petty') ? ['has_pending_approval' => $pending->has($movement->id)] : []),
+            ])->values(),
             'meta' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),

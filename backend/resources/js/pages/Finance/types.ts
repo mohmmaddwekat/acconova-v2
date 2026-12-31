@@ -259,6 +259,7 @@ export type CashRow = {
     direction: 'incoming' | 'outgoing';
     status: string;
     category: string;
+    has_pending_approval?: boolean;
     cost_center?: string | null;
     party: { id: number; name: string } | null;
     amount: string;

@@ -1,6 +1,6 @@
 import { acknowledgePartialSave, confirmBeforeNavigationOrDraftRestore, requestConfirmation } from '@/lib/confirmation';
 import { KeepOpenToggle } from '@/components/data/KeepOpenToggle';
-import { apiRequest } from '@/lib/http';
+import { ApiError, apiRequest } from '@/lib/http';
 import { useLiveSoftRefresh } from '@/lib/live';
 import { quickCreateParty } from '@/lib/quickParty';
 import {
@@ -226,6 +226,8 @@ export function CashForm({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [prefilled, setPrefilled] = useState(false);
+    const [savedDraftId, setSavedDraftId] = useState<number | null>(initial?.id ?? null);
+    const [needsApproval, setNeedsApproval] = useState(false);
 
     const localDraftKey =
         'acconova:draft:cash:'
@@ -920,7 +922,7 @@ export function CashForm({
                             movement_date: movementDate,
                             method,
                             reference: reference || null,
-                            exclude_id: initial?.id ?? null,
+                            exclude_id: savedDraftId,
                         }),
                     },
                 );
@@ -993,19 +995,21 @@ export function CashForm({
 
         setBusy(true);
         setError('');
+        setNeedsApproval(false);
 
         try {
             const response = await apiRequest<{ data: CashDetail }>(
-                initial?.id
-                    ? '/api/finance/cash-movements/' + initial.id
+                savedDraftId
+                    ? '/api/finance/cash-movements/' + savedDraftId
                     : '/api/finance/cash-movements',
                 {
-                    method: initial?.id ? 'PATCH' : 'POST',
+                    method: savedDraftId ? 'PATCH' : 'POST',
                     body: JSON.stringify(payload()),
                 },
             );
 
             let movement = response.data;
+            setSavedDraftId(movement.id);
 
             if (post) {
                 const posted = await apiRequest<{ data: CashDetail }>(
@@ -1060,6 +1064,7 @@ export function CashForm({
                     : '/app/payments/' + movement.id,
             );
         } catch (failure) {
+            setNeedsApproval(failure instanceof ApiError && !!failure.errors.approval);
             setError(apiErrorText(failure));
         } finally {
             setBusy(false);
@@ -1199,6 +1204,11 @@ export function CashForm({
             {error && (
                 <div role="alert" className="rounded-[14px] border border-red-500/25 bg-red-500/10 p-4 text-sm text-[var(--ac-danger)]">
                     {error}
+                    {needsApproval && (
+                        <Link href="/app/finance/approvals" className="ms-2 font-semibold underline">
+                            {text('فتح الموافقات', 'Open approvals')}
+                        </Link>
+                    )}
                 </div>
             )}
 

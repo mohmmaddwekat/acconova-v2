@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Governance;
 use App\Enums\OrganizationRole;
 use App\Http\Controllers\Controller;
 use App\Services\Finance\FinanceAuthorization;
+use App\Services\Governance\ApprovalWorkflowService;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,6 +46,8 @@ class ApprovalWorkflowController extends Controller
             );
         }
 
+        $supervisors = [];
+        $canReview = FinanceAuthorization::allows($request->user(), 'finance.approvals.review');
         $rows = $query
             ->latest('approvals.id')
             ->limit(250)
@@ -65,7 +68,7 @@ class ApprovalWorkflowController extends Controller
                 'approvals.reviewed_at',
                 'approvals.created_at',
             ])
-            ->map(function ($row) use ($request): array {
+            ->map(function ($row) use ($request, $canReview, &$supervisors): array {
                 $decisions = DB::table(
                     'approval_decisions as decision',
                 )
@@ -88,8 +91,18 @@ class ApprovalWorkflowController extends Controller
                         'reviewer_user.name as reviewer_name',
                     ]);
 
+                $allowed = $canReview && $row->status === 'pending'
+                    && ! $decisions->contains('reviewer_id', $request->user()->id)
+                    && ((int) $row->requested_by !== (int) $request->user()->id || app(TenantContext::class)->role() === OrganizationRole::Owner);
+                if ($allowed && $this->isCashThreshold($row)) {
+                    $supervisors[$row->requested_by] ??= app(ApprovalWorkflowService::class)
+                        ->cashSupervisors(app(TenantContext::class)->id(), (int) $row->requested_by);
+                    $allowed = in_array((int) $request->user()->id, $supervisors[$row->requested_by], true);
+                }
+
                 return [
                     ...((array) $row),
+                    'can_review' => $allowed,
                     'snapshot' => $row->snapshot
                         ? json_decode(
                             $row->snapshot,
@@ -244,6 +257,11 @@ class ApprovalWorkflowController extends Controller
                     !== 'pending'
                 ) {
                     return $locked;
+                }
+
+                if ($this->isCashThreshold($locked)) {
+                    $supervisors = app(ApprovalWorkflowService::class)->cashSupervisors($organizationId, (int) $locked->requested_by);
+                    abort_unless(in_array((int) $request->user()->id, $supervisors, true), 403);
                 }
 
                 $existing = DB::table(
@@ -430,6 +448,12 @@ class ApprovalWorkflowController extends Controller
         return response()->json([
             'data' => $updated,
         ]);
+    }
+
+    private function isCashThreshold(object $row): bool
+    {
+        return $row->subject_type === 'cash_movement' && $row->category === 'payment'
+            && (json_decode((string) $row->snapshot, true)['method'] ?? null) === 'cash';
     }
 
     private function authorizeReviewer(

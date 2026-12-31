@@ -110,6 +110,8 @@ class BusinessIntelligenceBuilderFeatureTest extends TestCase
 
     public function test_dashboard_preferences_and_kpi_progress_are_persisted(): void
     {
+        $this->travelTo(now()->endOfMonth()->setTime(12, 0));
+
         [$owner, $organization] =
             $this->workspace(
                 'Dashboard builder workspace',

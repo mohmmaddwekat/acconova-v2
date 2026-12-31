@@ -49,6 +49,7 @@ type Summary = {
 
 type ListResponse = {
     data: CashRow[];
+    summary: { drafts: number };
     meta: { current_page: number; last_page: number; per_page: number; total: number };
 };
 
@@ -93,8 +94,23 @@ export function PettyExpenses({
 
     const [search, setSearch] = useState('');
     const [category, setCategory] = useState('');
-    const [dateFrom, setDateFrom] = useState('');
-    const [dateTo, setDateTo] = useState('');
+    const [query] = useState(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search));
+    const [status, setStatus] = useState(query.get('status') === 'draft' ? 'draft' : '');
+    const [dateFrom, setDateFrom] = useState(query.get('date_from') ?? '');
+    const [dateTo, setDateTo] = useState(query.get('date_to') ?? '');
+    const [filterCurrency, setFilterCurrency] = useState(query.get('currency') === currency ? currency : '');
+    const postedRows = list?.data.filter(row => row.status === 'posted') ?? [];
+    const statusText = (row: CashRow) => {
+        if (row.status === 'draft') {
+            return row.has_pending_approval
+                ? text('مسودة بانتظار الموافقة', 'Draft awaiting approval')
+                : text('مسودة غير مرحّلة', 'Unposted draft');
+        }
+        if (row.method === 'check' && ['cancelled', 'bounced'].includes(row.check_status ?? '')) {
+            return text('شيك ملغى أو راجع', 'Cancelled or bounced cheque');
+        }
+        return text('معتمد', 'Posted');
+    };
     const [minAmount, setMinAmount] = useState('');
     const [maxAmount, setMaxAmount] = useState('');
     const [tableSort, setTableSort] = useState<TableSort>(null);
@@ -180,6 +196,9 @@ export function PettyExpenses({
                 per_page: String(perPage),
             });
 
+            if (status) params.set('status', status);
+            if (filterCurrency) params.set('petty_currency', filterCurrency);
+
             if (search.trim()) {
                 params.set('search', search.trim());
             }
@@ -217,10 +236,15 @@ export function PettyExpenses({
                     }
                 });
         },
-        [page, perPage, search, category, dateFrom, dateTo, minAmount, maxAmount, tableSort],
+        [page, perPage, search, category, dateFrom, dateTo, minAmount, maxAmount, tableSort, status, filterCurrency],
     );
 
     useEffect(loadSummary, [loadSummary]);
+
+    useEffect(() => {
+        setSelected(new Set());
+        setEditingId(null);
+    }, [status, search, category, dateFrom, dateTo, minAmount, maxAmount, filterCurrency]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -269,7 +293,7 @@ export function PettyExpenses({
         setSaving(true);
 
         try {
-            const response = await apiRequest<{ data: { posted: number; awaiting_approval: number } }>(
+            const response = await apiRequest<{ data: { posted: number; awaiting_approval: number; unposted: number } }>(
                 '/api/finance/petty-expenses',
                 {
                     method: 'POST',
@@ -288,16 +312,19 @@ export function PettyExpenses({
 
             setNotice(
                 text(
-                    'تم تسجيل ' + response.data.posted + ' بند.'
+                    'تم اعتماد ' + response.data.posted + ' بند.'
                     + (response.data.awaiting_approval > 0
-                        ? ' و' + response.data.awaiting_approval + ' بانتظار الموافقة.'
+                        ? ' و' + response.data.awaiting_approval + ' مسودة بانتظار الموافقة لم تُخصم بعد.'
                         : ''),
-                    response.data.posted + ' item(s) recorded.'
+                    response.data.posted + ' item(s) posted.'
                     + (response.data.awaiting_approval > 0
-                        ? ' ' + response.data.awaiting_approval + ' awaiting approval.'
+                        ? ' ' + response.data.awaiting_approval + ' draft(s) awaiting approval, not deducted.'
                         : ''),
                 ),
             );
+            if (response.data.unposted) {
+                setError(text('تعذّر ترحيل ' + response.data.unposted + ' بند. افتح المسودات لمراجعتها ولا تكرر الإدخال.', response.data.unposted + ' item(s) could not be posted. Review existing drafts before retrying.'));
+            }
             setMovementDateTo('');
             setEntries([{ key: nextKey, category: 'operating_expense', amount: '', notes: '' }]);
             setNextKey((key) => key + 1);
@@ -326,7 +353,7 @@ export function PettyExpenses({
     }
 
     function togglePage(): void {
-        const rows = list?.data ?? [];
+        const rows = postedRows;
         const allOnPage = rows.length > 0 && rows.every((row) => selected.has(row.id));
 
         setSelected((current) => {
@@ -394,7 +421,7 @@ export function PettyExpenses({
             );
 
             setNotice(response.data.awaiting_approval
-                ? text('تم تعديل التاريخ وبانتظار الموافقة.', 'Date changed; awaiting approval.')
+                ? text('تعديل التاريخ بانتظار الموافقة. يبقى السند الأصلي معتمداً حتى ترحيل التصحيح.', 'The new date is pending approval. The original stays posted until the correction is posted.')
                 : text('تم تعديل التاريخ.', 'Date updated.'));
             loadSummary();
             loadList();
@@ -409,10 +436,12 @@ export function PettyExpenses({
         downloadCsv(
             'petty-expenses.csv',
             [
-                [text('رقم الحركة', 'Movement'), text('التاريخ', 'Date'), text('الفئة', 'Category'), text('المرجع', 'Reference'), text('ملاحظات', 'Notes'), text('المبلغ', 'Amount')],
+                [text('رقم الحركة', 'Movement'), text('التاريخ', 'Date'), text('الحالة', 'Status'), text('البند', 'Item'), text('الفئة', 'Category'), text('المرجع', 'Reference'), text('ملاحظات', 'Notes'), text('المبلغ', 'Amount')],
                 ...(list?.data ?? []).map((row) => [
                     row.number,
                     row.movement_date,
+                    statusText(row),
+                    row.cost_center ?? '',
                     categoryLabel(row.category),
                     row.reference,
                     row.notes,
@@ -442,12 +471,12 @@ export function PettyExpenses({
 
             <div className="grid gap-3 sm:grid-cols-3">
                 <SummaryCard
-                    label={text('عدد الدفعات', 'Payments')}
+                    label={text('الدفعات المعتمدة · كل الفترات', 'Posted payments · all dates')}
                     value={summary ? summary.count.toLocaleString() : '…'}
                     icon={Receipt}
                 />
                 <SummaryCard
-                    label={text('إجمالي المصروف', 'Total spent')}
+                    label={text('إجمالي المصروف المعتمد · كل الفترات', 'Posted total · all dates')}
                     value={summary ? <Money value={summary.total} currency={currency} compact /> : '…'}
                     icon={Wallet}
                     tone="amber"
@@ -582,6 +611,24 @@ export function PettyExpenses({
             )}
 
             <FPanel title={text('السجل', 'Log') + (list ? ' (' + list.meta.total + ')' : '')} icon={Receipt}>
+                <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ac-line)] px-4 py-3 text-xs">
+                    {([['', text('الكل', 'All')], ['posted', text('المعتمد', 'Posted')], ['draft', text('المسودات', 'Drafts')]] as const).map(([value, label]) => (
+                        <button type="button" key={value} aria-pressed={status === value} className={status === value ? financePrimary : financeButton} onClick={() => { setStatus(value); setPage(1); }}>
+                            {label}
+                        </button>
+                    ))}
+                    {(dateFrom || dateTo || filterCurrency) && (
+                        <button type="button" className={financeButton} onClick={() => { setDateFrom(''); setDateTo(''); setFilterCurrency(''); setPage(1); }}>
+                            <bdi>{[dateFrom, dateTo, filterCurrency].filter(Boolean).join(' · ')}</bdi> ×
+                        </button>
+                    )}
+                    {!!list?.summary.drafts && (
+                        <span className="text-amber-800 dark:text-amber-300">
+                            {list.summary.drafts} {text('مسودات غير مخصومة من الصندوق', 'draft(s) excluded from the cash box')}
+                            {' · '}<Link className="font-semibold underline" href="/app/finance/approvals">{text('الموافقات', 'Approvals')}</Link>
+                        </span>
+                    )}
+                </div>
                 {canCorrect && selected.size > 0 && (
                     <div className="flex flex-wrap items-center gap-3 border-b border-[var(--ac-line)] bg-[var(--ac-accent-soft)] px-4 py-2 text-xs">
                         <strong>{text('محدد: ' + selected.size, 'Selected: ' + selected.size)}</strong>
@@ -608,7 +655,8 @@ export function PettyExpenses({
                                         <input
                                             type="checkbox"
                                             aria-label={text('تحديد هذه الصفحة', 'Select this page')}
-                                            checked={(list?.data.length ?? 0) > 0 && (list?.data ?? []).every((row) => selected.has(row.id))}
+                                            disabled={!postedRows.length}
+                                            checked={postedRows.length > 0 && postedRows.every((row) => selected.has(row.id))}
                                             onChange={togglePage}
                                             className="size-4 accent-[var(--ac-accent)]"
                                         />
@@ -635,7 +683,7 @@ export function PettyExpenses({
                                                     setSearch(value);
                                                     setPage(1);
                                                 }}
-                                                placeholder={text('رقم أو ملاحظة أو مرجع', 'Number, note or reference')}
+                                                placeholder={text('رقم أو بند أو ملاحظة أو مرجع', 'Number, item, note or reference')}
                                             />
                                         );
                                     } else if (key === 'date') {
@@ -706,7 +754,7 @@ export function PettyExpenses({
                         <tbody>
                             {list?.data.length === 0 && (
                                 <tr>
-                                    <td colSpan={8} className="px-4 py-10 text-center text-[var(--ac-text-muted)]">
+                                    <td colSpan={canCorrect ? 8 : 6} className="px-4 py-10 text-center text-[var(--ac-text-muted)]">
                                         {text('لا توجد دفعات مطابقة.', 'No matching payments.')}
                                     </td>
                                 </tr>
@@ -717,7 +765,8 @@ export function PettyExpenses({
                                         <td className="px-3 py-2.5">
                                             <input
                                                 type="checkbox"
-                                                checked={selected.has(row.id)}
+                                                disabled={row.status !== 'posted'}
+                                                checked={row.status === 'posted' && selected.has(row.id)}
                                                 onChange={() => toggleRow(row.id)}
                                                 className="size-4 accent-[var(--ac-accent)]"
                                             />
@@ -727,7 +776,7 @@ export function PettyExpenses({
                                         <Link href={'/app/payments/' + row.id}>{row.number}</Link>
                                     </td>
                                     <td className="px-3 py-2.5">
-                                        {canCorrect && editingId === row.id ? (
+                                        {canCorrect && row.status === 'posted' && editingId === row.id ? (
                                             <input
                                                 type="date"
                                                 autoFocus
@@ -742,7 +791,7 @@ export function PettyExpenses({
                                                     }
                                                 }}
                                             />
-                                        ) : canCorrect ? (
+                                        ) : canCorrect && row.status === 'posted' ? (
                                             <button
                                                 type="button"
                                                 title={text('اضغط لتعديل التاريخ', 'Click to change the date')}
@@ -756,13 +805,21 @@ export function PettyExpenses({
                                     <td className="px-3 py-2.5">{row.cost_center ? row.cost_center + ' · ' : ''}{categoryLabel(row.category)}</td>
                                     <td className="max-w-[320px] truncate px-3 py-2.5" title={row.notes ?? ''}>{row.notes ?? '—'}</td>
                                     <td className="px-3 py-2.5 text-[var(--ac-text-muted)]">{row.reference ?? '—'}</td>
-                                    <td className="px-3 py-2.5 font-bold"><Money value={row.amount} currency={row.currency} compact /></td>
+                                    <td className="px-3 py-2.5 font-bold">
+                                        <Money value={row.amount} currency={row.currency} compact />
+                                        {row.status === 'draft' ? (
+                                            <Link href={'/app/payments/' + row.id} className="mt-1 block w-fit rounded-md bg-amber-500/15 px-2 py-1 text-xs text-amber-800 underline dark:text-amber-300">
+                                                {statusText(row)} · {text('فتح السند', 'Open payment')}
+                                            </Link>
+                                        ) : <span className="mt-1 block text-[11px] font-normal text-[var(--ac-text-muted)]">{statusText(row)}</span>}
+                                    </td>
                                     {canCorrect && (
                                         <td className="px-3 py-2.5">
                                             <button
                                                 type="button"
                                                 aria-label={text('حذف', 'Delete')}
-                                                disabled={rowBusy}
+                                                hidden={row.status !== 'posted'}
+                                                disabled={rowBusy || row.status !== 'posted'}
                                                 className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 disabled:opacity-50"
                                                 onClick={() => void deleteRows([row.id])}
                                             >

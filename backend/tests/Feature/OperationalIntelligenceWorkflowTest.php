@@ -237,6 +237,130 @@ class OperationalIntelligenceWorkflowTest extends TestCase
             );
     }
 
+    public function test_owner_cash_payments_are_posted_once_without_a_second_approver(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Owner cash');
+        $this->actingInWorkspace($owner, $organization);
+        $this->postJson('/api/finance/petty-expenses', [
+            'movement_date' => '2026-04-16',
+            'entries' => [
+                ['category' => 'maintenance', 'amount' => 15000],
+                ['category' => 'maintenance', 'amount' => 21750],
+                ['category' => 'operating_expense', 'amount' => 15000, 'item' => 'نقل'],
+            ],
+        ])->assertCreated()->assertJsonPath('data.posted', 3)->assertJsonPath('data.awaiting_approval', 0);
+
+        $this->assertDatabaseMissing('approval_requests', ['organization_id' => $organization->id, 'category' => 'payment']);
+        $range = '?from=2026-04-16&to=2026-04-16';
+        $report = $this->getJson('/api/reports/cash-box'.$range)->assertOk()->json('data');
+        $this->assertEquals(51750, $report['outgoing']);
+        $this->assertEquals(-51750, $report['closing']);
+        $this->assertEquals(51750, $report['physical']['outgoing']);
+        $this->assertSame(0, $report['petty_drafts']['count']);
+        $rows = $this->getJson('/api/reports/cash-box/review'.$range)->assertOk()->json('data.statement.data');
+        $this->assertCount(3, $rows);
+        $this->assertSame('نقل', $rows[2]['party_name']);
+        $this->assertEquals(-51750, $rows[2]['running_balance']);
+    }
+
+    public function test_employee_cash_draft_goes_to_the_department_manager_and_posts_only_after_review(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Cash hierarchy');
+        $employee = User::factory()->create();
+        $manager = User::factory()->create();
+        $peer = User::factory()->create();
+        $this->attachCustomRole($organization, $employee, 'Cash operator', ['finance.cash.view', 'finance.cash.pay']);
+        foreach ([$manager, $peer] as $user) {
+            $organization->users()->attach($user->id, ['role' => 'manager']);
+        }
+        $staff = ['organization_id' => $organization->id, 'basis' => 'month', 'rate' => 100,
+            'currency' => 'ILS', 'started_on' => '2021-01-01', 'active' => true, 'created_at' => now(), 'updated_at' => now()];
+        $managerId = DB::table('staff_members')->insertGetId([...$staff, 'name' => 'Manager', 'user_id' => $manager->id]);
+        $department = DB::table('departments')->insertGetId(['organization_id' => $organization->id, 'name' => 'Factory', 'manager_id' => $managerId]);
+        DB::table('staff_members')->insert([...$staff, 'name' => 'Worker', 'user_id' => $employee->id, 'department_id' => $department]);
+
+        $this->actingInWorkspace($employee, $organization);
+        $id = $this->postJson('/api/quick-entry', ['rows' => [
+            ['type' => 'petty', 'date' => '2026-04-16', 'category' => 'maintenance', 'amount' => '5000'],
+        ]])->assertOk()->assertJsonPath('data.0.awaiting_approval', true)->assertJsonPath('data.0.paid', '0.0000')->json('data.0.movement_id');
+        $this->getJson('/api/finance/cash-movements?petty=1&direction=outgoing&status=draft')
+            ->assertOk()->assertJsonPath('summary.drafts', 1)->assertJsonPath('data.0.has_pending_approval', true);
+        $this->actingInWorkspace($owner, $organization);
+        $report = '/api/reports/cash-box?from=2026-04-16&to=2026-04-16';
+        $this->getJson($report)->assertOk()->assertJsonPath('data.petty_drafts.count', 1)
+            ->assertJsonPath('data.petty_drafts.total', 5000)->assertJsonPath('data.outgoing', 0);
+        $this->getJson('/api/reports/cash-box?from=2026-04-17&to=2026-04-17')
+            ->assertOk()->assertJsonPath('data.petty_drafts.count', 0);
+
+        $this->actingInWorkspace($peer, $organization);
+        $request = $this->getJson('/api/approval-requests?status=pending')->assertOk()
+            ->assertJsonPath('data.0.can_review', false)->json('data.0.id');
+        $this->patchJson("/api/approval-requests/{$request}", ['decision' => 'approved'])->assertForbidden();
+        $this->actingInWorkspace($manager, $organization);
+        $this->getJson('/api/approval-requests?status=pending')->assertOk()->assertJsonPath('data.0.can_review', true);
+        $this->patchJson("/api/approval-requests/{$request}", ['decision' => 'approved'])->assertOk();
+        $this->assertDatabaseHas('cash_movements', ['id' => $id, 'status' => 'draft']);
+        $this->actingInWorkspace($employee, $organization);
+        $this->postJson("/api/finance/cash-movements/{$id}/post")->assertOk();
+        $this->actingInWorkspace($owner, $organization);
+        $this->getJson($report)->assertOk()->assertJsonPath('data.petty_drafts.count', 0)->assertJsonPath('data.outgoing', 5000);
+    }
+
+    public function test_cash_managers_cannot_approve_their_own_or_peer_requests_and_admin_escalates_to_owner(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Cash escalation');
+        $manager = User::factory()->create();
+        $peer = User::factory()->create();
+        $admin = User::factory()->create();
+        $organization->users()->attach($manager->id, ['role' => 'manager']);
+        $organization->users()->attach($peer->id, ['role' => 'manager']);
+        $organization->users()->attach($admin->id, ['role' => 'admin']);
+
+        foreach ([[$manager, $admin], [$admin, $owner]] as [$requester, $supervisor]) {
+            $this->actingInWorkspace($requester, $organization);
+            $this->postJson('/api/finance/petty-expenses', [
+                'movement_date' => '2026-04-16', 'entries' => [['category' => 'maintenance', 'amount' => 15000]],
+            ])->assertCreated()->assertJsonPath('data.awaiting_approval', 1);
+            $request = $this->getJson('/api/approval-requests?status=pending')->assertOk()->json('data.0.id');
+            $path = "/api/approval-requests/{$request}";
+            $this->patchJson($path, ['decision' => 'approved'])->assertUnprocessable();
+            $this->actingInWorkspace($peer, $organization);
+            $this->patchJson($path, ['decision' => 'approved'])->assertForbidden();
+            $this->actingInWorkspace($supervisor, $organization);
+            $this->patchJson($path, ['decision' => 'approved'])->assertOk()->assertJsonPath('data.status', 'approved');
+        }
+    }
+
+    public function test_owner_finalizes_a_legacy_cash_draft_only_when_posting_and_custom_rules_still_apply(): void
+    {
+        [$owner, $organization] = $this->workspace('owner', 'Legacy cash');
+        $manager = User::factory()->create();
+        $organization->users()->attach($manager->id, ['role' => 'manager']);
+        $this->actingInWorkspace($manager, $organization);
+        $this->postJson('/api/finance/petty-expenses', [
+            'movement_date' => '2026-03-02', 'entries' => [['category' => 'maintenance', 'amount' => 6100]],
+        ])->assertCreated()->assertJsonPath('data.awaiting_approval', 1);
+        $request = DB::table('approval_requests')->where('organization_id', $organization->id)->first();
+
+        // Recreate a pre-upgrade owner request without changing its payment snapshot.
+        DB::table('cash_movements')->where('id', $request->subject_id)->update(['created_by' => $owner->id, 'updated_by' => $owner->id]);
+        DB::table('approval_requests')->where('id', $request->id)->update(['requested_by' => $owner->id]);
+        $this->actingInWorkspace($owner, $organization);
+        $this->getJson('/api/finance/cash-movements/'.$request->subject_id)->assertOk()->assertJsonPath('data.status', 'draft');
+        $this->postJson('/api/finance/cash-movements/'.$request->subject_id.'/post')->assertOk()->assertJsonPath('data.status', 'posted');
+        $this->assertDatabaseHas('approval_requests', ['id' => $request->id, 'reviewed_by' => $owner->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('approval_decisions', ['approval_request_id' => $request->id, 'reviewer_id' => $owner->id, 'decision' => 'approved']);
+
+        $this->postJson('/api/workspace-customization/approval-rules', [
+            'name' => 'Two cash reviewers', 'subject_type' => 'cash_movement', 'condition_field' => 'amount',
+            'operator' => 'gte', 'threshold' => '100', 'required_approvals' => 2, 'priority' => 10,
+        ])->assertCreated();
+        $this->postJson('/api/finance/petty-expenses', [
+            'movement_date' => '2026-03-03', 'entries' => [['category' => 'maintenance', 'amount' => 6500]],
+        ])->assertCreated()->assertJsonPath('data.posted', 0)->assertJsonPath('data.awaiting_approval', 1);
+        $this->assertDatabaseHas('approval_requests', ['organization_id' => $organization->id, 'required_approvals' => 2, 'status' => 'pending']);
+    }
+
     public function test_bank_transfer_payment_requires_second_person_approval(): void
     {
         [$owner, $organization] = $this->workspace(

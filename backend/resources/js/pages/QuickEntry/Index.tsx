@@ -125,6 +125,7 @@ type SaveResult = {
     message?: string;
     document_number?: string;
     movement_number?: string;
+    awaiting_approval?: boolean;
     merged?: boolean;
 };
 
@@ -1729,6 +1730,7 @@ export default function QuickEntry() {
             const failed = new Map<number, string>();
             const saved = new Set<number>();
             let merged = 0;
+            let pending = 0;
 
             for (let start = 0; start < ready.length; start += 100) {
                 const chunk = ready.slice(start, start + 100);
@@ -1742,6 +1744,7 @@ export default function QuickEntry() {
 
                     if (result.ok) {
                         saved.add(row.id);
+                        if (result.awaiting_approval) pending++;
                         merged += result.merged ? 1 : 0;
                     } else {
                         failed.set(row.id, result.message ?? text('تعذّر الحفظ', 'Could not save'));
@@ -1763,7 +1766,10 @@ export default function QuickEntry() {
             loadPettyItems();
             loadProgress();
             loadBalances();
-            setNotice(text(
+            setNotice((pending ? text(
+                'منها ' + pending + ' نثريات بانتظار الموافقة. لم تخصم من الصندوق بعد. ',
+                pending + ' petty expense(s) awaiting approval and not yet deducted. ',
+            ) : '') + text(
                 `تم حفظ ${saved.size} صف${merged ? ` (منها ${merged} ضُمّت لفاتورة اليوم)` : ''}${failed.size ? `، وتعذّر ${failed.size} (سبب الرفض مكتوب تحت كل صف أحمر)` : ''}${incomplete.length ? `، وبقي ${incomplete.length} ناقصاً لم يُحفظ (ما ينقصه مكتوب تحته)` : ''}. الصفوف التي لم تُحفظ بقيت كما أدخلتها.`,
                 `Saved ${saved.size} row(s)${merged ? ` (${merged} merged into the day's invoice)` : ''}${failed.size ? `, ${failed.size} rejected (the reason is written under each red row)` : ''}${incomplete.length ? `, ${incomplete.length} incomplete and not saved (what they lack is written under them)` : ''}. Rows that were not saved are kept as you typed them.`,
             ));

@@ -23,7 +23,7 @@ class CashBoxLedger
             ->whereNull('c.reversal_of_id')
             ->when($start, fn ($q) => $q->whereDate('c.movement_date', '>=', $start))
             ->whereDate('c.movement_date', '<=', $end), 'c.')
-            ->selectRaw("c.id, date(c.movement_date) as movement_day, 'cash' as source, c.number, coalesce(nullif(p.company_name, ''), p.name) as party_name, c.category, c.method, c.notes, case when c.direction = 'incoming' then c.amount else 0 end as incoming, case when c.direction = 'outgoing' then c.amount else 0 end as outgoing");
+            ->selectRaw("c.id, date(c.movement_date) as movement_day, 'cash' as source, c.number, coalesce(nullif(p.company_name, ''), p.name, case when c.party_id is null and c.direction = 'outgoing' then nullif(c.cost_center, '') end) as party_name, c.category, c.method, c.notes, case when c.direction = 'incoming' then c.amount else 0 end as incoming, case when c.direction = 'outgoing' then c.amount else 0 end as outgoing");
         $staff = DB::table('staff_entries as s')
             ->join('staff_members as m', 'm.id', '=', 's.staff_member_id')
             ->where('s.organization_id', $organization)
