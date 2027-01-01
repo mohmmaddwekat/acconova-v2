@@ -5,7 +5,7 @@ import { AccountingReview } from '@/pages/Reports/AccountingReview';
 import { useLocale } from '@/lib/i18n';
 import { changePercent, formatAmount, periodLabels, periodRange, reportRangeFromUrl, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
 import type { AppPageProps } from '@/types/app';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import {
     ArrowDownRight,
     ArrowRight,
@@ -67,7 +67,10 @@ export default function ReportsIndex() {
     const canTenders = allowed('finance.tenders.view');
 
     const initialRange = reportRangeFromUrl(usePage().url);
-    const [period, setPeriod] = useState<PeriodKey>(initialRange ? 'custom' : 'this_month');
+    const [period, setPeriod] = useState<PeriodKey>(initialRange ? readyPeriods.find(key => {
+        const preset = periodRange(key);
+        return preset.from === initialRange.from && preset.to === initialRange.to;
+    }) ?? 'custom' : 'this_month');
     const [range, setRange] = useState<PeriodRange>(() => initialRange ?? periodRange('this_month'));
     const [cash, setCash] = useState<{ today: number; closing: number; currency: string } | null>(null);
     const rangeQuery = '?from=' + range.from + '&to=' + range.to;
@@ -95,7 +98,12 @@ export default function ReportsIndex() {
         if (canCash) {
             requests.push(apiRequest<{ data: { today: number; closing: number; currency: string } }>('/api/reports/cash-box' + rangeQuery, { signal: controller.signal })
                 .then((response) => { if (!controller.signal.aborted) setCash(response.data); })
-                .catch(() => {}));
+                .catch((error) => {
+                    if (!controller.signal.aborted && error instanceof ApiError && error.status === 404) {
+                        setStatus(404);
+                        setFailed(true);
+                    }
+                }));
         }
 
         setLoading(true);
@@ -236,7 +244,7 @@ export default function ReportsIndex() {
                                 <button
                                     key={key}
                                     type="button"
-                                    onClick={() => { setPeriod(key); setRange(periodRange(key)); }}
+                                    onClick={() => { const dates = periodRange(key); window.location.assign('/app/reports?from=' + dates.from + '&to=' + dates.to); }}
                                     className={'h-9 rounded-full border px-4 text-xs font-semibold ' + (period === key ? 'border-[var(--ac-accent)] bg-[var(--ac-accent)] text-white' : 'border-[var(--ac-line)] bg-[var(--ac-surface)] text-[var(--ac-text)]')}
                                 >
                                     {periodLabels[key][ar ? 0 : 1]}
@@ -257,10 +265,10 @@ export default function ReportsIndex() {
                                 : status === 429 ? text('طلبات كثيرة. انتظر دقيقة قبل المحاولة.', 'Too many requests. Wait a minute before retrying.')
                                 : text('تعذّر تحميل ملخص الفترة.', 'Period summary unavailable.')}
                             {status > 0 && <bdi> (HTTP {status})</bdi>}
-                            <button type="button" className="mx-3 font-bold underline" onClick={() => setRetry(n => n + 1)}>{text('إعادة المحاولة', 'Retry')}</button>
+                            <button type="button" className="mx-3 font-bold underline" onClick={() => status === 404 ? window.location.replace('/app/reports' + rangeQuery) : setRetry(n => n + 1)}>{text('إعادة المحاولة', 'Retry')}</button>
                         </>}</div>}
 
-                        {canCash && <Link href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('رصيد التسويات المسجل اليوم', 'Recorded settlement balance today')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد نهاية الفترة: ', 'Period closing: ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash ? formatAmount(cash.today) + ' ' + cash.currency : '—'}</b></Link>}
+                        {canCash && <a href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('رصيد التسويات المسجل اليوم', 'Recorded settlement balance today')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد نهاية الفترة: ', 'Period closing: ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash ? formatAmount(cash.today) + ' ' + cash.currency : '—'}</b></a>}
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                             {cards.map((card) => {
                                 const Icon = card.icon;
@@ -288,7 +296,7 @@ export default function ReportsIndex() {
                                 );
 
                                 return card.href ? (
-                                    <Link key={card.label} href={card.href + rangeQuery} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)] transition hover:border-[var(--ac-line-strong)]">{body}</Link>
+                                    <a key={card.label} href={card.href + rangeQuery} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)] transition hover:border-[var(--ac-line-strong)]">{body}</a>
                                 ) : (
                                     <div key={card.label} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">{body}</div>
                                 );
@@ -296,10 +304,10 @@ export default function ReportsIndex() {
                         </div>
 
                         {overview && overview.lines_without_cost > 0 && (
-                            <Link href={'/app/reports/income-statement' + rangeQuery} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+                            <a href={'/app/reports/income-statement' + rangeQuery} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
                                 <span>{text('صافي الربح غير مكتمل. عدد بنود المبيعات بلا تكلفة موثّقة', 'Net profit unavailable. Sales lines missing cost')} · <b>{overview.lines_without_cost}</b></span>
                                 <span className="font-bold underline">{text('راجع الفواتير والتكاليف', 'Review invoices and costs')}</span>
-                            </Link>
+                            </a>
                         )}
                         {checkedRange === rangeQuery && <FinancialActions key={retry} query={rangeQuery} overview={overview} cash={canCash} forecast={canLegacyCombined}
                             advisor={allowed('ai.assistant.use') && allowed('ai.business_data.use')}
@@ -311,10 +319,10 @@ export default function ReportsIndex() {
                                 { label: text('عليّ لهم (ذمم الموردين)', 'I owe (suppliers)'), value: overview?.today.payables, href: '/app/reports/ap-aging', visible: canPurchases },
                                 { label: text('قيمة المخزون', 'Stock value'), value: overview?.today.stock_value, href: '/app/inventory/intelligence', visible: true },
                             ].filter((item) => item.visible).map((item) => (
-                                <Link key={item.label} href={item.href} className="flex items-center justify-between rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-3 text-sm hover:border-[var(--ac-line-strong)]">
+                                <a key={item.label} href={item.href} className="flex items-center justify-between rounded-[16px] border border-[var(--ac-line)] bg-[var(--ac-surface)] px-4 py-3 text-sm hover:border-[var(--ac-line-strong)]">
                                     <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{item.label}<span className="ms-2 font-normal">{text('الآن', 'now')}</span></span>
                                     <b className="tabular-nums" dir="ltr">{item.value === undefined || loading ? '…' : formatAmount(item.value)} <span className="text-[10px] font-semibold text-[var(--ac-text-muted)]">{currency}</span></b>
-                                </Link>
+                                </a>
                             ))}
                         </div>
                     </section>
@@ -338,13 +346,13 @@ export default function ReportsIndex() {
                                 <ul className="divide-y divide-[var(--ac-line)]">
                                     {links.map((link) => (
                                         <li key={link.title}>
-                                            <Link href={['/app/reports/actual-cash-flow', '/app/reports/stocktake', '/app/reports/ledger-income-statement', '/app/reports/balance-sheet', '/app/reports/trial-balance', '/app/reports/ledger-reconciliation', '/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/petty-expenses', '/app/reports/production', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
+                                            <a href={['/app/reports/actual-cash-flow', '/app/reports/stocktake', '/app/reports/ledger-income-statement', '/app/reports/balance-sheet', '/app/reports/trial-balance', '/app/reports/ledger-reconciliation', '/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/petty-expenses', '/app/reports/production', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
                                                 <span className="min-w-0">
                                                     <span className="block text-sm font-semibold text-[var(--ac-text)] group-hover:text-[var(--ac-accent)]">{link.title}</span>
                                                     <span className="block text-xs text-[var(--ac-text-muted)]">{link.question}</span>
                                                 </span>
                                                 <ArrowRight size={14} className={'shrink-0 text-[var(--ac-text-muted)] ' + (ar ? 'rotate-180' : '')} />
-                                            </Link>
+                                            </a>
                                         </li>
                                     ))}
                                 </ul>
@@ -372,10 +380,10 @@ export default function ReportsIndex() {
                                     <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{tool.description}</p>
                                 </a>
                             ) : (
-                                <Link key={tool.href} href={tool.href} className="rounded-[14px] border border-[var(--ac-line)] p-3 hover:bg-[var(--ac-surface-soft)]">
+                                <a key={tool.href} href={tool.href} className="rounded-[14px] border border-[var(--ac-line)] p-3 hover:bg-[var(--ac-surface-soft)]">
                                     <div className="flex items-center gap-2 text-sm font-bold"><Icon size={15} className="text-[var(--ac-accent)]" />{tool.title}</div>
                                     <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{tool.description}</p>
-                                </Link>
+                                </a>
                             );
                         })}
                     </div>
