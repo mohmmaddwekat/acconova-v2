@@ -818,6 +818,22 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseMissing('ledger_lines', ['account_code' => '4100']);
     }
 
+    public function test_overview_keeps_partial_profit_separate_from_period_totals(): void
+    {
+        $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 0, 'tax_rate' => 0]);
+        $this->sale($product, 'S-1', 'issued', '2026-04-05', 100, 10, 0);
+        $this->sale($product, 'S-2', 'issued', '2026-05-05', 100, 10, 12);
+        $this->getJson('/api/reports/overview?from=2026-04-01&to=2026-05-31')->assertOk()
+            ->assertJsonPath('data.period.net_profit.value', null)
+            ->assertJsonPath('data.profit_preview.kind', 'partial')
+            ->assertJsonPath('data.profit_preview.complete', 1)
+            ->assertJsonPath('data.profit_preview.total', 2)
+            ->assertJsonPath('data.profit_preview.net', -20);
+        $this->getJson('/api/reports/overview?from=2026-04-01&to=2026-04-30')->assertOk()
+            ->assertJsonPath('data.profit_preview', null);
+    }
+
     public function test_cost_suggestions_distinguish_recipe_history_and_incompatible_units(): void
     {
         $this->signIn();
@@ -880,6 +896,9 @@ class ReportOverviewTest extends TestCase
         $this->getJson('/api/reports/overview'.$range)->assertOk()
             ->assertJsonPath('data.period.revenue.value', 200)
             ->assertJsonPath('data.lines_without_cost', 1)
+            ->assertJsonPath('data.profit_preview.kind', 'estimate')
+            ->assertJsonPath('data.profit_preview.net', 100)
+            ->assertJsonPath('data.profit_preview.gross', 100)
             ->assertJsonPath('data.period.net_profit.value', null);
         $this->getJson('/api/reports/comparison'.$range)->assertOk()
             ->assertJsonFragment(['key' => 'net_profit', 'value' => null, 'previous' => 0]);

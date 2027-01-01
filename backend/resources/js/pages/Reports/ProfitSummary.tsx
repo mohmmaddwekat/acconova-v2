@@ -7,6 +7,7 @@ export function ProfitSummary({ data, ar }: { data: Statement; ar: boolean }) {
     const monthName = (key: string): string => new Intl.DateTimeFormat(ar ? 'ar' : 'en', { month: 'short', year: '2-digit' }).format(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1));
     const { totals, currency, estimate, months } = data;
     const t = (arabic: string, english: string) => ar ? arabic : english;
+    const [manual, setManual] = useState(false);
     const [prices, setPrices] = useState(() => estimate?.items.map(item => String(item.price ?? '')) ?? []);
     function sourceLabel(item: NonNullable<Statement['estimate']>['items'][number]) {
         switch (item.source) {
@@ -66,21 +67,23 @@ export function ProfitSummary({ data, ar }: { data: Statement; ar: boolean }) {
                     {missing ? t(`مراجعة مصادر التكلفة · تعذّر تقدير ${missing} من ${prices.length}`, `Review cost sources · ${missing} of ${prices.length} unresolved`)
                         : t('مراجعة التكاليف التقديرية', 'Review estimated costs')}
                 </summary>
-                <p>{t('أدخل تكلفة المواد للوحدة دون الأجور والمصاريف. قد تكون الأسعار المقترحة من فترة لاحقة. التعديل مؤقت ولا يُحفظ في الفواتير أو ملف التصدير.', 'Enter materials per unit excluding wages and overhead. Suggestions may use later prices. Edits are temporary and excluded from invoices and exports.')}</p>
-                <button type="button" className="text-xs font-bold text-[var(--ac-accent)] underline print:hidden" onClick={() => setPrices(estimate.items.map(item => String(item.price ?? '')))}>{t('استعادة القيم المقترحة', 'Restore suggested costs')}</button>
+                <p>{t('يعرض النظام مصدر التكلفة أو سبب غيابها لكل بند. يمكنك تجربة تكلفة مؤقتة دون تعديل الفواتير أو التقارير الأخرى.', 'Each line shows its cost source or why it is missing. Manual estimates do not affect invoices or other reports.')}</p>
+                <button type="button" aria-expanded={manual} className="me-4 text-sm font-bold text-[var(--ac-accent)] underline print:hidden" onClick={() => setManual(!manual)}>{manual ? t('إخفاء الحقول', 'Hide inputs') : t('تجربة تكلفة يدوية', 'Try manual costs')}</button>
+                {manual && <p>{t('أدخل تكلفة المواد للوحدة دون الأجور والمصاريف.', 'Enter materials per unit excluding wages and overhead.')}</p>}
+                {manual && <button type="button" className="text-xs font-bold text-[var(--ac-accent)] underline print:hidden" onClick={() => setPrices(estimate.items.map(item => String(item.price ?? '')))}>{t('استعادة القيم المقترحة', 'Restore suggested costs')}</button>}
                 {estimate.items.map((item, i) => (
                     <label key={i} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-2">
                         <span><bdi>{item.month}</bdi> · <bdi>{item.number}</bdi> · {item.name} · <bdi>{item.quantity} {item.unit}</bdi>
                             <small className="block text-sm">{prices[i] && prices[i] !== String(item.price ?? '') ? t('تقدير يدوي مؤقت', 'Temporary manual estimate') : sourceLabel(item)}</small>
                         </span>
                         {Number(prices[i]) > 0 && Number.isFinite(Number(prices[i])) && <span>{t('تكلفة البند', 'Line cost')} {amount(Number(prices[i]) * item.quantity)}</span>}
-                        <span>{ar ? 'تكلفة الوحدة' : 'Unit cost'} ({currency}) <input type="number" min="0" step="any" dir="ltr"
+                        {manual ? <span>{ar ? 'تكلفة الوحدة' : 'Unit cost'} ({currency}) <input type="number" min="0" step="any" dir="ltr"
                             className="w-32 rounded-lg border border-[var(--ac-line)] bg-transparent p-2"
                             value={prices[i]} onChange={event => {
                                 const next = [...prices];
                                 next[i] = event.target.value;
                                 setPrices(next);
-                            }} /></span>
+                            }} /></span> : Number(prices[i]) > 0 && <span>{t('تكلفة الوحدة', 'Unit cost')} {amount(Number(prices[i]))}</span>}
                     </label>
                 ))}
             </details>}
