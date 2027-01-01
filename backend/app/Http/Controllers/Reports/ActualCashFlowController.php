@@ -55,6 +55,8 @@ final class ActualCashFlowController extends Controller
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:today'],
             'currency' => ['nullable', 'regex:/^[A-Z]{3}$/'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:1000000'],
+            'category' => ['nullable', 'string', 'max:120'],
             'branch' => ['nullable', 'string', 'max:120'],
         ]);
     }

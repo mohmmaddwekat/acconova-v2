@@ -7,6 +7,7 @@ use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * The monthly income statement: what was sold, what the goods cost, what running the business cost, what is left.
@@ -57,12 +58,16 @@ class IncomeStatementService
         $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency();
         $months = [];
         $missingCosts = 0;
+        $gaps = [];
+        $knownCost = 0.0;
 
         for ($month = $from->startOfMonth(); $month->lte($to); $month = $month->addMonth()) {
             $months[$month->format('Y-m')] = $this->emptyMonth();
         }
 
-        $lines = [...$this->saleLines($from, $to), ...$this->returnedLines($from, $to)];
+        $postedReturns = $this->returnedLines($from, $to);
+        $returns = $postedReturns ?? [];
+        $lines = [...$this->saleLines($from, $to), ...$returns];
         $costs = $this->materialCosts($lines);
 
         foreach ($lines as $line) {
@@ -76,9 +81,15 @@ class IncomeStatementService
             $unitCost = $this->unitCost($line, $costs);
             if ($unitCost === null && $line['missing_cost_count'] > 0) {
                 $missingCosts += $line['missing_cost_count'];
+                $gaps[] = $line;
                 $months[$key]['cost_of_goods'] = null;
-            } elseif ($months[$key]['cost_of_goods'] !== null) {
-                $months[$key]['cost_of_goods'] += $unitCost === null ? $line['snapshot_cost'] : $unitCost * $line['quantity'];
+
+                continue;
+            }
+            $cost = $unitCost === null ? $line['snapshot_cost'] : $unitCost * $line['quantity'];
+            $knownCost += $cost;
+            if ($months[$key]['cost_of_goods'] !== null) {
+                $months[$key]['cost_of_goods'] += $cost;
             }
         }
 
@@ -89,6 +100,16 @@ class IncomeStatementService
 
             $months[$row->month]['expenses'][$row->category] = round((float) $row->total, 2);
             $months[$row->month]['expenses_total'] += (float) $row->total;
+        }
+
+        $depreciation = DB::table('ledger_entries as e')->join('ledger_lines as l', 'l.entry_id', '=', 'e.id')
+            ->where('e.organization_id', $this->tenant->id())->where('e.currency', $currency)
+            ->where('e.source_type', 'depreciation')->where('l.account_code', '5100')
+            ->where('e.entry_date', '>=', $from->toDateString())->where('e.entry_date', '<', $to->addDay()->toDateString())
+            ->selectRaw('substr(e.entry_date, 1, 7) as month, sum(l.debit - l.credit) as amount')->groupBy('month')->get();
+        foreach ($depreciation as $item) {
+            $months[$item->month]['expenses']['depreciation'] = (float) $item->amount;
+            $months[$item->month]['expenses_total'] += (float) $item->amount;
         }
 
         $otherAdjustments = ['customer_extra' => 0.0, 'supplier_discount' => 0.0, 'supplier_extra' => 0.0];
@@ -142,7 +163,10 @@ class IncomeStatementService
             'to' => $to->toDateString(),
             'months' => $months,
             'totals' => $this->rounded($totals),
+            'estimate' => $gaps ? $this->profitEstimate($gaps, $knownCost, $totals) : null,
             'notes' => [
+                'returns' => round(-array_sum(array_column($returns, 'revenue')), 2),
+                'return_posting_available' => $postedReturns !== null,
                 'other_adjustments' => array_map(fn (float $amount): float => round($amount, 2), $otherAdjustments),
                 'lines_without_cost' => $missingCosts,
             ],
@@ -173,6 +197,8 @@ class IncomeStatementService
             ->where('d.issue_date', '<', $to->addDay()->toDateString());
 
         $rows = $query
+            ->selectRaw('d.id as invoice_id')
+            ->groupBy('d.id')
             ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, coalesce(d.party_id, 0) as party_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost, l.unit_snapshot as unit_snapshot, sum(case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then 1 else 0 end) as missing_cost_count')
             ->groupBy('month', 'product_id', 'party_id', 'unit_snapshot')
             ->get()
@@ -180,6 +206,7 @@ class IncomeStatementService
                 'month' => (string) $row->month,
                 'product_id' => (int) $row->product_id,
                 'party_id' => (int) $row->party_id,
+                'invoice_id' => (int) $row->invoice_id,
                 'revenue' => (float) $row->revenue,
                 'quantity' => (float) $row->quantity,
                 'snapshot_cost' => (float) $row->snapshot_cost,
@@ -188,13 +215,25 @@ class IncomeStatementService
             ])
             ->all();
 
-        $rows = [...$rows, ...$this->returnedLines($from, $to)];
+        $rows = [...$rows, ...($this->returnedLines($from, $to) ?? [])];
+        $orders = collect();
+        if ($dimension === 'order') {
+            $orders = DB::table('trade_document_conversions as c')->join('trade_documents as o', 'o.id', '=', 'c.trade_document_id')
+                ->where('c.organization_id', $this->tenant->id())->where('o.organization_id', $this->tenant->id())
+                ->where('o.kind', 'sales_order')->whereIntegerInRaw('c.financial_document_id', array_column($rows, 'invoice_id'))
+                ->get(['o.id', 'o.number', 'c.financial_document_id'])->keyBy('financial_document_id');
+            $rows = array_filter($rows, fn ($row) => $orders->has($row['invoice_id']));
+        }
         $unitCosts = $this->materialCosts($rows);
         $grouped = [];
         $withoutCost = 0;
 
         foreach ($rows as $row) {
-            $key = $byCustomer ? $row['party_id'] : $row['product_id'];
+            $key = match ($dimension) {
+                'customer' => $row['party_id'],
+                'order' => $orders[$row['invoice_id']]->id,
+                default => $row['product_id'],
+            };
             $unitCost = $this->unitCost($row, $unitCosts);
             $missing = $unitCost === null && $row['missing_cost_count'] > 0;
             $cost = $missing ? null : ($unitCost !== null ? $unitCost * $row['quantity'] : $row['snapshot_cost']);
@@ -202,7 +241,10 @@ class IncomeStatementService
                 $withoutCost += $row['missing_cost_count'];
             }
 
-            $grouped[$key] ??= ['id' => $key, 'quantity' => 0.0, 'units' => [], 'revenue' => 0.0, 'cost' => 0.0, 'discounts' => 0.0];
+            $fullUnit = $unitCost === null ? null : ($unitCosts['full'][$row['month']][$row['product_id']] ?? null);
+            $grouped[$key] ??= ['id' => $key, 'production_cost' => 0.0, 'quantity' => 0.0, 'units' => [], 'revenue' => 0.0, 'cost' => 0.0, 'discounts' => 0.0];
+            $grouped[$key]['production_cost'] = $fullUnit === null || $grouped[$key]['production_cost'] === null
+                ? null : $grouped[$key]['production_cost'] + $fullUnit * $row['quantity'];
             $grouped[$key]['quantity'] += $row['quantity'];
             $grouped[$key]['units'][$row['unit']] = true;
             $grouped[$key]['revenue'] += $row['revenue'];
@@ -234,6 +276,9 @@ class IncomeStatementService
                 ->mapWithKeys(fn ($party): array => [(int) $party->id => $party->company_name ?: $party->name])
             : DB::table('products')->where('organization_id', $this->tenant->id())->whereIn('id', array_keys($grouped))->pluck('name', 'id');
 
+        if ($dimension === 'order') {
+            $names = $orders->pluck('number', 'id');
+        }
         $totals = ['quantity' => null, 'revenue' => 0.0, 'cost' => 0.0, 'discounts' => 0.0, 'profit' => 0.0];
         $result = [];
 
@@ -245,7 +290,7 @@ class IncomeStatementService
             }
 
             $totals['profit'] = $totals['profit'] === null || $profit === null ? null : $totals['profit'] + $profit;
-            $unit = ! $byCustomer && count($row['units']) === 1 ? (string) array_key_first($row['units']) : '';
+            $unit = $dimension === 'product' && count($row['units']) === 1 ? (string) array_key_first($row['units']) : '';
             $result[] = [
                 'id' => $key,
                 'name' => (string) ($names[$key] ?? ''),
@@ -254,6 +299,8 @@ class IncomeStatementService
                 'revenue' => round($row['revenue'], 2),
                 'discounts' => round($row['discounts'], 2),
                 'cost' => $row['cost'] === null ? null : round($row['cost'], 2),
+                'production_cost' => $row['production_cost'] === null ? null : round($row['production_cost'], 2),
+                'production_profit' => $row['production_cost'] === null ? null : round($row['revenue'] - $row['discounts'] - $row['production_cost'], 2),
                 'profit' => $profit === null ? null : round($profit, 2),
                 'margin' => $profit !== null && $row['revenue'] > 0 ? round($profit / $row['revenue'] * 100, 1) : null,
             ];
@@ -300,31 +347,10 @@ class IncomeStatementService
     }
 
     /**
-     * Returned items reduce net revenue and cost in the month they were posted.
+     * Sale lines of the range, one row per month and product.
      *
      * @return list<array{month: string, product_id: int, revenue: float, quantity: float, snapshot_cost: float}>
      */
-    private function returnedLines(CarbonImmutable $from, CarbonImmutable $to): array
-    {
-        $returns = DB::table('return_requests')->where('organization_id', $this->tenant->id())
-            ->where('kind', 'sale_return')->where('status', 'completed')
-            ->whereBetween('posted_on', [$from->toDateString(), $to->toDateString()])->get();
-        $lines = [];
-        foreach ($returns as $return) {
-            foreach (json_decode($return->items, true, flags: JSON_THROW_ON_ERROR) as $item) {
-                $lines[] = [
-                    'month' => substr($return->posted_on, 0, 7), 'party_id' => (int) $return->party_id,
-                    'product_id' => (int) $item['product_id'], 'unit' => (string) $item['unit'],
-                    'revenue' => (float) $item['tax'] - (float) $item['amount'], 'quantity' => -(float) $item['quantity'],
-                    'snapshot_cost' => -(float) $item['quantity'] * (float) $item['cost'],
-                    'missing_cost_count' => (float) $item['cost'] <= 0 ? 1 : 0,
-                ];
-            }
-        }
-
-        return $lines;
-    }
-
     private function saleLines(CarbonImmutable $from, CarbonImmutable $to): array
     {
         return DB::table('financial_document_lines as l')
@@ -335,9 +361,13 @@ class IncomeStatementService
             ->where('d.issue_date', '>=', $from->toDateString())
             ->where('d.issue_date', '<', $to->addDay()->toDateString())
             ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost, l.unit_snapshot as unit_snapshot, sum(case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then 1 else 0 end) as missing_cost_count')
-            ->groupBy('month', 'product_id', 'unit_snapshot')
+            // Keep unresolved lines separate even when another invoice has a known cost.
+            ->selectRaw('case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then l.id end as gap_id, max(d.number) as invoice_number, max(l.description) as description')
+            ->groupBy('month', 'product_id', 'unit_snapshot', 'gap_id')
             ->get()
             ->map(fn ($row): array => [
+                'number' => $row->invoice_number,
+                'description' => $row->description,
                 'month' => (string) $row->month,
                 'product_id' => (int) $row->product_id,
                 'revenue' => (float) $row->revenue,
@@ -347,6 +377,64 @@ class IncomeStatementService
                 'missing_cost_count' => (int) $row->missing_cost_count,
             ])
             ->all();
+    }
+
+    private function returnedLines(CarbonImmutable $from, CarbonImmutable $to): ?array
+    {
+        // Older installations have requests only, without an accounting posting date.
+        if (! Schema::hasColumn('return_requests', 'posted_on')) {
+            return null;
+        }
+        $returns = DB::table('return_requests')->where('organization_id', $this->tenant->id())
+            ->where('kind', 'sale_return')->where('status', 'completed')
+            ->whereBetween('posted_on', [$from->toDateString(), $to->toDateString()])->get();
+        $lines = [];
+        foreach ($returns as $return) {
+            foreach (json_decode($return->items, true, flags: JSON_THROW_ON_ERROR) as $item) {
+                $lines[] = [
+                    'invoice_id' => (int) $return->financial_document_id,
+                    'number' => 'R-'.$return->id, 'month' => substr($return->posted_on, 0, 7),
+                    'party_id' => (int) $return->party_id, 'product_id' => (int) $item['product_id'],
+                    'unit' => (string) $item['unit'], 'quantity' => -(float) $item['quantity'],
+                    'revenue' => (float) $item['tax'] - (float) $item['amount'],
+                    'snapshot_cost' => -(float) $item['quantity'] * (float) $item['cost'],
+                    'missing_cost_count' => (float) $item['cost'] <= 0 ? 1 : 0,
+                ];
+            }
+        }
+
+        return $lines;
+    }
+
+    private function profitEstimate(array $gaps, float $knownCost, array $totals): array
+    {
+        $products = DB::table('products')->where('organization_id', $this->tenant->id())
+            ->whereIn('id', array_unique(array_column($gaps, 'product_id')))
+            ->get(['id', 'unit', 'name', 'cost_price'])->keyBy('id');
+        $periods = ProductionCostPeriod::query()->whereIn('product_id', $products->keys())
+            ->orderBy('period')->get()->groupBy('product_id');
+        $items = [];
+        foreach ($gaps as $gap) {
+            $product = $products->get($gap['product_id']);
+            $unit = $gap['unit'] ?: ($product->unit ?? '');
+            $history = $periods->get($gap['product_id']);
+            $period = $history?->first(fn ($row) => $row->material_unit_cost > 0);
+            // Factory product prices can include payroll and utilities already expensed.
+            $candidate = $history ? $period?->material_unit_cost : $product?->cost_price;
+            $price = $product && $unit === $product->unit && $candidate > 0 ? (float) $candidate : null;
+            $items[] = [
+                'material_period' => $price ? $period?->period->format('Y-m') : null,
+                'month' => $gap['month'], 'number' => $gap['number'] ?? null,
+                'name' => $gap['description'] ?? $product->name ?? '',
+                'quantity' => $gap['quantity'], 'unit' => $unit, 'price' => $price,
+            ];
+        }
+
+        return [
+            'items' => $items,
+            'before_missing_costs' => $totals['revenue'] - $totals['sales_discounts']
+                - $knownCost - $totals['expenses_total'] - $totals['wages'],
+        ];
     }
 
     /**
@@ -365,10 +453,13 @@ class IncomeStatementService
             return [];
         }
 
-        $periods = [];
+        $periods = $production = $full = [];
 
         foreach (ProductionCostPeriod::query()->whereIn('product_id', $productIds)->orderBy('period')->get() as $period) {
             if ((float) $period->material_unit_cost > 0) {
+                if ((float) $period->unit_cost >= (float) $period->material_unit_cost) {
+                    $production[$period->product_id][$period->period->format('Y-m')] = (float) $period->unit_cost;
+                }
                 $periods[(int) $period->product_id][substr($period->period->toDateString(), 0, 7)] = (float) $period->material_unit_cost;
             }
         }
@@ -388,11 +479,12 @@ class IncomeStatementService
             }
             $chosen = max($earlier);
 
+            $full[$line['month']][$line['product_id']] = $production[$line['product_id']][$chosen] ?? null;
             $costs[$line['month']][$line['product_id']] = $available[$chosen];
         }
 
         // The production-period cost is per product unit, not per arbitrary invoice unit.
-        return ['periods' => $costs, 'units' => DB::table('products')->where('organization_id', $this->tenant->id())->whereIn('id', $productIds)->pluck('unit', 'id')->all()];
+        return ['periods' => $costs, 'full' => $full, 'units' => DB::table('products')->where('organization_id', $this->tenant->id())->whereIn('id', $productIds)->pluck('unit', 'id')->all()];
     }
 
     private function unitCost(array $line, array $costs): ?float

@@ -8,6 +8,9 @@ import { usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 type Forecast = {
+    daily: Record<string, number>;
+    required_opening: number;
+    lowest_date: string | null;
     from: string;
     to: string;
     weeks: Array<{ from: string; to: string; in: number; out: number; net: number; cumulative: number }>;
@@ -20,6 +23,8 @@ export default function CashForecastReport() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
     const currency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
+    const [opening, setOpening] = useState('');
+    const [reserve, setReserve] = useState('0');
     const [weeks, setWeeks] = useState(8);
     const [data, setData] = useState<Forecast | null>(null);
     const [loading, setLoading] = useState(true);
@@ -28,11 +33,12 @@ export default function CashForecastReport() {
     useEffect(() => {
         const controller = new AbortController();
 
+        setData(null);
         setLoading(true);
         setError('');
 
         apiRequest<{ data: Forecast }>('/api/reports/cash-forecast?weeks=' + weeks, { signal: controller.signal })
-            .then((response) => setData(response.data))
+            .then((response) => { if (!controller.signal.aborted) setData(response.data); })
             .catch(() => {
                 if (! controller.signal.aborted) {
                     setError(text('تعذّر تحميل التوقع.', 'The forecast could not be loaded.'));
@@ -48,6 +54,9 @@ export default function CashForecastReport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [weeks]);
 
+    const known = opening !== '' && reserve !== '' && Number(reserve) >= 0;
+    const headroom = Math.round((Number(opening) - Number(reserve)) * 100);
+    const breach = !known || !data ? null : headroom < 0 ? data.from : Object.entries(data.daily).find(([, net]) => headroom + Math.round(net * 100) < 0)?.[0];
     const widest = Math.max(1, ...(data?.weeks ?? []).flatMap((week) => [week.in, week.out]));
     const kindName = (kind: string): string => kind === 'cheque' ? text('شيك', 'Cheque') : kind === 'invoice' ? text('فاتورة', 'Invoice') : kind === 'payroll' ? text('رواتب', 'Payroll') : text('دفعة متكررة', 'Repeating');
     const label = (item: Forecast['items'][number]): string => (item.kind === 'payroll' ? text('رواتب متوقعة (متوسط آخر 3 أشهر)', 'Expected wages (average of the last 3 months)') : item.label);
@@ -72,6 +81,19 @@ export default function CashForecastReport() {
 
             {data && (
                 <>
+                    <section className="my-4 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-sm">
+                        <h2 className="font-bold">{text('الإنذار المبكر للسيولة', 'Liquidity warning')}</h2>
+                        <p className="my-2">{text('أقل رصيد بداية لتغطية صافي الاستحقاقات اليومية المجدولة', 'Opening funds needed to cover scheduled daily net flows')} · <bdi>{formatAmount(data.required_opening)} {currency}</bdi> {data.lowest_date && <bdi>{data.lowest_date}</bdi>}</p>
+                        <div className="flex flex-wrap gap-4">
+                            <label>{text('المتاح قبل حركات اليوم', 'Available before today’s flows')} <input type="number" step="0.01" className="w-32 rounded-lg border border-[var(--ac-line)] bg-transparent p-2" value={opening} onChange={e => setOpening(e.target.value)} /></label>
+                            <label>{text('الاحتياطي المطلوب', 'Minimum reserve')} <input min="0" type="number" step="0.01" className="w-32 rounded-lg border border-[var(--ac-line)] bg-transparent p-2" value={reserve} onChange={e => setReserve(e.target.value)} /></label>
+                        </div>
+                        <p role="status" className={'mt-3 font-bold ' + (breach ? 'text-red-600' : '')}>
+                            {!known ? text('أدخل الرصيد والاحتياطي لمعرفة موعد العجز المحتمل.', 'Enter your balance and reserve to check for shortfalls.')
+                                : breach ? <>{text('أول عجز متوقّع عن الاحتياطي', 'First projected reserve breach')} <bdi>{breach}</bdi> · {text('أقصى عجز', 'Largest shortfall')} <bdi>{formatAmount(data.required_opening - headroom / 100)} {currency}</bdi></>
+                                : text('الرصيد يغطي الاستحقاقات المجدولة والاحتياطي.', 'Projected balances cover scheduled flows and the reserve.')}
+                        </p>
+                    </section>
                     <StatGrid>
                         <StatCard label={text('سيدخل', 'Coming in')} value={formatAmount(data.totals.in)} currency={currency} tone="text-emerald-700" />
                         <StatCard label={text('سيخرج', 'Going out')} value={formatAmount(data.totals.out)} currency={currency} tone="text-red-700" />

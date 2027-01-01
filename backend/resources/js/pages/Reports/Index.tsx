@@ -1,5 +1,7 @@
 import { apiRequest, ApiError } from '@/lib/http';
 import { AppShell } from '@/layouts/AppShell';
+import { FinancialActions } from './FinancialActions';
+import { AccountingReview } from '@/pages/Reports/AccountingReview';
 import { useLocale } from '@/lib/i18n';
 import { changePercent, formatAmount, periodLabels, periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
 import type { AppPageProps } from '@/types/app';
@@ -31,6 +33,7 @@ import { useEffect, useState } from 'react';
 type Figure = { value: number | null; previous: number | null };
 
 type Overview = {
+    lines_without_cost: number;
     currency: string;
     from: string;
     to: string;
@@ -55,6 +58,7 @@ export default function ReportsIndex() {
     const allowed = (permission: string): boolean => (permissions ? permissions.includes(permission) : builtInAccess);
 
     const canViewReports = allowed('reports.view');
+    const canReview = canViewReports && allowed('reports.ledger_activity.view');
     const canSales = allowed('finance.sales.view');
     const canPurchases = allowed('finance.purchases.view');
     const canCash = allowed('finance.cash.view');
@@ -121,7 +125,7 @@ export default function ReportsIndex() {
             icon: TrendingUp,
             links: [
                 { title: text('قائمة الدخل الشهرية', 'Monthly income statement'), question: text('كم ربحت شهراً بشهر؟', 'How much did I make, month by month?'), href: '/app/reports/income-statement', visible: canLegacyCombined },
-                { title: text('ربحية المنتجات والعملاء', 'Profit by product and customer'), question: text('أي منتج وأي عميل يربّحني أكثر؟', 'Which product and customer earn me the most?'), href: '/app/reports/profitability', visible: canLegacyCombined },
+                { title: text('ربحية المنتجات والعملاء والطلبيات', 'Product, customer and order profitability'), question: text('أي منتج وأي عميل يربّحني أكثر؟', 'Which product and customer earn me the most?'), href: '/app/reports/profitability', visible: canLegacyCombined },
                 { title: text('ما أبيعه بخسارة', 'What I sell at a loss'), question: text('أي منتج أو عميل يخسّرني؟', 'Which product or customer loses me money?'), href: '/app/reports/profitability', visible: canLegacyCombined },
                 { title: text('مقارنة الفترات', 'Period comparison'), question: text('هل أنا أحسن من الشهر الماضي أو من السنة الماضية؟', 'Am I doing better than last month or last year?'), href: '/app/reports/comparison', visible: canLegacyCombined },
             ],
@@ -144,13 +148,13 @@ export default function ReportsIndex() {
                 { title: text('لمن عليّ؟', 'Whom do I owe?'), question: text('ما عليك للموردين مرتباً بعمره، وما الأولى بالدفع', 'What you owe suppliers by age, and what to pay first'), href: '/app/reports/ap-aging', visible: canSales && canPurchases && canCash },
                 { title: text('من يدفع في موعده؟', 'Who pays on time?'), question: text('كم يوماً يستغرق كل عميل ليدفع؟', 'How many days does each customer take to pay?'), href: '/app/reports/payment-behavior', visible: canSales },
                 { title: text('التحصيل ووعود الدفع', 'Collections and promises'), question: text('من وعد بالدفع ومن تأخّر؟', 'Who promised to pay, and who is late?'), href: '/app/finance/collections', visible: canSales },
-                { title: text('إقفال الشهر', 'Month-end close'), question: text('راجع الشهر ثم أقفله، وإعادة فتحه تحتاج صلاحية وسبباً', 'Review the month and close it; reopening needs permission and a reason'), href: '/app/reports/month-close', visible: canViewReports },
-                { title: text('قائمة الدخل من الأستاذ', 'Income statement from the ledger'), question: text('الأرباح كما يراها دفتر الأستاذ، ومن كل بند إلى فواتيره ودفعاته', 'Profit as the ledger sees it, and from each line down to its invoices and payments'), href: '/app/reports/ledger-income-statement', visible: canViewReports },
-                { title: text('الميزانية', 'Balance sheet'), question: text('ماذا تملك وماذا عليك، مع الأرصدة الافتتاحية للحسابات', 'What you own and owe, with the opening balances of the accounts'), href: '/app/reports/balance-sheet', visible: canViewReports },
+                { title: text('الإقفال الشهري والسنوي وإهلاك الأصول', 'Closing and depreciation'), question: text('راجع الشهر ثم أقفله، وإعادة فتحه تحتاج صلاحية وسبباً', 'Review the month and close it; reopening needs permission and a reason'), href: '/app/reports/month-close', visible: canViewReports },
+                { title: text('قائمة الدخل من الأستاذ', 'Income statement from the ledger'), question: text('الأرباح كما يراها دفتر الأستاذ، ومن كل بند إلى فواتيره ودفعاته', 'Profit as the ledger sees it, and from each line down to its invoices and payments'), href: '/app/reports/ledger-income-statement', visible: canReview },
+                { title: text('الميزانية', 'Balance sheet'), question: text('ماذا تملك وماذا عليك، مع الأرصدة الافتتاحية للحسابات', 'What you own and owe, with the opening balances of the accounts'), href: '/app/reports/balance-sheet', visible: canReview },
                 { title: text('التغيرات في حقوق الملكية', 'Changes in equity'), question: text('كيف تغير رأس المال والأرباح والتوزيعات؟', 'How did capital, earnings and distributions change?'), href: '/app/reports/ledger-activity/equity', visible: canViewLedgerActivity },
                 { title: text('حركة الحسابات اليومية', 'Daily account activity'), question: text('ما رصيد الحساب وحركته اليومية حسب العملة؟', 'What is the daily account balance and movement by currency?'), href: '/app/reports/ledger-activity/daily', visible: canViewLedgerActivity },
-                { title: text('ميزان المراجعة', 'Trial balance'), question: text('الرصيد الافتتاحي والحركة والختامي لكل حساب، ومنه إلى القيود والمستندات', 'Opening, movement and closing for every account, down to the entries and documents'), href: '/app/reports/trial-balance', visible: canViewReports },
-                { title: text('فحص تطابق الذمم مع الأستاذ', 'Receivables against the ledger'), question: text('هل أرصدة العملاء والموردين تساوي حساباتهم في الأستاذ؟', 'Do customer and supplier balances match their ledger accounts?'), href: '/app/reports/ledger-reconciliation', visible: canViewReports },
+                { title: text('ميزان المراجعة', 'Trial balance'), question: text('الرصيد الافتتاحي والحركة والختامي لكل حساب، ومنه إلى القيود والمستندات', 'Opening, movement and closing for every account, down to the entries and documents'), href: '/app/reports/trial-balance', visible: canReview },
+                { title: text('فحص تطابق الذمم مع الأستاذ', 'Receivables against the ledger'), question: text('هل أرصدة العملاء والموردين تساوي حساباتهم في الأستاذ؟', 'Do customer and supplier balances match their ledger accounts?'), href: '/app/reports/ledger-reconciliation', visible: canReview },
             ],
         },
         {
@@ -169,7 +173,7 @@ export default function ReportsIndex() {
                 { title: text('ذكاء المخزون', 'Stock insights'), question: text('كم قيمة مخزوني؟ وما الراكد وما الناقص؟', 'What is my stock worth? What is stuck or running low?'), href: '/app/inventory/intelligence' },
                 { title: text('أسعار الشراء', 'Purchase prices'), question: text('هل اشتريت المادة بسعر أغلى هذه المرة؟', 'Did I pay more for a material this time?'), href: '/app/reports/purchase-prices', visible: canPurchases },
                 { title: text('الموردون', 'Suppliers'), question: text('من أشتري منه أكثر؟ وهل يرفع أسعاره؟', 'Whom do I buy from most, and are they raising prices?'), href: '/app/reports/suppliers', visible: canPurchases },
-                { title: text('الجرد السنوي', 'Annual stocktake'), question: text('عدّ المخزون فعلياً وقارنه بالنظام واعتمد الفروقات', 'Count the stock, compare with the system and approve the differences'), href: '/app/reports/stocktake' },
+                { title: text('الجرد السنوي', 'Annual stocktake'), question: text('عدّ المخزون فعلياً وقارنه بالنظام واعتمد الفروقات', 'Count the stock, compare with the system and approve the differences'), href: '/app/reports/stocktake', visible: canViewReports && allowed('inventory.view') },
                 { title: text('المخزون والمستودعات', 'Stock and warehouses'), question: text('الكميات الحالية في كل مستودع', 'Current quantities in every warehouse'), href: '/app/inventory' },
             ],
         },
@@ -180,7 +184,7 @@ export default function ReportsIndex() {
                 { title: text('كشف الشيكات والاستحقاقات', 'Cheque register and maturities'), question: text('ما الشيكات المعلقة والمصروفة والراجعة حسب الاستحقاق والعملة؟', 'Which cheques are pending, cleared or returned by maturity and currency?'), href: '/app/finance/returned-cheques?report=1', visible: canCash && canViewReports && allowed('reports.cheque_register.view') },
                 { title: text('التدفقات النقدية المثبتة', 'Evidenced cash flows'), question: text('ما النقد المسجل والحركات البنكية المثبتة؟ وما المستبعد؟', 'Which recorded cash and evidenced bank movements occurred, and what is excluded?'), href: '/app/reports/actual-cash-flow', visible: canViewReports && canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view') },
                 { title: text('صندوق النقدية', 'Cash box'), question: text('كم بقي معي فعلياً؟ المقبوضات والمدفوعات والشيكات', 'How much remains? Receipts, payments and cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
-                { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canCash },
+                { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canLegacyCombined },
                 { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/reports/petty-expenses', visible: canCash },
                 { title: text('الميزانيات', 'Budgets'), question: text('هل التزمت بالميزانية؟', 'Did I stay within the budget?'), href: '/app/finance/budgets', visible: canCash },
             ],
@@ -233,7 +237,7 @@ export default function ReportsIndex() {
                                 </button>
                             ))}
                             <label className="flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">{text('من', 'From')}<input type="date" dir="ltr" value={range.from} max={range.to} onChange={(e) => { if (e.target.value && e.target.value <= range.to) { setPeriod('custom'); setRange({ ...range, from: e.target.value }); } }} className="h-9 rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2" /></label>
-                            <label className="flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">{text('إلى', 'To')}<input type="date" dir="ltr" value={range.to} min={range.from} onChange={(e) => { if (e.target.value && e.target.value >= range.from) { setPeriod('custom'); setRange({ ...range, to: e.target.value }); } }} className="h-9 rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2" /></label>
+                            <label className="flex items-center gap-2 text-xs text-[var(--ac-text-muted)]">{text('إلى', 'To')}<input type="date" dir="ltr" value={range.to} min={range.from} max={periodRange('this_month').to} onChange={(e) => { if (e.target.value && e.target.value >= range.from && e.target.value <= periodRange('this_month').to) { setPeriod('custom'); setRange({ ...range, to: e.target.value }); } }} className="h-9 rounded-lg border border-[var(--ac-line)] bg-[var(--ac-surface)] px-2" /></label>
                         </div>
                     )}
                 </header>
@@ -278,6 +282,16 @@ export default function ReportsIndex() {
                             })}
                         </div>
 
+                        {overview && overview.lines_without_cost > 0 && (
+                            <Link href={'/app/reports/income-statement' + rangeQuery} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+                                <span>{text('صافي الربح غير مكتمل. عدد بنود المبيعات بلا تكلفة موثّقة', 'Net profit unavailable. Sales lines missing cost')} · <b>{overview.lines_without_cost}</b></span>
+                                <span className="font-bold underline">{text('راجع الفواتير والتكاليف', 'Review invoices and costs')}</span>
+                            </Link>
+                        )}
+                        <FinancialActions query={rangeQuery} overview={overview} cash={canCash} forecast={canLegacyCombined}
+                            advisor={allowed('ai.assistant.use') && allowed('ai.business_data.use')}
+                            actual={canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view')} />
+                        {canReview && range.to <= periodRange('this_month').to && <AccountingReview range={range} />}
                         <div className="mt-3 grid gap-3 sm:grid-cols-3">
                             {[
                                 { label: text('عليهم لي (ذمم العملاء)', 'Owed to me (customers)'), value: overview?.today.receivables, href: '/app/reports/ar-aging', visible: canSales },
@@ -311,7 +325,7 @@ export default function ReportsIndex() {
                                 <ul className="divide-y divide-[var(--ac-line)]">
                                     {links.map((link) => (
                                         <li key={link.title}>
-                                            <Link href={['/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/petty-expenses', '/app/reports/production', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
+                                            <Link href={['/app/reports/actual-cash-flow', '/app/reports/stocktake', '/app/reports/ledger-income-statement', '/app/reports/balance-sheet', '/app/reports/trial-balance', '/app/reports/ledger-reconciliation', '/app/reports/cash-box', '/app/reports/income-statement', '/app/reports/profitability', '/app/reports/sales', '/app/reports/comparison', '/app/reports/discounts', '/app/reports/petty-expenses', '/app/reports/production', '/app/reports/purchase-prices', '/app/reports/suppliers', '/app/reports/payment-behavior'].includes(link.href) ? link.href + rangeQuery : link.href} className="group flex items-center justify-between gap-3 py-2.5">
                                                 <span className="min-w-0">
                                                     <span className="block text-sm font-semibold text-[var(--ac-text)] group-hover:text-[var(--ac-accent)]">{link.title}</span>
                                                     <span className="block text-xs text-[var(--ac-text-muted)]">{link.question}</span>

@@ -10,7 +10,9 @@ use App\Models\FinancialDocumentLine;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductionCostPeriod;
+use App\Models\Stocktake;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\Finance\LedgerPostingService;
 use App\Tenancy\OrganizationAccess;
 use App\Tenancy\TenantContext;
@@ -81,6 +83,41 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(150, $totals['net_profit']);
     }
 
+    public function test_factory_close_uses_approved_boundary_counts_and_purchase_lines(): void
+    {
+        $this->signIn();
+        $warehouse = Warehouse::create(['code' => 'TEST', 'name' => 'Main', 'is_default' => true]);
+        $product = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Resin', 'unit' => 'kg', 'unit_price' => 10, 'cost_price' => 9, 'tax_rate' => 0]);
+        $this->sale($product, 'P-1', 'issued', '2026-05-10', 100, 10, 9);
+        DB::table('financial_documents')->where('number', 'P-1')->update(['kind' => 'purchase_invoice']);
+        foreach (['2026-04-30' => 'approved', '2026-05-31' => 'draft'] as $date => $status) {
+            $count = Stocktake::create(['count_date' => $date, 'status' => $status, 'created_by' => auth()->id()]);
+            $count->lines()->create(['product_id' => $product->id, 'warehouse_id' => $warehouse->id, 'counted_quantity' => 10, 'unit_cost' => 4]);
+        }
+        $this->getJson('/api/reports/income-statement?from=2026-05-01&to=2026-05-31')
+            ->assertOk()->assertJsonPath('data.factory.opening.materials', 40)
+            ->assertJsonPath('data.factory.closing', null)
+            ->assertJsonPath('data.factory.materials', 100)
+            ->assertJsonPath('data.factory.goods', null);
+    }
+
+    public function test_factory_review_is_recalculated_and_saved_without_posting(): void
+    {
+        $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 6, 'tax_rate' => 0]);
+        $this->sale($product, 'S-99', 'issued', '2025-05-10', 1000, 100, 6);
+        $data = ['from' => '2025-05-01', 'to' => '2025-05-31', 'currency' => 'ILS', 'sales' => 1000, 'expenses' => 0,
+            'inputs' => [50, 250, 100, 30, 20, 100, 80, 50, 0, 100, 25, 15, 30, 10]];
+        $this->postJson('/api/reports/factory-reviews', [...$data, 'sales' => 900])->assertUnprocessable();
+        $this->postJson('/api/reports/factory-reviews', [...$data, 'inputs' => []])->assertUnprocessable();
+        $this->postJson('/api/reports/factory-reviews', $data)->assertCreated()
+            ->assertJsonPath('data.materials', 200)->assertJsonPath('data.manufactured', 310)
+            ->assertJsonPath('data.sold', 380)->assertJsonPath('data.net', 590);
+        $this->getJson('/api/reports/income-statement?from=2025-05-01&to=2025-05-31')->assertOk()
+            ->assertJsonPath('data.factory.review.net', 590)->assertJsonPath('data.totals.net_profit', 400);
+        $this->assertDatabaseCount('factory_profit_reviews', 1);
+    }
+
     public function test_the_overview_compares_the_period_with_the_one_before_it(): void
     {
         $this->signIn();
@@ -128,6 +165,20 @@ class ReportOverviewTest extends TestCase
         $this->assertSame('Good Customer', $customers['rows'][0]['name']);
         $this->assertEquals(60.0, $customers['rows'][0]['margin']);
         $this->assertSame('Poor Customer', $customers['rows'][1]['name']);
+
+        $order = DB::table('trade_documents')->insertGetId([
+            'organization_id' => $organization->id, 'party_id' => $good, 'kind' => 'sales_order',
+            'number' => 'SO-7', 'status' => 'invoiced', 'issue_date' => '2026-04-10', 'currency' => 'ILS',
+        ]);
+        DB::table('trade_document_conversions')->insert([
+            'organization_id' => $organization->id, 'trade_document_id' => $order,
+            'financial_document_id' => DB::table('financial_documents')->where('organization_id', $organization->id)->where('number', 'S-1')->value('id'),
+        ]);
+        $this->getJson('/api/reports/profitability?dimension=order&from=2026-05-01&to=2026-05-31')
+            ->assertOk()->assertJsonCount(1, 'data.rows')->assertJsonPath('data.rows.0.name', 'SO-7')
+            ->assertJsonPath('data.rows.0.production_cost', 600)
+            ->assertJsonPath('data.rows.0.production_profit', 400)
+            ->assertJsonPath('data.totals.profit', 600);
     }
 
     public function test_sales_and_discount_reports_filter_currency_units_and_tenant(): void
@@ -507,6 +558,15 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(-1000, collect($balance['equity'])->firstWhere('code', '3100')['amount']);
         $this->getJson($ledger.'trial-balance'.$range)->assertOk()->assertJsonPath('data.balanced', true);
         $this->getJson($ledger.'income-statement'.$range)->assertOk()->assertJsonPath('data.net_profit', 0);
+        $review = $this->getJson('/api/reports/income-statement?from='.$earlier.'&to='.$date)
+            ->assertOk()->assertJsonPath('data.partners.period.profit', 1000)
+            ->assertJsonPath('data.partners.period.capital', 2000)->json('data.reconciliation');
+        $this->assertEquals(0, $review['net']);
+        $this->assertEquals(0, $review['by_assets']);
+        $this->assertEquals(1000, $review['equity_change']);
+        $this->assertEquals(1700, $review['cash_change']);
+        $this->assertEquals(1700, array_sum(array_column($review['effects'], 'amount')));
+        $this->assertTrue($review['balanced']);
         $lines = $this->getJson($ledger.'entries'.$range.'&account=2300')->assertOk()->json('data');
         $this->assertSame('/app/finance/partners', $lines[0]['source_url']);
 
@@ -776,7 +836,12 @@ class ReportOverviewTest extends TestCase
             ->assertJsonPath('data.totals.cost_of_goods', null)
             ->assertJsonPath('data.totals.gross_profit', null)
             ->assertJsonPath('data.totals.net_profit', null)
-            ->assertJsonPath('data.notes.lines_without_cost', 1);
+            ->assertJsonPath('data.notes.lines_without_cost', 1)
+            ->assertJsonPath('data.estimate.before_missing_costs', 140)
+            ->assertJsonPath('data.estimate.items.0.number', 'S-2')
+            ->assertJsonPath('data.estimate.items.0.quantity', 10)
+            ->assertJsonPath('data.estimate.items.0.price', 4)
+            ->assertJsonPath('data.estimate.items.0.material_period', '2026-06');
         $this->getJson('/api/reports/profitability'.$range)->assertOk()
             ->assertJsonPath('data.rows.0.profit', null)
             ->assertJsonPath('data.rows.0.margin', null)
@@ -784,6 +849,7 @@ class ReportOverviewTest extends TestCase
             ->assertJsonPath('data.totals.profit', null);
         $this->getJson('/api/reports/overview'.$range)->assertOk()
             ->assertJsonPath('data.period.revenue.value', 200)
+            ->assertJsonPath('data.lines_without_cost', 1)
             ->assertJsonPath('data.period.net_profit.value', null);
         $this->getJson('/api/reports/comparison'.$range)->assertOk()
             ->assertJsonFragment(['key' => 'net_profit', 'value' => null, 'previous' => 0]);

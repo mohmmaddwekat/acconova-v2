@@ -1,10 +1,13 @@
+import { StocktakeSummary, type Position } from '@/features/inventory/components/StocktakeSummary';
 import { requestConfirmation } from '@/lib/confirmation';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { downloadCsv } from '@/pages/Finance/shared';
-import { formatAmount, periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
-import { Chip, Note, Sentence, StatCard, StatGrid, TableCard } from '@/pages/Reports/reportParts';
+import { formatAmount, periodRange } from '@/pages/Reports/periods';
+import { Chip, StatCard, StatGrid, TableCard } from '@/pages/Reports/reportParts';
 import { ReportShell } from '@/pages/Reports/ReportShell';
+import { AccountingReview } from '@/pages/Reports/AccountingReview';
+import { useReport } from '@/pages/Reports/useReport';
 import type { AppPageProps } from '@/types/app';
 import { usePage } from '@inertiajs/react';
 import { Search } from 'lucide-react';
@@ -31,17 +34,7 @@ type Sheet = { stocktake: Header | null; lines: Line[]; totals: Totals };
 type Tab = 'summary' | 'stock' | 'customers' | 'suppliers' | 'staff' | 'obligations' | 'accounts' | 'archive';
 type Filter = 'all' | 'uncounted' | 'counted' | 'difference' | 'empty';
 type Warehouse = { id: number; name: string };
-type Named = { id: number; name: string; amount: number };
-type Account = { code: string; name: string; amount: number };
-type Position = {
-    as_of: string; cash: number | null; stock_value: number;
-    customers: { total: number; count: number; top: Named[] }; suppliers: { total: number; count: number; top: Named[] };
-    staff: { due_total: number; debt_total: number; count: number; rows: Array<{ id: number; name: string; job_title: string | null; due: number; debt: number }> };
-    obligations: { total: number; count: number; rows: Array<{ id: number; name: string; authority: string; due_date: string | null; amount: number }> };
-    assets: Account[]; assets_total: number; liabilities: Account[]; liabilities_total: number; equity: Account[]; equity_total: number;
-};
-
-const today = (): string => new Date().toISOString().slice(0, 10);
+const today = (): string => periodRange('this_month').to;
 const quantity = (value: number | null): string => (value === null ? '—' : formatAmount(value));
 
 export default function StocktakeReport() {
@@ -60,9 +53,12 @@ export default function StocktakeReport() {
     const [sheet, setSheet] = useState<Sheet | null>(null);
     const [counts, setCounts] = useState<Record<string, string>>({});
     const [archive, setArchive] = useState<Header[]>([]);
-    const [position, setPosition] = useState<Position | null>(null);
-    const [period, setPeriod] = useState<PeriodKey>('this_year');
-    const [range, setRange] = useState<PeriodRange>(() => periodRange('this_year'));
+    const [revision, setRevision] = useState(0);
+    const { data: position, period, range, change, error: positionError } = useReport<Position>(
+        '/api/reports/stocktake/position?revision=' + revision,
+        text('تعذّر تحميل الأرصدة. أعد المحاولة.', 'Could not load balances. Try again.'),
+    );
+    const canReview = props?.permissions?.includes('reports.ledger_activity.view') ?? ['owner', 'admin', 'manager', 'accountant'].includes(props?.role ?? '');
     const [viewing, setViewing] = useState<Sheet | null>(null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
@@ -94,10 +90,6 @@ export default function StocktakeReport() {
     }, [warehouseId]);
 
     useEffect(() => { void load(); }, [load]);
-    useEffect(() => {
-        setPosition(null);
-        apiRequest<{ data: Position }>('/api/reports/stocktake/position?to=' + range.to).then((result) => setPosition(result.data)).catch(() => {});
-    }, [range.to]);
     useEffect(() => { setCountDate(range.to); }, [range.to]);
     useEffect(() => {
         apiRequest<{ data: Warehouse[] }>('/api/warehouses?status=active').then((response) => setWarehouses(response.data)).catch(() => {});
@@ -168,6 +160,7 @@ export default function StocktakeReport() {
         try {
             const response = await apiRequest<{ data: Sheet }>('/api/reports/stocktakes/' + String(id) + '/approve', { method: 'POST' });
             setViewing(response.data);
+            setRevision(value => value + 1);
             setTab('archive');
             setMessage(text('تم اعتماد الجرد وتسجيل التسويات.', 'The stocktake was approved and the adjustments recorded.'));
             await load();
@@ -187,8 +180,44 @@ export default function StocktakeReport() {
     }
 
     function exportCsv(): void {
-        const source = viewing?.lines ?? rows;
-        downloadCsv('stocktake-' + countDate + '.csv', [
+        if (tab !== 'stock' && tab !== 'archive') {
+            if (!position) return;
+            const { customers, suppliers, staff, obligations, current_balances_date: current, as_of: date } = position;
+            const exportDate = tab === 'staff' || tab === 'obligations' ? current : date;
+            const filename = 'stocktake-' + tab + '-' + exportDate + '.csv';
+            const amount = text('المبلغ', 'Amount') + ' (' + currency + ')';
+            const name = text('الاسم', 'Name');
+            if (tab === 'customers' || tab === 'suppliers') {
+                downloadCsv(filename, [[name, amount], ...position[tab].top.map(row => [row.name, row.amount])]);
+            } else if (tab === 'staff') {
+                downloadCsv(filename, [[name, text('مستحق له', 'Due'), text('عليه', 'Advance'), text('العملة', 'Currency')],
+                    ...staff.rows.map(row => [row.name, row.due, row.debt, currency])]);
+            } else if (tab === 'obligations') {
+                downloadCsv(filename, [[name, text('الجهة', 'Authority'), text('الاستحقاق', 'Due date'), amount],
+                    ...obligations.rows.map(row => [row.name, row.authority, row.due_date, row.amount])]);
+            } else if (tab === 'accounts') {
+                downloadCsv(filename, [[text('المجموعة', 'Group'), text('الحساب', 'Account'), name, amount],
+                    ...position.assets.map(row => [text('الأصول', 'Assets'), row.code, row.name, row.amount]),
+                    ...position.liabilities.map(row => [text('الالتزامات', 'Liabilities'), row.code, row.name, row.amount]),
+                    ...position.equity.map(row => [text('حقوق الملكية', 'Equity'), row.code, row.name, row.amount])]);
+            } else {
+                downloadCsv(filename, [[text('البند', 'Item'), amount, text('التاريخ', 'As of')],
+                    [text('إجمالي الأصول', 'Total assets'), position.assets_total, date],
+                    [text('إجمالي الالتزامات', 'Total liabilities'), position.liabilities_total, date],
+                    [text('حقوق الملكية', 'Equity'), position.equity_total, date],
+                    [text('رصيد التسويات', 'Settlement balance'), position.cash, date],
+                    [position.stock_source === 'ledger' ? text('المخزون حسب الأستاذ', 'Ledger inventory') : text('المخزون بالتكلفة', 'Inventory at cost'), position.stock_value, date],
+                    [text('لنا عند العملاء', 'Receivables'), customers.total, date],
+                    [text('علينا للموردين', 'Payables'), suppliers.total, date],
+                    [text('مستحقات الموظفين', 'Unpaid wages'), staff.due_total, current],
+                    [text('سلف الموظفين', 'Advances'), staff.debt_total, current],
+                    [text('ضرائب ورسوم', 'Taxes and fees'), obligations.total, current]]);
+            }
+            return;
+        }
+        const archived = tab === 'archive' ? viewing : null;
+        const source = archived?.lines ?? rows;
+        downloadCsv('stocktake-' + (archived?.stocktake?.count_date ?? countDate) + '.csv', [
             [text('المنتج', 'Product'), text('المستودع', 'Warehouse'), text('حسب النظام', 'System'), text('المعدود', 'Counted'), text('الفرق', 'Difference'), text('تكلفة الوحدة', 'Unit cost'), text('قيمة المخزون', 'Stock value'), text('قيمة الفرق', 'Difference value')],
             ...source.map((line) => [line.name, line.warehouse, line.system_quantity, line.counted_quantity, line.difference, line.unit_cost, line.system_value ?? line.system_quantity * line.unit_cost, line.difference_value]),
         ]);
@@ -226,7 +255,7 @@ export default function StocktakeReport() {
             <p className="mt-1 max-w-3xl text-xs leading-6 text-[var(--ac-text-muted)]">{body}</p>
         </div>
     );
-    const partyTable = (rowsList: Named[], total: number) => {
+    const partyTable = (rowsList: Position['customers']['top'], total: number) => {
         const slice = rowsList.slice(partyPage * partyPageSize, (partyPage + 1) * partyPageSize);
 
         return (
@@ -301,52 +330,50 @@ export default function StocktakeReport() {
             onExport={exportCsv}
             period={period}
             range={range}
-            onChange={(nextPeriod, nextRange) => { setPeriod(nextPeriod); setRange(nextRange); }}
+            onChange={(nextPeriod, nextRange) => { setPartyPage(0); change(nextPeriod, nextRange); }}
             periods={['this_month', 'last_month', 'last_3_months', 'this_year', 'last_year']}
             maxDate={today()}
-            exportDisabled={! sheet}
+            exportDisabled={!sheet || (tab === 'archive' ? !viewing : tab !== 'stock' && !position)}
             error={error}
             loading={loading && sheet === null}
             hasData={sheet !== null}
         >
             {sheet && (
                 <>
-                    <nav className="mb-4 flex gap-1 overflow-x-auto rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] p-1 print:hidden" role="tablist">
+                    <nav className="my-5 flex gap-1 overflow-x-auto rounded-[14px] border border-[var(--ac-line)] bg-[var(--ac-surface-soft)] p-1 print:hidden" role="tablist">
                         {tabs.map((item) => (
-                            <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={'h-9 shrink-0 rounded-[10px] px-4 text-xs font-semibold ' + (tab === item.id ? 'bg-[var(--ac-surface)] text-[var(--ac-accent)] shadow-sm' : 'text-[var(--ac-text-muted)] hover:text-[var(--ac-text)]')}>
-                                {item.label}{item.badge !== undefined && <span className="ms-2 rounded-full bg-[var(--ac-line)] px-2 py-0.5 text-[10px] tabular-nums">{item.badge}</span>}
+                            <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={'h-10 shrink-0 grow rounded-[10px] px-3 text-xs font-semibold ' + (tab === item.id ? 'bg-[var(--ac-surface)] text-[var(--ac-accent)] shadow-sm' : 'text-[var(--ac-text-muted)] hover:text-[var(--ac-text)]')}>
+                                {item.label}{item.badge !== undefined && <span dir="ltr" className="ms-2 inline-block rounded-full bg-[var(--ac-line)] px-2 py-0.5 text-[10px] tabular-nums">{item.badge}</span>}
                             </button>
                         ))}
                     </nav>
 
                     {message && <p role="status" className="mb-3 rounded-[10px] bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">{message}</p>}
 
-                    {tab === 'summary' && (
-                        <>
-                            {intro(text('ملخص الجرد', 'Stocktake summary'), text('صورة واحدة لوضع المنشأة حتى تاريخ نهاية الفترة المختارة فوق. كل رقم يفتح تفاصيله في التبويب المناسب.', 'One picture of the business as at the end of the selected period above. Each figure has its details in the matching tab.'))}
-                            {position ? (
-                                <>
-                                    <StatGrid>
-                                        <StatCard label={text('النقدية', 'Cash')} value={position.cash === null ? '—' : formatAmount(position.cash)} currency={currency} hint={text('رصيد الصندوق حسب الحركات المسجلة', 'Cash box balance from recorded movements')} />
-                                        <StatCard label={text('لنا عند العملاء', 'Owed by customers')} value={formatAmount(position.customers.total)} currency={currency} hint={String(position.customers.count) + ' ' + text('عميل لم يسدد بعد', 'customers still owe')} />
-                                        <StatCard label={text('علينا للموردين', 'Owed to suppliers')} value={formatAmount(position.suppliers.total)} currency={currency} hint={String(position.suppliers.count) + ' ' + text('مورد لم نسدد له', 'suppliers unpaid')} />
-                                        <StatCard label={text('قيمة المخزون', 'Stock value')} value={formatAmount(position.stock_value)} currency={currency} hint={text('الكميات × تكلفة الوحدة', 'Quantity × unit cost')} />
-                                    </StatGrid>
-                                    <StatGrid>
-                                        <StatCard label={text('إجمالي الأصول', 'Total assets')} value={formatAmount(position.assets_total)} currency={currency} hint={text('ما تملكه المنشأة', 'What the business owns')} />
-                                        <StatCard label={text('إجمالي الالتزامات', 'Total liabilities')} value={formatAmount(position.liabilities_total)} currency={currency} hint={text('ما عليها للغير', 'What it owes others')} />
-                                        <StatCard label={text('حقوق الملكية', 'Equity')} value={formatAmount(position.equity_total)} currency={currency} hint={text('رأس المال والأرباح', 'Capital and profits')} />
-                                        <StatCard label={text('فروقات جرد المخزون', 'Stock count differences')} value={formatAmount(differenceValue)} currency={currency} tone={tone(differenceValue)} hint={String(countedLines) + ' / ' + String(all.length) + ' ' + text('بنداً معدوداً', 'items counted')} />
-                                    </StatGrid>
-                                    <StatGrid>
-                                        <StatCard label={text('مستحقات الموظفين', 'Owed to staff')} value={formatAmount(position.staff.due_total)} currency={currency} hint={text('رواتب وأجور لم تُدفع', 'Unpaid wages')} />
-                                        <StatCard label={text('سلف على الموظفين', 'Staff owe us')} value={formatAmount(position.staff.debt_total)} currency={currency} hint={text('دفعنا لهم أكثر من استحقاقهم', 'Paid more than earned')} />
-                                        <StatCard label={text('ضرائب ورسوم مستحقة', 'Taxes and fees due')} value={formatAmount(position.obligations.total)} currency={currency} hint={String(position.obligations.count) + ' ' + text('التزام مفتوح', 'open items')} />
-                                    </StatGrid>
-                                </>
-                            ) : <p className="p-8 text-center text-xs text-[var(--ac-text-muted)]">{text('جارٍ التحميل…', 'Loading…')}</p>}
-                            <Note>{text('الجرد الشامل للقراءة فقط. الذي يُعدَّل فعلاً عند الاعتماد هو كميات المخزون فقط (تبويب المخزون)؛ باقي الأرقام تأتي من حركات النظام.', 'The whole-business count is read-only. Only stock quantities are actually adjusted on approval (Stock tab); the other figures come from system records.')}</Note>
-                        </>
+                    {positionError && <div role="alert" className="my-3 flex gap-3 text-sm">{positionError}
+                        <button type="button" className="font-bold underline" onClick={() => setRevision(value => value + 1)}>{text('تحديث', 'Retry')}</button>
+                    </div>}
+                    {position && position.current_balances_date !== position.as_of && ['summary', 'staff', 'obligations', 'stock'].includes(tab) && (
+                        <p className="mb-4 rounded-xl bg-amber-500/10 p-3 text-sm leading-6">
+                            {text('المخزون التاريخي من حساب الأستاذ 1200. ورقة العدّ وأرصدة الموظفين والرسوم تعرض الوضع الحالي بتاريخ ', 'Historical stock uses ledger account 1200. The count sheet, staff and fees reflect current balances on ')}
+                            <bdi>{position.current_balances_date}</bdi>
+                        </p>
+                    )}
+                    {tab === 'summary' && !positionError && (
+                        position ? (
+                            <StocktakeSummary
+                                position={position}
+                                text={text}
+                                currency={currency}
+                                counted={countedLines}
+                                total={all.length}
+                                withDifference={withDifference}
+                                differenceValue={differenceValue}
+                                warehouse={warehouses.find(item => String(item.id) === warehouseId)?.name ?? text('كل المستودعات', 'All warehouses')}
+                                onOpen={setTab}
+                                review={canReview && <AccountingReview range={{ from: range.from, to: position.as_of }} showProfit />}
+                            />
+                        ) : <p role="status" className="p-8 text-center text-sm text-[var(--ac-text-muted)]">{text('جارٍ تحميل الأرصدة…', 'Loading balances…')}</p>
                     )}
 
                     {tab === 'stock' && (

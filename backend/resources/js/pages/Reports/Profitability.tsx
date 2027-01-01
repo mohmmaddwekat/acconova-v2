@@ -17,12 +17,14 @@ type Row = {
     discounts: number;
     cost: number | null;
     profit: number | null;
+    production_cost: number | null;
+    production_profit: number | null;
     margin: number | null;
 };
 
 type Profitability = {
     currency: string;
-    dimension: 'product' | 'customer';
+    dimension: 'product' | 'customer' | 'order';
     rows: Row[];
     totals: { quantity: number | null; revenue: number; cost: number | null; discounts: number; profit: number | null };
     lines_without_cost: number;
@@ -34,7 +36,7 @@ export default function ProfitabilityReport() {
     const fallbackCurrency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
     const fmt = (v: number | null) => v === null ? '—' : formatAmount(v);
 
-    const [dimension, setDimension] = useState<'product' | 'customer'>('product');
+    const [dimension, setDimension] = useState<'product' | 'customer' | 'order'>('product');
     const [search, setSearch] = useState('');
     const [sort, setSort] = useState<'profit' | 'revenue' | 'margin'>('profit');
     const report = useReport<Profitability>('/api/reports/profitability?dimension=' + dimension, text('تعذّر تحميل التقرير.', 'The report could not be loaded.'));
@@ -53,7 +55,7 @@ export default function ProfitabilityReport() {
     const lossTotal = losing.reduce((sum, row) => sum + (row.profit ?? 0), 0);
     const margin = data && data.totals.profit !== null && data.totals.revenue > 0 ? (data.totals.profit / data.totals.revenue) * 100 : null;
     const widest = Math.max(1, ...rows.map((row) => Math.abs(row.margin ?? 0)));
-    const noun = dimension === 'product' ? text('منتج', 'product') : text('عميل', 'customer');
+    const noun = dimension === 'product' ? text('منتج', 'product') : dimension === 'order' ? text('طلبية', 'order') : text('عميل', 'customer');
 
     function exportCsv(): void {
         if (! data) {
@@ -61,15 +63,15 @@ export default function ProfitabilityReport() {
         }
 
         downloadCsv('profitability-' + dimension + '-' + report.range.from + '-' + report.range.to + '.csv', [
-            [dimension === 'product' ? text('المنتج', 'Product') : text('العميل', 'Customer'), text('الكمية', 'Quantity'), text('الوحدة', 'Unit'), text('المبيعات', 'Sales') + ' (' + currency + ')', text('كلفة المواد', 'Material cost'), text('خصومات بعد البيع', 'Discounts after sale'), text('الربح', 'Profit'), text('الهامش %', 'Margin %')],
-            ...rows.map((row) => [row.name, row.quantity, row.unit, row.revenue, row.cost, row.discounts, row.profit, row.margin]),
+            [dimension === 'product' ? text('المنتج', 'Product') : dimension === 'order' ? text('الطلبية', 'Order') : text('العميل', 'Customer'), text('الكمية', 'Quantity'), text('الوحدة', 'Unit'), text('المبيعات', 'Sales') + ' (' + currency + ')', text('كلفة المواد', 'Material cost'), text('خصومات بعد البيع', 'Discounts after sale'), text('الربح', 'Profit'), text('الهامش %', 'Margin %'), text('تكلفة الإنتاج', 'Production cost'), text('بعد تكلفة الإنتاج', 'After production cost')],
+            ...rows.map((row) => [row.name, row.quantity, row.unit, row.revenue, row.cost, row.discounts, row.profit, row.margin, row.production_cost, row.production_profit]),
         ]);
     }
 
     return (
         <ReportShell
             ar={ar}
-            title={text('ربحية المنتجات والعملاء', 'Profit by product and customer')}
+            title={text('ربحية المنتجات والعملاء والطلبيات', 'Product, customer and order profitability')}
             question={text('أي منتج وأي عميل يربّحني أكثر؟ وأين أبيع بخسارة؟', 'Which product and customer earn me the most? Where do I sell at a loss?')}
             period={report.period}
             range={report.range}
@@ -81,20 +83,33 @@ export default function ProfitabilityReport() {
             hasData={data !== null}
         >
             <div className="mt-4 inline-flex overflow-hidden rounded-[12px] border border-[var(--ac-line)] print:hidden">
-                {(['product', 'customer'] as const).map((key) => (
+                {(['product', 'customer', 'order'] as const).map((key) => (
                     <button
                         key={key}
                         type="button"
                         onClick={() => setDimension(key)}
                         className={'px-5 py-2 text-xs font-bold ' + (dimension === key ? 'bg-[var(--ac-accent)] text-white' : 'bg-[var(--ac-surface)]')}
                     >
-                        {key === 'product' ? text('حسب المنتج', 'By product') : text('حسب العميل', 'By customer')}
+                        {key === 'product' ? text('حسب المنتج', 'By product') : key === 'order' ? text('حسب الطلبية', 'By order') : text('حسب العميل', 'By customer')}
                     </button>
                 ))}
             </div>
 
+            {dimension === 'order' && <p className="mt-3 text-sm">{text('هامش الطلبيات من الفواتير المرتبطة والمرتجعات المرحّلة خلال الفترة بعد تكلفة المواد، قبل المصاريف العامة وخصومات العميل غير المرتبطة بطلبية.', 'Order margin on linked invoices and posted returns in the period, after material cost and before overhead and unallocated customer discounts.')}</p>}
             {data && (
                 <>
+                    <details className="mt-4 rounded-xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-sm">
+                        <summary className="cursor-pointer font-bold">{text('الربحية بعد تكلفة التصنيع والأعباء الموزعة', 'Margin after manufacturing costs and allocated overhead')}</summary>
+                        <p className="my-3 text-xs leading-6">{text('بحسب تكلفة الإنتاج المحفوظة للشهر أو أقرب شهر سابق. لا تُخصم الأجور والمصاريف الموزعة مرة أخرى. الشرطة تعني عدم توفر تكلفة تصنيع متوافقة لكل البنود.', 'Uses saved production costs for the month or latest prior month. Do not subtract allocated costs again. A dash means full production cost was unavailable for one or more lines.')}</p>
+                        <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-start">
+                            <thead><tr>{[noun, text('المبيعات بعد الخصم', 'Net sales'), text('تكلفة الإنتاج', 'Production cost'), text('بعد التصنيع', 'After production cost')].map(label => <th key={label} className="p-2 text-start">{label}</th>)}</tr></thead>
+                            <tbody>{rows.map(item => <tr className="border-t border-[var(--ac-line)]" key={item.id}>
+                                <td className="p-2">{item.name}</td><td className="p-2"><bdi>{fmt(item.revenue - item.discounts)}</bdi></td>
+                                <td className="p-2"><bdi>{fmt(item.production_cost)}</bdi></td>
+                                <td className="p-2"><bdi>{fmt(item.production_profit)}</bdi></td>
+                            </tr>)}</tbody>
+                        </table></div>
+                    </details>
                     <section className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         {[
                             { label: text('المبيعات', 'Sales'), value: formatAmount(data.totals.revenue), tone: '' },
@@ -114,8 +129,8 @@ export default function ProfitabilityReport() {
                             <TriangleAlert size={18} className="mt-1 shrink-0" />
                             <span>
                                 {text(
-                                    losing.length + ' من ' + (dimension === 'product' ? 'المنتجات' : 'العملاء') + ' بعتَ لهم أو منها بخسارة، مجموعها ' + formatAmount(Math.abs(lossTotal)) + ' ' + currency + '. الأسوأ: ' + losing[losing.length - 1].name + '.',
-                                    losing.length + ' ' + (dimension === 'product' ? 'products' : 'customers') + ' were sold at a loss, ' + formatAmount(Math.abs(lossTotal)) + ' ' + currency + ' in all. Worst: ' + losing[losing.length - 1].name + '.',
+                                    losing.length + ' من ' + (dimension === 'product' ? 'المنتجات' : dimension === 'order' ? 'الطلبيات' : 'العملاء') + ' بعتَ لهم أو منها بخسارة، مجموعها ' + formatAmount(Math.abs(lossTotal)) + ' ' + currency + '. الأسوأ: ' + losing[losing.length - 1].name + '.',
+                                    losing.length + ' ' + (dimension === 'product' ? 'products' : dimension === 'order' ? 'orders' : 'customers') + ' were sold at a loss, ' + formatAmount(Math.abs(lossTotal)) + ' ' + currency + ' in all. Worst: ' + losing[losing.length - 1].name + '.',
                                 )}
                             </span>
                         </p>
@@ -140,7 +155,7 @@ export default function ProfitabilityReport() {
                         <table className="w-full min-w-[720px] text-xs">
                             <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]">
                                 <tr>
-                                    <th className="px-4 py-3 text-start font-semibold">{dimension === 'product' ? text('المنتج', 'Product') : text('العميل', 'Customer')}</th>
+                                    <th className="px-4 py-3 text-start font-semibold">{dimension === 'product' ? text('المنتج', 'Product') : dimension === 'order' ? text('الطلبية', 'Order') : text('العميل', 'Customer')}</th>
                                     <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('الكمية', 'Quantity')}</th>
                                     <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('المبيعات', 'Sales')}</th>
                                     <th dir="ltr" className="px-3 py-3 text-end font-semibold">{text('كلفة المواد', 'Material cost')}</th>

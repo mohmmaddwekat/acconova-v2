@@ -242,6 +242,21 @@ class ReportInsightsTest extends TestCase
         $this->assertEquals(20.0, $data['totals']['average_days']);
     }
 
+    public function test_month_end_forecast_uses_february_end_and_does_not_drift_in_march(): void
+    {
+        $this->travelTo(now()->setDate(2026, 1, 30));
+        DB::table('recurring_expenses')->insert([
+            'organization_id' => $this->organization->id, 'title' => 'Rent', 'amount' => 50,
+            'currency' => 'ILS', 'frequency' => 'monthly', 'next_due_on' => '2026-01-31', 'active' => true,
+        ]);
+        $this->getJson('/api/reports/cash-forecast?weeks=10')->assertOk()
+            ->assertJsonPath('data.daily.2026-02-28', -100)
+            ->assertJsonPath('data.daily.2026-03-31', -150);
+        DB::table('recurring_expenses')->where('organization_id', $this->organization->id)->update(['currency' => 'USD']);
+        $this->getJson('/api/reports/cash-forecast?weeks=10')->assertUnprocessable();
+        $this->travelBack();
+    }
+
     public function test_the_cash_forecast_puts_known_items_on_their_week_and_reports_what_has_no_date(): void
     {
         $customer = $this->party('Customer');
@@ -259,6 +274,8 @@ class ReportInsightsTest extends TestCase
 
         $data = $this->getJson('/api/reports/cash-forecast?weeks=4')->assertOk()->json('data');
 
+        $this->assertEquals(500, $data['required_opening']);
+        $this->assertSame($today->copy()->addDays(3)->toDateString(), $data['lowest_date']);
         $this->assertEquals(500, $data['weeks'][0]['out']);
         $this->assertEquals(300, $data['weeks'][1]['in']);
         $this->assertEquals(-200, $data['totals']['net']);

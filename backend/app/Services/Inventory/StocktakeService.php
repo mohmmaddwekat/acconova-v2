@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\StockMovement;
 use App\Models\Stocktake;
 use App\Models\StocktakeLine;
+use App\Services\Finance\AccountingPeriodService;
 use App\Support\InventoryQuantity;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -113,10 +114,17 @@ class StocktakeService
                 throw SafeValidationException::forField('stocktake', 'stocktake_already_approved');
             }
 
+            $periods = app(AccountingPeriodService::class);
+            $periods->assertOpen($locked->count_date);
+            $periods->assertOpen(today());
+            $expected = $this->liveBalances($locked->warehouse_id)
+                ->map(fn ($balance) => $balance->product_id.':'.$balance->warehouse_id)->sort()->values();
+            $lines = $locked->lines()->with('product')->orderBy('id')->get();
+            $counted = $lines->map(fn ($line) => $line->product_id.':'.$line->warehouse_id)->sort()->values();
             $note = __('feedback.stocktake_adjustment_note', ['date' => $locked->count_date->toDateString()]);
             $rows = [];
 
-            foreach ($locked->lines()->with('product')->orderBy('id')->get() as $line) {
+            foreach ($lines as $line) {
                 $balance = InventoryBalance::query()
                     ->where('product_id', $line->product_id)
                     ->where('warehouse_id', $line->warehouse_id)
@@ -141,6 +149,7 @@ class StocktakeService
             $totals = $this->totals(collect($rows));
             $locked->forceFill([
                 'status' => Stocktake::STATUS_APPROVED,
+                'complete_count' => $expected->isNotEmpty() && $expected->all() === $counted->all(),
                 'system_value' => $totals['system_value'],
                 'counted_value' => $totals['counted_value'],
                 'difference_value' => $totals['difference_value'],

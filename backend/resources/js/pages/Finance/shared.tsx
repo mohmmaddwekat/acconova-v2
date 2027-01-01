@@ -123,6 +123,7 @@ export function methodLabel(method: string | null | undefined, ar: boolean): str
 
 /** A receipt or payment category code (utilities, customer_receipt…) in words. */
 export function cashCategoryLabel(category: string | null | undefined, ar: boolean): string {
+    if (category === 'depreciation') return ar ? 'إهلاك الأصول' : 'Depreciation';
     return category ? (CASH_CATEGORY_LABELS[category]?.[ar ? 0 : 1] ?? category) : '—';
 }
 

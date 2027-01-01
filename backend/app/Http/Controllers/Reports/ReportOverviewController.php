@@ -4,17 +4,23 @@ namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Finance\PettyExpenseController;
+use App\Http\Requests\Finance\Period\ManageAccountingPeriodRequest;
+use App\Http\Requests\Reports\SaveFactoryReviewRequest;
 use App\Models\CashMovement;
 use App\Models\Party;
+use App\Queries\Finance\FinancePartnerQuery;
 use App\Services\Finance\FinanceAuthorization;
 use App\Services\Parties\PartyBalanceOverview;
 use App\Services\Parties\PartyBalanceSummary;
 use App\Services\Reports\CashBoxAuditService;
 use App\Services\Reports\CashBoxReportService;
 use App\Services\Reports\ElectricityExpenseReportService;
+use App\Services\Reports\FactoryCloseInputs;
+use App\Services\Reports\FactoryProfitReview;
 use App\Services\Reports\IncomeStatementService;
 use App\Services\Reports\LegacyReportCurrencyGuard;
 use App\Services\Reports\PhysicalCashService;
+use App\Services\Reports\ProfitReconciliation;
 use App\Services\Reports\SalesReportService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
@@ -50,7 +56,8 @@ class ReportOverviewController extends Controller
 
     private function overviewSnapshot(CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $previousFrom, CarbonImmutable $previousTo, IncomeStatementService $statements, PartyBalanceSummary $balances): JsonResponse
     {
-        $current = $statements->forRange($from, $to)['totals'];
+        $statement = $statements->forRange($from, $to);
+        $current = $statement['totals'];
         $previous = $statements->forRange($previousFrom, $previousTo)['totals'];
 
         $organizationId = app(TenantContext::class)->id();
@@ -83,6 +90,7 @@ class ReportOverviewController extends Controller
                 'to' => $to->toDateString(),
                 'previous_from' => $previousFrom->toDateString(),
                 'previous_to' => $previousTo->toDateString(),
+                'lines_without_cost' => $statement['notes']['lines_without_cost'],
                 'period' => [
                     'revenue' => ['value' => $current['revenue'], 'previous' => $previous['revenue']],
                     'gross_profit' => ['value' => $current['gross_profit'], 'previous' => $previous['gross_profit']],
@@ -172,6 +180,11 @@ class ReportOverviewController extends Controller
         return response()->json(['data' => $audit->forRange($from, $to)]);
     }
 
+    public function saveFactoryReview(SaveFactoryReviewRequest $request, FactoryProfitReview $reviews): JsonResponse
+    {
+        return response()->json(['data' => $reviews->save($request->validated(), $request->user()->id)], 201);
+    }
+
     public function incomeStatement(Request $request, IncomeStatementService $statements): JsonResponse
     {
         $this->authorizeReports($request);
@@ -187,6 +200,12 @@ class ReportOverviewController extends Controller
     private function incomeSnapshot(Request $request, CarbonImmutable $from, CarbonImmutable $to, IncomeStatementService $statements): JsonResponse
     {
         $data = $statements->forRange($from, $to);
+        $data['factory'] = app(FactoryCloseInputs::class)->forRange($from, $to);
+        $data['factory']['review'] = app(FactoryProfitReview::class)->latest($from, $to, $data['currency']);
+        $data['factory']['can_save'] = ManageAccountingPeriodRequest::canManage();
+        if (WorkspaceFeaturePermissions::allows($request->user(), 'reports.ledger_activity.view')) {
+            $data['reconciliation'] = app(ProfitReconciliation::class)->forRange($from, $to, $data['currency']);
+        }
         $organizationId = app(TenantContext::class)->id();
         $invoices = DB::table('financial_documents')
             ->where('organization_id', $organizationId)
@@ -217,6 +236,12 @@ class ReportOverviewController extends Controller
         ];
 
         if (FinanceAuthorization::allows($request->user(), 'finance.cash.view') && $to->lte(CarbonImmutable::today())) {
+            $partners = app(FinancePartnerQuery::class);
+            $data['partners'] = [
+                'period' => $partners->periodTotals($from->toDateString(), $to->toDateString(), null),
+                'balances' => $partners->partnerBalances($to->toDateString())
+                    ->map(fn ($partner) => array_intersect_key($partner, array_flip(['name', 'profit', 'paid', 'draws', 'remaining']))),
+            ];
             $data['cash_position'] = app(CashBoxReportService::class)->forRange($from, $to);
             $data['electricity'] = app(ElectricityExpenseReportService::class)->forRange($from, $to, $data['cash_position']['opening_date']);
         }
@@ -230,7 +255,7 @@ class ReportOverviewController extends Controller
         $this->authorizeReports($request);
         $this->authorizeLegacyManagementSources($request);
 
-        $dimension = $request->validate(['dimension' => ['nullable', 'in:product,customer']])['dimension'] ?? 'product';
+        $dimension = $request->validate(['dimension' => ['nullable', 'in:product,customer,order']])['dimension'] ?? 'product';
 
         [$from, $to] = $this->range($request, CarbonImmutable::today()->startOfYear());
 
