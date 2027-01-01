@@ -43,11 +43,13 @@ class StocktakeTest extends TestCase
             ->assertJsonPath('data.stocktake.status', 'approved')
             ->assertJsonPath('data.totals.difference_value', -30);
 
+        $this->assertDatabaseHas('stocktakes', ['id' => $stocktakeId, 'complete_count' => true]);
         $this->assertSame('7.0000', InventoryBalance::query()->withoutGlobalScopes()->value('on_hand'));
         $this->assertSame(1, StockMovement::query()->withoutGlobalScopes()->where('type', 'adjustment')->count());
 
         $this->postJson("/api/reports/stocktakes/{$stocktakeId}/approve")->assertUnprocessable();
 
+        $this->assertDatabaseHas('stocktakes', ['id' => $stocktakeId, 'complete_count' => true]);
         $this->assertSame('7.0000', InventoryBalance::query()->withoutGlobalScopes()->value('on_hand'));
         $this->assertSame(1, StockMovement::query()->withoutGlobalScopes()->where('type', 'adjustment')->count());
         $this->getJson('/api/reports/stocktakes')->assertOk()->assertJsonCount(1, 'data');
@@ -70,7 +72,31 @@ class StocktakeTest extends TestCase
 
         $this->getJson('/api/reports/stocktake/position')->assertOk()
             ->assertJsonPath('data.stock_value', 100)
+            ->assertJsonPath('data.stock_source', 'inventory')
             ->assertJsonStructure(['data' => ['cash', 'customers' => ['total', 'top'], 'suppliers' => ['total', 'top'], 'assets', 'liabilities', 'equity']]);
+    }
+
+    public function test_historical_position_uses_the_ledger_instead_of_current_stock(): void
+    {
+        $this->stockedProduct('10');
+        $date = today()->subDay()->toDateString();
+
+        $this->getJson('/api/reports/stocktake/position?to='.$date)->assertOk()
+            ->assertJsonPath('data.as_of', $date)
+            ->assertJsonPath('data.stock_source', 'ledger')
+            ->assertJsonPath('data.stock_value', 0)
+            ->assertJsonPath('data.current_balances_date', today()->toDateString());
+    }
+
+    public function test_closed_month_cannot_receive_a_backdated_stock_adjustment(): void
+    {
+        [$product, $warehouse] = $this->stockedProduct('10');
+        $day = today()->subMonthNoOverflow()->startOfMonth();
+        $payload = [...$this->payload($warehouse, $product, '7'), 'count_date' => $day->toDateString()];
+        $id = $this->putJson('/api/reports/stocktake', $payload)->assertOk()->json('data.stocktake.id');
+        $this->postJson('/api/accounting-periods/'.$day->format('Y-m').'/close')->assertOk();
+        $this->postJson('/api/reports/stocktakes/'.$id.'/approve')->assertUnprocessable();
+        $this->assertDatabaseHas('inventory_balances', ['product_id' => $product, 'on_hand' => 10]);
     }
 
     public function test_a_future_count_date_is_rejected(): void

@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Exceptions\SafeValidationException;
 use App\Models\Party;
 use App\Services\Parties\PartyBalanceSummary;
 use App\Tenancy\TenantContext;
@@ -25,6 +26,13 @@ class CashForecastService
      */
     public function forecast(CarbonImmutable $from, int $weeks = 8): array
     {
+        $currency = app(LegacyReportCurrencyGuard::class)->assertCurrentCurrency();
+        foreach (['payment_plans', 'recurring_expenses'] as $table) {
+            if (DB::table($table)->where('organization_id', $this->tenant->id())->where('active', true)
+                ->where('currency', '!=', $currency)->exists()) {
+                throw SafeValidationException::forField('currency', 'legacy_report_currency_unavailable');
+            }
+        }
         $end = $from->addDays($weeks * 7 - 1);
         $items = [];
 
@@ -46,6 +54,13 @@ class CashForecastService
 
         usort($items, fn (array $a, array $b): int => [$a['date'], $a['label']] <=> [$b['date'], $b['label']]);
 
+        $daily = [];
+        $balance = 0;
+        foreach ($items as $item) {
+            $balance += ($item['direction'] === 'in' ? 1 : -1) * (int) round($item['amount'] * 100);
+            $daily[$item['date']] = $balance / 100;
+        }
+        $minimum = min([0, ...array_values($daily)]);
         $weekRows = [];
         $running = 0.0;
 
@@ -80,7 +95,11 @@ class CashForecastService
             'to' => $end->toDateString(),
             'weeks' => $weekRows,
             'totals' => ['in' => round($totalIn, 2), 'out' => round($totalOut, 2), 'net' => round($totalIn - $totalOut, 2)],
-            'items' => array_slice($items, 0, 80),
+            'items' => $items,
+            'daily' => $daily,
+            'required_opening' => -$minimum,
+            'lowest_date' => $minimum < 0 ? array_search($minimum, $daily, true) : null,
+            'currency' => $currency,
             'unscheduled' => $this->unscheduled(),
         ];
     }
@@ -201,7 +220,9 @@ class CashForecastService
         $date = CarbonImmutable::parse(substr($first, 0, 10))->startOfDay();
         $dates = [];
 
-        for ($guard = 0; $guard < 400 && $date->lte($end); $guard++) {
+        $anchor = $date;
+        $interval = max(1, $interval);
+        for ($step = 1; $date->lte($end); $step++) {
             if ($date->gte($from)) {
                 $dates[] = $date->toDateString();
             }
@@ -209,9 +230,9 @@ class CashForecastService
             $date = match ($frequency) {
                 'daily' => $date->addDays($interval),
                 'weekly' => $date->addWeeks($interval),
-                'quarterly' => $date->addMonths(3 * $interval),
-                'yearly' => $date->addYears($interval),
-                'monthly' => $date->addMonths($interval),
+                'quarterly' => $anchor->addMonthsNoOverflow(3 * $interval * $step),
+                'yearly' => $anchor->addYearsNoOverflow($interval * $step),
+                'monthly' => $anchor->addMonthsNoOverflow($interval * $step),
                 default => $end->addDay(),
             };
         }

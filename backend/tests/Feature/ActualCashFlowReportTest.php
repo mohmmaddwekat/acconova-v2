@@ -51,6 +51,10 @@ final class ActualCashFlowReportTest extends TestCase
 
         $query = '?from=2026-02-01&to=2026-02-28';
         $data = $this->getJson('/api/reports/actual-cash-flow'.$query)->assertOk()->assertJsonCount(2, 'data.totals')->json('data');
+        $this->getJson('/api/reports/actual-cash-flow'.$query.'&category=rent')->assertOk()
+            ->assertJsonCount(1, 'data.rows')->assertJsonPath('data.categories.0.outgoing', 20);
+        $this->getJson('/api/reports/actual-cash-flow'.$query.'&page=2')->assertOk()
+            ->assertJsonCount(0, 'data.rows')->assertJsonCount(2, 'data.totals');
         $ils = collect($data['totals'])->firstWhere('currency', 'ILS');
         $this->assertEquals(185, $ils['incoming']);
         $this->assertEquals(70, $ils['outgoing']);

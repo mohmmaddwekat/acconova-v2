@@ -6,7 +6,8 @@ import { ReportShell } from '@/pages/Reports/ReportShell';
 import { useReport } from '@/pages/Reports/useReport';
 import type { AppPageProps } from '@/types/app';
 import { Link, usePage } from '@inertiajs/react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ProfitReview, type ProfitReviewData } from './ProfitReview';
 
 type Month = {
     revenue: number;
@@ -19,7 +20,11 @@ type Month = {
     net_profit: number | null;
 };
 
-type Statement = {
+type Statement = ProfitReviewData & {
+    estimate?: {
+        before_missing_costs: number;
+        items: { month: string; number: string | null; name: string; quantity: number; unit: string; price: number | null; material_period: string | null }[];
+    } | null;
     currency: string;
     electricity?: ElectricityData;
     from: string;
@@ -30,10 +35,45 @@ type Statement = {
     sales_position: { as_of: string; invoice_total: number; outstanding: number };
     cash_position?: { closing: number; pending_in: number; pending_out: number; staff_paid: number; currency: string };
     notes: {
+        returns: number;
+        return_posting_available: boolean;
         lines_without_cost: number;
         other_adjustments: { customer_extra: number; supplier_discount: number; supplier_extra: number };
     };
 };
+
+function ProfitEstimate({ estimate, ar, currency, months }: {
+    estimate: NonNullable<Statement['estimate']>; ar: boolean; currency: string; months: Month[];
+}) {
+    const [prices, setPrices] = useState(() => estimate.items.map(item => String(item.price ?? '')));
+    const complete = months.filter(month => month.net_profit !== null);
+    const missing = prices.filter(price => !Number.isFinite(Number(price)) || Number(price) <= 0).length;
+    const net = estimate.items.reduce((sum, item, i) => sum - Number(prices[i]) * item.quantity, estimate.before_missing_costs);
+    return (
+        <section className="mt-4 space-y-3 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-sm">
+            <h2 className="text-lg font-bold" aria-live="polite">
+                {missing ? (ar ? `أدخل تكلفة الوحدة لـ ${missing} من البنود لحساب التقدير` : `Enter ${missing} missing unit costs to estimate profit`)
+                    : <>{ar ? 'صافي الربح التقديري للفترة' : 'Estimated net profit for the period'} <bdi dir="ltr">{formatAmount(net)} {currency}</bdi></>}
+            </h2>
+            {complete.length > 0 && <p>{ar ? 'صافي الأشهر المكتملة فقط' : 'Net for complete months only'} ({complete.length}/{months.length}) <bdi dir="ltr">{formatAmount(complete.reduce((sum, m) => sum + (m.net_profit ?? 0), 0))} {currency}</bdi></p>}
+            <p>{ar ? 'قد يكون شهر تكلفة المواد المقترحة لاحقًا للبيع. راجع التكلفة دون الأجور والمصاريف. التعديلات مؤقتة ولا تغيّر الفواتير.' : 'Proposed materials may be from a later period. Exclude wages and overhead. Temporary edits do not change invoices.'}</p>
+            {estimate.items.map((item, i) => (
+                <label key={i} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-2">
+                    <span><bdi>{item.month}</bdi> · <bdi>{item.number}</bdi> · {item.name} · <bdi>{item.quantity} {item.unit}</bdi>
+                        <small className="block">{item.material_period ? (ar ? 'تكلفة مواد شهر ' : 'Materials from ') + item.material_period : item.price ? (ar ? 'تكلفة المنتج الحالية' : 'Current product cost') : (ar ? 'بحاجة لتكلفة الوحدة' : 'Unit cost needed')}</small>
+                    </span>
+                    <span>{ar ? 'تكلفة الوحدة' : 'Unit cost'} ({currency}) <input type="number" min="0" step="any" dir="ltr"
+                        className="w-32 rounded-lg border border-[var(--ac-line)] bg-transparent p-2"
+                        value={prices[i]} onChange={event => {
+                            const next = [...prices];
+                            next[i] = event.target.value;
+                            setPrices(next);
+                        }} /></span>
+                </label>
+            ))}
+        </section>
+    );
+}
 
 export default function IncomeStatement() {
     const ar = useLocale() === 'ar';
@@ -57,8 +97,9 @@ export default function IncomeStatement() {
     const currentMonth = new Date().toISOString().slice(0, 7);
     const monthName = (key: string): string => new Intl.DateTimeFormat(ar ? 'ar' : 'en', { month: 'short', year: '2-digit' }).format(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1));
     const totals = data?.totals;
-    const margin = totals && totals.net_profit !== null && totals.revenue > 0 ? (totals.net_profit / totals.revenue) * 100 : null;
-    const grossMargin = totals && totals.gross_profit !== null && totals.revenue > 0 ? (totals.gross_profit / totals.revenue) * 100 : null;
+    const netSales = totals ? totals.revenue - totals.sales_discounts : 0;
+    const margin = totals && totals.net_profit !== null && netSales > 0 ? (totals.net_profit / netSales) * 100 : null;
+    const grossMargin = totals && totals.gross_profit !== null && netSales > 0 ? (totals.gross_profit / netSales) * 100 : null;
     const best = monthKeys.reduce<string | null>((top, key) => (data && data.months[key].net_profit !== null && (top === null || data.months[key].net_profit! > (data.months[top].net_profit ?? -Infinity)) ? key : top), null);
     const worst = monthKeys.reduce<string | null>((low, key) => (data && data.months[key].net_profit !== null && (low === null || data.months[key].net_profit! < (data.months[low].net_profit ?? Infinity)) ? key : low), null);
 
@@ -121,7 +162,7 @@ export default function IncomeStatement() {
                                 { label: text('المبيعات', 'Sales'), value: totals.revenue, tone: '' },
                                 { label: text('الربح الإجمالي', 'Gross profit'), value: totals.gross_profit, tone: totals.gross_profit === null ? '' : totals.gross_profit >= 0 ? 'text-emerald-700' : 'text-red-700', hint: grossMargin !== null ? formatAmount(grossMargin) + '%' : '' },
                                 { label: text('المصاريف والأجور', 'Expenses and wages'), value: totals.expenses_total + totals.wages, tone: '' },
-                                { label: text('صافي الربح', 'Net profit'), value: totals.net_profit, tone: totals.net_profit === null ? '' : totals.net_profit >= 0 ? 'text-emerald-700' : 'text-red-700', hint: margin !== null ? formatAmount(margin) + '%' : '' },
+                                { label: text('نتيجة التشغيل المسجلة', 'Recorded operating result'), value: totals.net_profit, tone: totals.net_profit === null ? '' : totals.net_profit >= 0 ? 'text-emerald-700' : 'text-red-700', hint: margin !== null ? formatAmount(margin) + '%' : text('راجع البنود أدناه', 'Review items below') },
                             ].map((card) => (
                                 <div key={card.label} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">
                                     <div className="text-[11px] font-semibold text-[var(--ac-text-muted)]">{card.label}</div>
@@ -131,11 +172,18 @@ export default function IncomeStatement() {
                             ))}
                         </section>
 
+                        {data.estimate && <ProfitEstimate key={JSON.stringify([data.from, data.to, data.estimate])} estimate={data.estimate} currency={currency} ar={ar} months={Object.values(data.months)} />}
+
+                        <p className="mt-3 text-sm">{text('صافي المبيعات بعد الخصومات والمرتجعات المرحّلة', 'Net sales after discounts and posted returns')} <bdi>{fmt(netSales)} {currency}</bdi>
+                            {data.notes.returns > 0 && <> · {text('مرتجعات مخصومة مسبقًا', 'Returns already deducted')} <bdi>{fmt(data.notes.returns)}</bdi></>}
+                        </p>
+                        {!data.notes.return_posting_available && <p className="mt-2 text-sm font-semibold">{text('لا يتوفر تاريخ ترحيل للمرتجعات في قاعدة البيانات. راجع أي مردودات غير مخصومة قبل اعتماد المبيعات.', 'Return posting dates unavailable. Check for unrecorded returns before using sales.')}</p>}
+                        <ProfitReview key={JSON.stringify([data.from, data.to, data.currency, data.totals])} data={data} ar={ar} />
                         {data.electricity && <ElectricityExpenses data={data.electricity} ar={ar} />}
 
                         <p className="mt-4 rounded-[16px] bg-[var(--ac-accent-soft)] p-4 text-sm leading-7 text-[var(--ac-text)]">
                             {totals.net_profit === null || totals.gross_profit === null
-                                ? text('الربح غير متاح: تكلفة بعض بنود البيع غير مثبتة. المبيعات والمصاريف المسجلة تظهر دون افتراض تكلفة صفرية.', 'Profit is unavailable: some sale costs are missing. Sales and recorded expenses are shown without assuming zero cost.')
+                                ? text('صافي الربح النهائي بانتظار تثبيت التكاليف الناقصة. التقدير منفصل عن الأرقام المسجلة.', 'Final profit requires verified costs. Estimates are separate from recorded figures.')
                                 : totals.revenue === 0
                                 ? text('لا مبيعات في هذه الفترة.', 'No sales in this period.')
                                 : text(

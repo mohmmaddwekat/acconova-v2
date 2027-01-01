@@ -77,6 +77,7 @@ class ReportInsightsController extends Controller
     {
         $this->authorizeReports($request);
 
+        $this->authorizeLegacyManagementSources($request);
         $weeks = (int) ($request->validate(['weeks' => ['nullable', 'integer', 'min:1', 'max:26']])['weeks'] ?? 8);
 
         return response()->json(['data' => $forecast->forecast(CarbonImmutable::today(), $weeks)]);

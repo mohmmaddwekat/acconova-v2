@@ -1,3 +1,4 @@
+import { ClosingTools } from './ClosingTools';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { formatAmount } from '@/pages/Reports/periods';
@@ -21,6 +22,7 @@ type Review = {
     payables: { matches: boolean; difference: number|null; parties: number|null };
     reconciliation_unavailable_reason: string|null;
     bank_unmatched: number;
+    pending_assets: number;
     ready: boolean;
 };
 
@@ -28,6 +30,7 @@ export default function MonthClose() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
 
+    const [version, setVersion] = useState(0);
     const [months, setMonths] = useState<Month[]>([]);
     const [canManage, setCanManage] = useState(false);
     const [selected, setSelected] = useState<string | null>(null);
@@ -86,6 +89,7 @@ export default function MonthClose() {
                 body: JSON.stringify(kind === 'close' ? { acknowledge_open_items: acknowledge } : { reason }),
             });
 
+            setVersion(value => value + 1);
             setReview(response.data);
             setReason('');
             loadMonths();
@@ -96,6 +100,7 @@ export default function MonthClose() {
         }
     }
 
+    const reconciliationUrl = review ? '/app/reports/ledger-reconciliation?from=' + review.month + '-01&to=' + review.month + '-' + new Date(Number(review.month.slice(0, 4)), Number(review.month.slice(5)), 0).getDate() : '';
     const actionName = { post: text('لم يُرحَّل', 'not posted'), reverse: text('ملغى وما زال مرحَّلاً', 'cancelled but still posted'), repost: text('تغيّر بعد الترحيل', 'changed after posting') };
 
     const check = (ok: boolean, good: string, bad: string, href?: string) => (
@@ -108,11 +113,12 @@ export default function MonthClose() {
     return (
         <ReportShell
             ar={ar}
-            title={text('إقفال الشهر', 'Month-end close')}
+            title={text('الإقفال الشهري والسنوي', 'Month and year close')}
             question={text('راجع الشهر ثم أقفله. الشهر المقفل لا تُضاف إليه فواتير ولا دفعات ولا تُلغى منه، وإعادة فتحه تحتاج صلاحية وسبباً مسجّلاً.', 'Review the month, then close it. A closed month takes no new invoices or payments and nothing can be cancelled in it. Reopening needs permission and a recorded reason.')}
             error={error}
             hasData
         >
+            {canManage && <ClosingTools key={version} changed={() => { setSelected(null); setReview(null); loadMonths(); }} select={setSelected} />}
             <section className="mt-5 grid gap-5 lg:grid-cols-[320px_1fr]">
                 <ul className="space-y-2">
                     {months.map((month) => (
@@ -138,10 +144,11 @@ export default function MonthClose() {
 
                             <ul className="mt-4 space-y-3 text-sm leading-6">
                                 {check(review.unposted_count === 0, text('كل مستندات الشهر مرحَّلة للأستاذ.', 'Every document of the month is posted to the ledger.'), text(review.unposted_count + ' مستند غير مرحَّل أو تغيّر بعد الترحيل.', review.unposted_count + ' documents are not posted or changed after posting.'))}
-                                {review.reconciliation_unavailable_reason ? check(false, '', review.reconciliation_unavailable_reason==='multiple_currencies'?text('مطابقة الذمم غير متاحة لوجود عملات متعددة؛ لا يعتبر الشهر جاهزاً تلقائياً.','Party reconciliation unavailable for multiple currencies; the month is not automatically ready.') : text('مطابقة الذمم غير متاحة بسبب تاريخ رصيد افتتاحي لاحق.','Party reconciliation unavailable because an opening balance is dated later.'), '/app/reports/ledger-reconciliation') : <>
-                                {check(review.receivables.matches, text('ذمم العملاء تطابق الأستاذ.', 'Customer balances match the ledger.'), text('فرق في ذمم العملاء: ' + formatAmount(review.receivables.difference??0) + ' (' + review.receivables.parties + ' طرف).', 'Customer balance difference: ' + formatAmount(review.receivables.difference??0) + ' (' + review.receivables.parties + ' parties).'), '/app/reports/ledger-reconciliation')}
-                                {check(review.payables.matches, text('ذمم الموردين تطابق الأستاذ.', 'Supplier balances match the ledger.'), text('فرق في ذمم الموردين: ' + formatAmount(review.payables.difference??0) + ' (' + review.payables.parties + ' طرف).', 'Supplier balance difference: ' + formatAmount(review.payables.difference??0) + ' (' + review.payables.parties + ' parties).'), '/app/reports/ledger-reconciliation')}
+                                {review.reconciliation_unavailable_reason ? check(false, '', review.reconciliation_unavailable_reason==='multiple_currencies'?text('مطابقة الذمم غير متاحة لوجود عملات متعددة؛ لا يعتبر الشهر جاهزاً تلقائياً.','Party reconciliation unavailable for multiple currencies; the month is not automatically ready.') : text('مطابقة الذمم غير متاحة بسبب تاريخ رصيد افتتاحي لاحق.','Party reconciliation unavailable because an opening balance is dated later.'), reconciliationUrl) : <>
+                                {check(review.receivables.matches, text('ذمم العملاء تطابق الأستاذ.', 'Customer balances match the ledger.'), text('فرق في ذمم العملاء: ' + formatAmount(review.receivables.difference??0) + ' (' + review.receivables.parties + ' طرف).', 'Customer balance difference: ' + formatAmount(review.receivables.difference??0) + ' (' + review.receivables.parties + ' parties).'), reconciliationUrl)}
+                                {check(review.payables.matches, text('ذمم الموردين تطابق الأستاذ.', 'Supplier balances match the ledger.'), text('فرق في ذمم الموردين: ' + formatAmount(review.payables.difference??0) + ' (' + review.payables.parties + ' طرف).', 'Supplier balance difference: ' + formatAmount(review.payables.difference??0) + ' (' + review.payables.parties + ' parties).'), reconciliationUrl)}
                                 </>}
+                                {check(!review.pending_assets, text('لا أقساط إهلاك معلّقة.', 'No pending depreciation.'), text('رحّل الإهلاك أولًا من سجل الأصول. عدد الأصول ', 'Post depreciation from the asset register first. Assets ') + review.pending_assets)}
                                 {check(review.bank_unmatched === 0, text('كل بنود كشف البنك مطابَقة.', 'Every bank statement line is matched.'), text(review.bank_unmatched + ' بند بنكي لم يُطابَق بعد.', review.bank_unmatched + ' bank lines are still unmatched.'), '/app/finance/bank-reconciliation')}
                             </ul>
 
@@ -154,13 +161,13 @@ export default function MonthClose() {
 
                             {canManage && ! review.closed && (
                                 <div className="mt-5 space-y-3 border-t border-[var(--ac-line)] pt-4">
-                                    {! review.ready && (
+                                    {!review.pending_assets && !review.ready && (
                                         <label className="flex items-start gap-2 text-xs text-[var(--ac-text-muted)]">
                                             <input type="checkbox" checked={acknowledge} onChange={(event) => setAcknowledge(event.target.checked)} className="mt-0.5" />
                                             {text('أقفل الشهر رغم البنود المفتوحة أعلاه.', 'Close the month even though the items above are still open.')}
                                         </label>
                                     )}
-                                    <button type="button" disabled={busy || (! review.ready && ! acknowledge)} onClick={() => act('close')} className="h-10 rounded-[12px] bg-[var(--ac-accent)] px-5 text-sm font-semibold text-white disabled:opacity-40">
+                                    <button type="button" disabled={busy || review.pending_assets > 0 || (! review.ready && ! acknowledge)} onClick={() => act('close')} className="h-10 rounded-[12px] bg-[var(--ac-accent)] px-5 text-sm font-semibold text-white disabled:opacity-40">
                                         {text('إقفال الشهر', 'Close the month')}
                                     </button>
                                 </div>

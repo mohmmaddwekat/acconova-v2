@@ -56,6 +56,7 @@ final class ActualCashFlowService
             ->where('m.status', 'posted')->whereNull('m.reversal_of_id')
             ->whereIn('m.direction', ['incoming', 'outgoing'])
             ->when($filters['currency'] ?? null, fn ($q, $currency) => $q->where('m.currency', $currency))
+            ->when($filters['category'] ?? null, fn ($q, $category) => $q->where('m.category', $category))
             ->when($filters['branch'] ?? null, fn ($q, $branch) => $q->where('m.branch_label', $branch))
             ->where(function ($q) use ($from, $upper, $organization): void {
                 $q->where('m.movement_date', '>=', $from)->where('m.movement_date', '<', $upper)
@@ -140,13 +141,19 @@ final class ActualCashFlowService
     {
         $groups = $excluded = $rows = [];
         $rowCount = 0;
+        $offset = ((int) ($filters['page'] ?? 1) - 1) * 500;
+        $categories = [];
         foreach ($this->rows($organization, $filters) as $row) {
             $rowCount++;
-            if ($includeRows && count($rows) < 500) {
+            if ($includeRows && $rowCount > $offset && count($rows) < 500) {
                 $rows[] = $row;
             }
             $currency = $row['currency'];
             if ($row['evidence']) {
+                $bucket = $currency.'|'.$row['category'];
+                $categories[$bucket] ??= ['currency' => $currency, 'category' => $row['category'], 'incoming' => 0.0, 'outgoing' => 0.0, 'count' => 0];
+                $categories[$bucket][$row['direction']] = round($categories[$bucket][$row['direction']] + $row['amount'], 4);
+                $categories[$bucket]['count']++;
                 $key = $currency.'|'.$row['class'].'|'.$row['channel'];
                 $groups[$key] ??= ['currency' => $currency, 'class' => $row['class'], 'channel' => $row['channel'], 'incoming' => 0.0, 'outgoing' => 0.0, 'count' => 0];
                 $groups[$key][$row['direction']] += $row['amount'];
@@ -191,7 +198,9 @@ final class ActualCashFlowService
             ->selectRaw('SUM(CASE WHEN b.amount < 0 THEN -b.amount ELSE 0 END) as outgoing')
             ->groupBy('b.currency', 'b.status')->orderBy('b.currency')->orderBy('b.status')->get();
 
-        return ['as_of' => now()->toDateTimeString(), 'totals' => array_values($totals), 'groups' => array_values($groups), 'excluded' => array_values($excluded),
+        usort($categories, fn ($a, $b) => [$a['currency'], -$a['outgoing']] <=> [$b['currency'], -$b['outgoing']]);
+
+        return ['categories' => $categories, 'as_of' => now()->toDateTimeString(), 'totals' => array_values($totals), 'groups' => array_values($groups), 'excluded' => array_values($excluded),
             'bank_issues' => $bankIssues, 'rows' => $rows, 'row_count' => $rowCount, 'truncated' => $includeRows && $rowCount > count($rows),
             'currencies' => $includeRows ? DB::table('cash_movements')->where('organization_id', $organization)->distinct()->pluck('currency')
                 ->merge(DB::table('bank_statement_lines')->where('organization_id', $organization)->distinct()->pluck('currency'))->unique()->sort()->values() : [],

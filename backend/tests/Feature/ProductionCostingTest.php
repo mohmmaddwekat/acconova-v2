@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\OrganizationRole;
 use App\Enums\ProductType;
+use App\Models\AccountingPeriod;
 use App\Models\FinancialDocument;
 use App\Models\FinancialDocumentLine;
 use App\Models\Organization;
@@ -33,10 +34,6 @@ class ProductionCostingTest extends TestCase
 
     public function test_unit_cost_adds_the_months_wages_and_expenses_to_material_cost_and_recosts_sales(): void
     {
-        if (DB::connection()->getDriverName() === 'sqlite') {
-            $this->markTestSkipped('The monthly costing uses MySQL DATE_FORMAT, which SQLite does not have.');
-        }
-
         $organization = Organization::create(['name' => 'Costing Co']);
         app(TenantContext::class)->set($organization, OrganizationRole::Owner);
         $warehouse = Warehouse::create(['code' => 'WH-1', 'name' => 'Main', 'is_default' => true]);
@@ -76,6 +73,18 @@ class ProductionCostingTest extends TestCase
         ]);
         $line = FinancialDocumentLine::create(['financial_document_id' => $sale->id, 'product_id' => $bottle->id, 'description' => '1لتر اسود', 'quantity' => '100', 'unit_price' => '5']);
 
+        $prior = $sale->replicate();
+        $prior->number = 'S-PRIOR';
+        $prior->issue_date = '2025-12-15';
+        $prior->save();
+        $priorLine = $line->replicate();
+        $priorLine->financial_document_id = $prior->id;
+        $priorLine->cost_price_snapshot = 7;
+        $priorLine->save();
+        $case = $line->replicate();
+        $case->unit_snapshot = 'carton';
+        $case->cost_price_snapshot = 50;
+        $case->save();
         $service = app(ProductionCostingService::class);
         $rows = $service->compute(ProductionCostingService::BASIS_UNITS, 1);
 
@@ -91,14 +100,18 @@ class ProductionCostingTest extends TestCase
         $this->assertEquals(2, ProductionCostPeriod::first()->unit_cost);
         $this->assertEquals(2, $bottle->fresh()->cost_price);
         $this->assertEquals(2, $line->fresh()->cost_price_snapshot);
+        $this->assertEquals(7, $priorLine->fresh()->cost_price_snapshot);
+        $this->assertEquals(50, $case->fresh()->cost_price_snapshot);
+
+        AccountingPeriod::create(['month' => '2026-01-01', 'closed' => true]);
+        $rows[0]['unit_cost'] = 19;
+        $service->apply($rows);
+        $this->assertEquals(2, ProductionCostPeriod::first()->unit_cost);
+        $this->assertEquals(2, $line->fresh()->cost_price_snapshot);
     }
 
     public function test_a_slow_month_is_not_charged_the_whole_wages_bill(): void
     {
-        if (DB::connection()->getDriverName() === 'sqlite') {
-            $this->markTestSkipped('The monthly costing uses MySQL DATE_FORMAT, which SQLite does not have.');
-        }
-
         $organization = Organization::create(['name' => 'Slow Month Co']);
         app(TenantContext::class)->set($organization, OrganizationRole::Owner);
         $warehouse = Warehouse::create(['code' => 'WH-1', 'name' => 'Main', 'is_default' => true]);
@@ -136,10 +149,6 @@ class ProductionCostingTest extends TestCase
 
     public function test_an_optional_component_costs_only_in_the_months_it_was_really_used(): void
     {
-        if (DB::connection()->getDriverName() === 'sqlite') {
-            $this->markTestSkipped('The monthly costing uses MySQL DATE_FORMAT, which SQLite does not have.');
-        }
-
         $organization = Organization::create(['name' => 'Optional Co']);
         app(TenantContext::class)->set($organization, OrganizationRole::Owner);
         $warehouse = Warehouse::create(['code' => 'WH-1', 'name' => 'Main', 'is_default' => true]);

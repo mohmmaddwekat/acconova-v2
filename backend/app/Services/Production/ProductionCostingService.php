@@ -2,6 +2,7 @@
 
 namespace App\Services\Production;
 
+use App\Models\AccountingPeriod;
 use App\Models\FinancialDocumentLine;
 use App\Models\Product;
 use App\Models\ProductionCostPeriod;
@@ -123,7 +124,10 @@ class ProductionCostingService
     public function apply(array $rows): array
     {
         return DB::transaction(function () use ($rows): array {
-            ProductionCostPeriod::query()->delete();
+            $closed = AccountingPeriod::query()->where('closed', true)->get()
+                ->mapWithKeys(fn ($period) => [$period->month->format('Y-m') => true])->all();
+            $rows = array_values(array_filter($rows, fn ($row) => ! isset($closed[substr($row['period'], 0, 7)])));
+            ProductionCostPeriod::query()->whereNotIn(DB::raw('substr(period, 1, 7)'), array_keys($closed))->delete();
 
             foreach ($rows as $row) {
                 ProductionCostPeriod::query()->create([
@@ -150,26 +154,38 @@ class ProductionCostingService
                 ksort($costs);
                 $periods = array_keys($costs);
 
+                $product = Product::query()->findOrFail($productId);
                 Product::query()->whereKey($productId)->update(['cost_price' => $this->money($costs[end($periods)])]);
 
                 $months = DB::table('financial_document_lines as l')
                     ->join('financial_documents as d', 'd.id', '=', 'l.financial_document_id')
                     ->where('l.product_id', $productId)
+                    ->where('d.organization_id', $this->tenant->id())
                     ->where('d.kind', 'sale_invoice')
                     ->selectRaw(SqlDates::firstOfMonth('d.issue_date').' as month')
                     ->distinct()
                     ->pluck('month');
 
                 foreach ($months as $month) {
+                    if (isset($closed[substr($month, 0, 7)])) {
+                        continue;
+                    }
                     $earlier = array_filter($periods, fn (string $period): bool => $period <= $month);
-                    $chosen = $earlier === [] ? $periods[0] : end($earlier);
+                    // Do not backfill a historical invoice with a future month's factory cost.
+                    if ($earlier === []) {
+                        continue;
+                    }
+                    $chosen = end($earlier);
                     $start = CarbonImmutable::parse($month);
 
                     $lines += FinancialDocumentLine::query()
                         ->where('product_id', $productId)
+                        ->where(fn ($query) => $query->whereNull('unit_snapshot')
+                            ->orWhere('unit_snapshot', '')->orWhere('unit_snapshot', $product->unit))
                         ->whereIn('financial_document_id', DB::table('financial_documents')
                             ->where('kind', 'sale_invoice')
-                            ->whereBetween('issue_date', [$start->toDateString(), $start->endOfMonth()->toDateString()])
+                            ->where('organization_id', $this->tenant->id())
+                            ->where('issue_date', '>=', $start->toDateString())->where('issue_date', '<', $start->addMonth()->toDateString())
                             ->select('id'))
                         ->update(['cost_price_snapshot' => $this->money($costs[$chosen])]);
                 }
@@ -184,7 +200,7 @@ class ProductionCostingService
     {
         return DB::table('staff_entries')
             ->where('organization_id', $this->tenant->id())
-            ->where('kind', 'work')
+            ->whereIn('kind', ['work', 'overtime', 'bonus', 'allowance', 'monthly_allowance', 'deduction'])
             ->whereNull('deleted_at')
             ->selectRaw(SqlDates::yearMonth('occurred_on').' as month, sum(amount) as total')
             ->groupBy('month')
@@ -200,6 +216,8 @@ class ProductionCostingService
             ->where('organization_id', $this->tenant->id())
             ->where('direction', 'outgoing')
             ->where('status', 'posted')
+            ->whereNull('reversal_of_id')
+            ->where(fn ($query) => $query->where('method', '!=', 'check')->orWhere('check_status', 'cleared'))
             ->whereIn('category', self::EXPENSE_CATEGORIES)
             ->selectRaw(SqlDates::yearMonth('movement_date').' as month, sum(amount) as total')
             ->groupBy('month')

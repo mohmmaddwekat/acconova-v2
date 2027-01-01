@@ -93,10 +93,10 @@ class AccountingPeriodService
         $unposted = [];
 
         $sources = [
-            FinancialDocument::query()->whereIn('kind', ['sale_invoice', 'purchase_invoice'])->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()])->with('lines'),
-            CashMovement::query()->whereBetween('movement_date', [$from->toDateString(), $to->toDateString()]),
-            PartyAdjustment::query()->whereBetween('adjustment_date', [$from->toDateString(), $to->toDateString()]),
-            PartySettlement::query()->whereBetween('settlement_date', [$from->toDateString(), $to->toDateString()]),
+            FinancialDocument::query()->whereIn('kind', ['sale_invoice', 'purchase_invoice'])->where('issue_date', '>=', $from->toDateString())->where('issue_date', '<', $to->addDay()->toDateString())->with('lines'),
+            CashMovement::query()->where('movement_date', '>=', $from->toDateString())->where('movement_date', '<', $to->addDay()->toDateString()),
+            PartyAdjustment::query()->where('adjustment_date', '>=', $from->toDateString())->where('adjustment_date', '<', $to->addDay()->toDateString()),
+            PartySettlement::query()->where('settlement_date', '>=', $from->toDateString())->where('settlement_date', '<', $to->addDay()->toDateString()),
         ];
 
         foreach ($sources as $query) {
@@ -119,9 +119,11 @@ class AccountingPeriodService
         $bank = DB::table('bank_statement_lines')
             ->where('organization_id', app(TenantContext::class)->id())
             ->where('status', 'unmatched')
-            ->whereBetween('transaction_date', [$from->toDateString(), $to->toDateString()])
+            ->where('transaction_date', '>=', $from->toDateString())->where('transaction_date', '<', $to->addDay()->toDateString())
             ->count();
 
+        $pendingAssets = collect(app(AssetRegister::class)->schedule($month))
+            ->filter(fn ($asset) => isset($asset['pending'][$month]))->count();
         $receivables = $this->summarize($reconciliation['receivables']);
         $payables = $this->summarize($reconciliation['payables']);
 
@@ -134,7 +136,8 @@ class AccountingPeriodService
             'payables' => $payables,
             'reconciliation_unavailable_reason' => $reconciliation['unavailable_reason'],
             'bank_unmatched' => $bank,
-            'ready' => $unposted === [] && $receivables['matches'] && $payables['matches'] && $bank === 0,
+            'pending_assets' => $pendingAssets,
+            'ready' => $pendingAssets === 0 && $unposted === [] && $receivables['matches'] && $payables['matches'] && $bank === 0,
         ];
     }
 
@@ -156,6 +159,12 @@ class AccountingPeriodService
         }
 
         return DB::transaction(function () use ($from, $userId, $review): AccountingPeriod {
+            DB::table('organizations')->where('id', app(TenantContext::class)->id())->lockForUpdate()->first();
+            foreach (app(AssetRegister::class)->schedule($from->format('Y-m')) as $asset) {
+                if (isset($asset['pending'][$from->format('Y-m')])) {
+                    throw ValidationException::withMessages(['depreciation' => ['Post depreciation before closing this month.']]);
+                }
+            }
             $period = AccountingPeriod::query()->firstOrCreate(['month' => $from->toDateString()], ['closed' => false]);
 
             if ($period->closed) {
