@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react';
  * the dates); the dates are added here.
  */
 export function useReport<T>(path: string, failure: string, firstPeriod: Exclude<PeriodKey, 'custom'> = 'this_year') {
-    const initialRange = reportRangeFromUrl(usePage().url);
+    const destination = usePage().url;
+    const initialRange = reportRangeFromUrl(destination);
     const [period, setPeriod] = useState<PeriodKey>(initialRange ? 'custom' : firstPeriod);
     const [range, setRange] = useState<PeriodRange>(() => initialRange ?? periodRange(firstPeriod));
     const [data, setData] = useState<T | null>(null);
@@ -48,6 +49,13 @@ export function useReport<T>(path: string, failure: string, firstPeriod: Exclude
         error,
         change: (next: PeriodKey, nextRange: PeriodRange) => {
             if (!nextRange.from || !nextRange.to || nextRange.from > nextRange.to) return;
+            if (path.startsWith('/api/reports/cash-box?')) {
+                const url = new URL(destination, window.location.origin);
+                url.searchParams.set('from', nextRange.from);
+                url.searchParams.set('to', nextRange.to);
+                window.location.assign(url.pathname + url.search);
+                return;
+            }
             setPeriod(next);
             setRange(nextRange);
         },
