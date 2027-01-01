@@ -58,6 +58,28 @@ class ReportOverviewController extends Controller
     {
         $statement = $statements->forRange($from, $to);
         $current = $statement['totals'];
+        $preview = null;
+        if ($current['net_profit'] === null) {
+            $estimate = $statement['estimate'] ?? null;
+            $items = collect($estimate['items'] ?? []);
+            $complete = collect($statement['months'])->whereNotNull('net_profit');
+            if ($items->isNotEmpty() && $items->every(fn ($item) => $item['price'] > 0)) {
+                $net = $estimate['before_missing_costs'] - $items->sum(fn ($item) => $item['price'] * $item['quantity']);
+                $preview = [
+                    'kind' => 'estimate',
+                    'net' => round($net, 2),
+                    'gross' => round($net + $current['expenses_total'] + $current['wages'], 2),
+                ];
+            } elseif ($complete->isNotEmpty()) {
+                $preview = [
+                    'kind' => 'partial',
+                    'net' => round($complete->sum('net_profit'), 2),
+                    'gross' => round($complete->sum('gross_profit'), 2),
+                    'complete' => $complete->count(),
+                    'total' => count($statement['months']),
+                ];
+            }
+        }
         $previous = $statements->forRange($previousFrom, $previousTo)['totals'];
 
         $organizationId = app(TenantContext::class)->id();
@@ -90,6 +112,7 @@ class ReportOverviewController extends Controller
                 'to' => $to->toDateString(),
                 'previous_from' => $previousFrom->toDateString(),
                 'previous_to' => $previousTo->toDateString(),
+                'profit_preview' => $preview,
                 'lines_without_cost' => $statement['notes']['lines_without_cost'],
                 'period' => [
                     'revenue' => ['value' => $current['revenue'], 'previous' => $previous['revenue']],

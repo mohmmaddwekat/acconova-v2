@@ -34,6 +34,7 @@ type Figure = { value: number | null; previous: number | null };
 
 type Overview = {
     lines_without_cost: number;
+    profit_preview?: { kind: 'estimate' | 'partial'; net: number; gross: number; complete?: number; total?: number } | null;
     currency: string;
     from: string;
     to: string;
@@ -220,11 +221,16 @@ export default function ReportsIndex() {
         },
     ];
 
+    const preview = overview?.profit_preview;
+    const scope = preview?.kind === 'estimate' ? text('تقديري للفترة', 'Period estimate')
+        : preview?.kind === 'partial' ? text(`فقط ${preview.complete} من ${preview.total} أشهر`, `Only ${preview.complete} of ${preview.total} months`) : '';
+    const net = preview ? { value: preview.net, previous: null } : overview?.period.net_profit;
+    const gross = preview ? { value: preview.gross, previous: null } : overview?.period.gross_profit;
     const cards: Array<{ label: string; figure: Figure | undefined; icon: LucideIcon; goodWhenUp: boolean; href?: string }> = [
         { label: text('المبيعات', 'Sales'), figure: overview?.period.revenue, icon: Receipt, goodWhenUp: true },
-        { label: text('الربح الإجمالي', 'Gross profit'), figure: overview?.period.gross_profit, icon: PieChart, goodWhenUp: true },
+        { label: text('الربح الإجمالي', 'Gross profit'), figure: gross, href: '/app/reports/income-statement', icon: PieChart, goodWhenUp: true },
         { label: text('المصاريف والأجور', 'Expenses and wages'), figure: overview?.period.expenses, icon: Banknote, goodWhenUp: false },
-        { label: text('صافي الربح', 'Net profit'), figure: overview?.period.net_profit, icon: TrendingUp, goodWhenUp: true, href: '/app/reports/income-statement' },
+        { label: (net?.value ?? 0) < 0 ? text('صافي الخسارة', 'Net loss') : text('صافي الربح', 'Net profit'), figure: net, icon: TrendingUp, goodWhenUp: true, href: '/app/reports/income-statement' },
         { label: text('صافي حركة السندات المسجلة', 'Net recorded voucher movement'), figure: overview?.period.net_cash, icon: Landmark, goodWhenUp: true },
     ];
 
@@ -280,9 +286,10 @@ export default function ReportsIndex() {
                                             <span className="text-[11px] font-semibold">{card.label}</span>
                                             <Icon size={15} />
                                         </div>
+                                        {card.href && scope && <div className="mt-1 text-xs font-bold text-[var(--ac-accent)]">{scope}</div>}
                                         {loading
                                             ? <div className="mt-3 h-8 w-28 animate-pulse rounded-lg bg-[var(--ac-surface-soft)]" />
-                                            : !card.figure || card.figure.value === null ? <div className="mt-2 text-sm text-[var(--ac-text-muted)]">{text('غير متاح','Unavailable')}</div> : <div className={'mt-1 text-2xl font-bold tabular-nums ' + (card.label === text('صافي الربح', 'Net profit') ? (card.figure.value >= 0 ? 'text-emerald-700' : 'text-red-700') : 'text-[var(--ac-text)]')} dir="ltr">{formatAmount(card.figure.value)} <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{currency}</span></div>}
+                                            : !card.figure || card.figure.value === null ? <div className="mt-2 text-sm text-[var(--ac-text-muted)]">{card.href && overview?.lines_without_cost ? text('تكلفة ناقصة', 'Missing costs') : text('غير متاح','Unavailable')}</div> : <div className={'mt-1 text-2xl font-bold tabular-nums ' + (card.href ? (card.figure.value >= 0 ? 'text-emerald-700' : 'text-red-700') : 'text-[var(--ac-text)]')} dir="ltr">{formatAmount(card.figure.value)} <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{currency}</span></div>}
                                         {card.figure && card.figure.value !== null && card.figure.previous !== null && ! loading && (
                                             <div className={'mt-2 flex items-center gap-1 text-[11px] font-semibold ' + (change === null ? 'text-[var(--ac-text-muted)]' : good ? 'text-emerald-700' : 'text-red-700')}>
                                                 {change === null ? <Minus size={12} /> : change >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
@@ -305,7 +312,7 @@ export default function ReportsIndex() {
 
                         {overview && overview.lines_without_cost > 0 && (
                             <a href={'/app/reports/income-statement' + rangeQuery} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-                                <span>{text('صافي الربح غير مكتمل. عدد بنود المبيعات بلا تكلفة موثّقة', 'Net profit unavailable. Sales lines missing cost')} · <b>{overview.lines_without_cost}</b></span>
+                                <span>{text('بنود بدون تكلفة موثّقة في الفترة', 'Lines without documented costs')} · <b>{overview.lines_without_cost}</b></span>
                                 <span className="font-bold underline">{text('راجع الفواتير والتكاليف', 'Review invoices and costs')}</span>
                             </a>
                         )}
