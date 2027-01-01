@@ -194,9 +194,13 @@ export async function apiRequest<T>(
         headers.set('X-CSRF-TOKEN', csrfToken());
     }
 
+    // A cached not-found response can outlive a deployment for a specific date range.
+    // Use a fresh URL for every report read, including retries. Keep mutations unchanged.
+    const liveReport = method === 'GET' && path.startsWith('/api/reports/');
     const execute = (body = options.body): Promise<Response> =>
-        fetch(path, {
+        fetch(liveReport ? path + (path.includes('?') ? '&' : '?') + '_report=' + Date.now() : path, {
             ...options,
+            ...(liveReport ? { cache: 'no-store' as const } : {}),
             body,
             method,
             headers,
