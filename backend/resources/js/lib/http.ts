@@ -229,6 +229,17 @@ export async function apiRequest<T>(
         }
     }
 
+    // These aggregate routes have no record ID. A transient 404 must not erase
+    // a whole period. Never replay writes, permission failures or record lookups.
+    if (liveReport && /^\/api\/reports\/[a-z-]+(?:\/[a-z-]+)?(?:\?|$)/.test(path)) {
+        for (const delay of [450, 1250, 2500]) {
+            if (response.status !== 404 || options.signal?.aborted) break;
+            await new Promise(resolve => window.setTimeout(resolve, delay));
+            if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+            response = await execute(firstBody);
+        }
+    }
+
     if (
         ! response.ok
         && ['GET', 'HEAD'].includes(method)

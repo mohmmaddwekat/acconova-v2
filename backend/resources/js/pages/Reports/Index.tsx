@@ -74,6 +74,7 @@ export default function ReportsIndex() {
     const [overview, setOverview] = useState<Overview | null>(null);
     const currency = overview?.currency ?? fallbackCurrency;
     const [loading, setLoading] = useState(true);
+    const [checkedRange, setCheckedRange] = useState('');
     const [failed, setFailed] = useState(false);
     const [status, setStatus] = useState(0);
     const [retry, setRetry] = useState(0);
@@ -89,10 +90,12 @@ export default function ReportsIndex() {
         const controller = new AbortController();
         if (!range.from || !range.to || range.from > range.to) return;
         setCash(null);
+        setCheckedRange('');
+        const requests: Promise<unknown>[] = [];
         if (canCash) {
-            apiRequest<{ data: { today: number; closing: number; currency: string } }>('/api/reports/cash-box' + rangeQuery, { signal: controller.signal })
+            requests.push(apiRequest<{ data: { today: number; closing: number; currency: string } }>('/api/reports/cash-box' + rangeQuery, { signal: controller.signal })
                 .then((response) => { if (!controller.signal.aborted) setCash(response.data); })
-                .catch(() => {});
+                .catch(() => {}));
         }
 
         setLoading(true);
@@ -100,12 +103,8 @@ export default function ReportsIndex() {
         setCurrencyUnavailable(false);
         setOverview(null);
 
-        if (!canLegacyCombined) {
-            setLoading(false);
-            return () => controller.abort();
-        }
-
-        apiRequest<{ data: Overview }>('/api/reports/overview?from=' + range.from + '&to=' + range.to, { signal: controller.signal })
+        if (!canLegacyCombined) setLoading(false);
+        else requests.push(apiRequest<{ data: Overview }>('/api/reports/overview?from=' + range.from + '&to=' + range.to, { signal: controller.signal })
             .then((response) => { if (!controller.signal.aborted) setOverview(response.data); })
             .catch((error) => {
                 if (! controller.signal.aborted) {
@@ -118,8 +117,11 @@ export default function ReportsIndex() {
                 if (! controller.signal.aborted) {
                     setLoading(false);
                 }
-            });
+            }));
 
+        void Promise.allSettled(requests).then(() => {
+            if (!controller.signal.aborted) setCheckedRange(rangeQuery);
+        });
         return () => controller.abort();
     }, [rangeQuery, canViewReports, canCash, canLegacyCombined, retry]);
 
@@ -299,10 +301,10 @@ export default function ReportsIndex() {
                                 <span className="font-bold underline">{text('راجع الفواتير والتكاليف', 'Review invoices and costs')}</span>
                             </Link>
                         )}
-                        <FinancialActions key={retry} query={rangeQuery} overview={overview} cash={canCash} forecast={canLegacyCombined}
+                        {checkedRange === rangeQuery && <FinancialActions key={retry} query={rangeQuery} overview={overview} cash={canCash} forecast={canLegacyCombined}
                             advisor={allowed('ai.assistant.use') && allowed('ai.business_data.use')}
-                            actual={canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view')} />
-                        {canReview && range.to <= periodRange('this_month').to && <AccountingReview range={range} />}
+                            actual={canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view')} />}
+                        {checkedRange === rangeQuery && canReview && range.to <= periodRange('this_month').to && <AccountingReview range={range} />}
                         <div className="mt-3 grid gap-3 sm:grid-cols-3">
                             {[
                                 { label: text('عليهم لي (ذمم العملاء)', 'Owed to me (customers)'), value: overview?.today.receivables, href: '/app/reports/ar-aging', visible: canSales },
