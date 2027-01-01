@@ -10,6 +10,9 @@ use App\Models\FinancialDocumentLine;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductionCostPeriod;
+use App\Models\ProductionRecipe;
+use App\Models\ProductionRecipeComponent;
+use App\Models\ProductionRecipeOption;
 use App\Models\Stocktake;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -813,6 +816,33 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseCount('cash_movements', 0);
         $this->assertDatabaseMissing('ledger_lines', ['account_code' => '5100']);
         $this->assertDatabaseMissing('ledger_lines', ['account_code' => '4100']);
+    }
+
+    public function test_cost_suggestions_distinguish_recipe_history_and_incompatible_units(): void
+    {
+        $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 0, 'tax_rate' => 0]);
+        $raw = Product::create(['type' => ProductType::RawMaterial, 'name' => 'Resin', 'unit' => 'kg', 'unit_price' => 10, 'cost_price' => 8, 'tax_rate' => 0]);
+        $recipe = ProductionRecipe::create(['product_id' => $product->id, 'version' => 1, 'is_active' => true]);
+        $part = ProductionRecipeComponent::create(['production_recipe_id' => $recipe->id, 'name' => 'Resin', 'position' => 1]);
+        ProductionRecipeOption::create(['production_recipe_component_id' => $part->id, 'raw_material_id' => $raw->id, 'quantity_per_unit' => '0.25', 'is_default' => true, 'position' => 1]);
+        $this->sale($product, 'S-1', 'issued', '2026-05-05', 100, 10, 0);
+        FinancialDocumentLine::query()->where('product_id', $product->id)->update(['unit_snapshot' => 'قطعة']);
+        $this->sale($raw, 'S-2', 'issued', '2026-04-01', 100, 10, 5);
+        $this->sale($raw, 'S-3', 'issued', '2026-05-05', 100, 10, 0);
+        $this->sale($raw, 'S-4', 'issued', '2026-06-01', 100, 10, 9);
+        FinancialDocumentLine::query()->where('product_id', $raw->id)->update(['unit_snapshot' => 'kg']);
+        $this->sale($product, 'S-5', 'issued', '2026-05-10', 100, 10, 0);
+        FinancialDocumentLine::query()->latest('id')->firstOrFail()->update(['unit_snapshot' => 'box']);
+        $report = $this->getJson('/api/reports/income-statement?from=2026-05-01&to=2026-05-31')->assertOk()
+            ->assertJsonPath('data.totals.net_profit', null)->json('data');
+        $items = collect($report['estimate']['items'])->keyBy('number');
+        $this->assertSame('recipe', $items['S-1']['source']);
+        $this->assertEquals(2, $items['S-1']['price']);
+        $this->assertSame('S-2', $items['S-3']['source_invoice']);
+        $this->assertEquals(5, $items['S-3']['price']);
+        $this->assertSame('unit_mismatch', $items['S-5']['source']);
+        $this->assertNull($items['S-5']['price']);
     }
 
     public function test_legacy_profit_does_not_assume_missing_or_future_material_costs(): void

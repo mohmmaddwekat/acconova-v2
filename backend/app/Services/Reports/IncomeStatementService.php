@@ -3,6 +3,7 @@
 namespace App\Services\Reports;
 
 use App\Models\ProductionCostPeriod;
+use App\Support\MeasurementUnits;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -163,7 +164,7 @@ class IncomeStatementService
             'to' => $to->toDateString(),
             'months' => $months,
             'totals' => $this->rounded($totals),
-            'estimate' => $gaps ? $this->profitEstimate($gaps, $knownCost, $totals) : null,
+            'estimate' => $gaps ? $this->profitEstimate($gaps, $knownCost, $totals, $currency) : null,
             'notes' => [
                 'returns' => round(-array_sum(array_column($returns, 'revenue')), 2),
                 'return_posting_available' => $postedReturns !== null,
@@ -362,11 +363,13 @@ class IncomeStatementService
             ->where('d.issue_date', '<', $to->addDay()->toDateString())
             ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost, l.unit_snapshot as unit_snapshot, sum(case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then 1 else 0 end) as missing_cost_count')
             // Keep unresolved lines separate even when another invoice has a known cost.
+            ->selectRaw('max(d.issue_date) as sale_date')
             ->selectRaw('case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then l.id end as gap_id, max(d.number) as invoice_number, max(l.description) as description')
             ->groupBy('month', 'product_id', 'unit_snapshot', 'gap_id')
             ->get()
             ->map(fn ($row): array => [
                 'number' => $row->invoice_number,
+                'date' => substr($row->sale_date, 0, 10),
                 'description' => $row->description,
                 'month' => (string) $row->month,
                 'product_id' => (int) $row->product_id,
@@ -406,13 +409,18 @@ class IncomeStatementService
         return $lines;
     }
 
-    private function profitEstimate(array $gaps, float $knownCost, array $totals): array
+    private function profitEstimate(array $gaps, float $knownCost, array $totals, string $currency): array
     {
         $products = DB::table('products')->where('organization_id', $this->tenant->id())
             ->whereIn('id', array_unique(array_column($gaps, 'product_id')))
             ->get(['id', 'unit', 'name', 'cost_price'])->keyBy('id');
         $periods = ProductionCostPeriod::query()->whereIn('product_id', $products->keys())
             ->orderBy('period')->get()->groupBy('product_id');
+        $suggestions = app(MissingCostSuggestions::class);
+        $recipes = $suggestions->recipePrices($products->keys()->all());
+        $resale = $products->reject(fn ($product) => $periods->has($product->id) || array_key_exists($product->id, $recipes));
+        $dates = array_column($gaps, 'date');
+        $previous = $dates ? $suggestions->previousCosts($resale->keys()->all(), $currency, max($dates)) : [];
         $items = [];
         foreach ($gaps as $gap) {
             $product = $products->get($gap['product_id']);
@@ -420,9 +428,37 @@ class IncomeStatementService
             $history = $periods->get($gap['product_id']);
             $period = $history?->first(fn ($row) => $row->material_unit_cost > 0);
             // Factory product prices can include payroll and utilities already expensed.
-            $candidate = $history ? $period?->material_unit_cost : $product?->cost_price;
-            $price = $product && $unit === $product->unit && $candidate > 0 ? (float) $candidate : null;
+            $price = null;
+            $invoice = null;
+            if (! $product) {
+                $source = 'unlinked';
+            } elseif (! MissingCostSuggestions::sameUnit($unit, (string) $product->unit)) {
+                $source = 'unit_mismatch';
+            } elseif ($period) {
+                $price = (float) $period->material_unit_cost;
+                $source = 'production';
+            } elseif (array_key_exists($product->id, $recipes)) {
+                $price = $recipes[$product->id];
+                $source = $price ? 'recipe' : 'incomplete_recipe';
+            } elseif ($history) {
+                $source = 'missing_materials';
+            } else {
+                $source = 'missing_cost';
+                foreach ($previous[$product->id][MeasurementUnits::normalizeUnit($unit)] ?? [] as $date => $snapshot) {
+                    if ($date < ($gap['date'] ?? '')) {
+                        $price = $snapshot['price'];
+                        $invoice = $snapshot['number'];
+                        $source = 'previous_invoice';
+                        break;
+                    }
+                }
+                if ($price === null && $product->cost_price > 0) {
+                    $price = (float) $product->cost_price;
+                    $source = 'product';
+                }
+            }
             $items[] = [
+                'source' => $source, 'source_invoice' => $invoice, 'product_unit' => $product?->unit,
                 'material_period' => $price ? $period?->period->format('Y-m') : null,
                 'month' => $gap['month'], 'number' => $gap['number'] ?? null,
                 'name' => $gap['description'] ?? $product->name ?? '',
@@ -490,7 +526,7 @@ class IncomeStatementService
     private function unitCost(array $line, array $costs): ?float
     {
         $unit = $costs['units'][$line['product_id']] ?? null;
-        if ($line['unit'] !== '' && $line['unit'] !== $unit) {
+        if ($line['unit'] !== '' && ! MissingCostSuggestions::sameUnit($line['unit'], (string) $unit)) {
             return null;
         }
 

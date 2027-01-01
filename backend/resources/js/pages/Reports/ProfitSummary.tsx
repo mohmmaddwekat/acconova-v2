@@ -8,6 +8,19 @@ export function ProfitSummary({ data, ar }: { data: Statement; ar: boolean }) {
     const { totals, currency, estimate, months } = data;
     const t = (arabic: string, english: string) => ar ? arabic : english;
     const [prices, setPrices] = useState(() => estimate?.items.map(item => String(item.price ?? '')) ?? []);
+    function sourceLabel(item: NonNullable<Statement['estimate']>['items'][number]) {
+        switch (item.source) {
+            case 'recipe': return t('تقدير من المواد الأساسية لوصفة التصنيع الحالية', 'Current recipe · required materials only');
+            case 'production': return t('تكلفة المواد من فترة لاحقة للبيع ', 'Later production cost ') + item.material_period;
+            case 'previous_invoice': return t('تكلفة الوحدة المحفوظة بفاتورة سابقة ', 'Cost recorded on earlier invoice ') + item.source_invoice;
+            case 'product': return t('التكلفة الحالية في بطاقة المنتج', 'Current product cost');
+            case 'unlinked': return t('راجع ربط بند الفاتورة بالمنتج. لم يُعثر على المنتج.', 'Check the invoice line. Linked product not found.');
+            case 'unit_mismatch': return t('راجع وحدة الفاتورة. وحدة المنتج مختلفة ', 'Check the invoice unit. Product unit differs ') + (item.product_unit || '—');
+            case 'incomplete_recipe': return t('راجع كميات المواد الأساسية وأسعارها في وصفة التصنيع.', 'Check required ingredient quantities and costs.');
+            case 'missing_materials': return t('تكلفة المواد غير متوفرة في سجل الإنتاج.', 'Production history lacks material costs.');
+            default: return t('لا توجد تكلفة متاحة للمنتج أو فاتورة سابقة متوافقة. راجع بطاقة المنتج.', 'No usable product cost or matching prior invoice. Check the product.');
+        }
+    }
     const { complete, incomplete, missing, estimated, partial, result } = summarizeProfit(data, prices);
     const sales = totals.revenue - totals.sales_discounts;
     const gross = estimated === null ? totals.gross_profit : estimated + totals.expenses_total + totals.wages;
@@ -50,7 +63,7 @@ export function ProfitSummary({ data, ar }: { data: Statement; ar: boolean }) {
             </div>
             {estimate && totals.net_profit === null && <details className="space-y-3 border-t border-[var(--ac-line)] p-4">
                 <summary className="cursor-pointer font-bold text-[var(--ac-accent)]">
-                    {missing ? t(`أدخل تكلفة الوحدة لتقدير ربح الفترة · متبقّي ${missing} من ${prices.length}`, `Enter unit costs to estimate profit · ${missing} of ${prices.length} left`)
+                    {missing ? t(`مراجعة مصادر التكلفة · تعذّر تقدير ${missing} من ${prices.length}`, `Review cost sources · ${missing} of ${prices.length} unresolved`)
                         : t('مراجعة التكاليف التقديرية', 'Review estimated costs')}
                 </summary>
                 <p>{t('أدخل تكلفة المواد للوحدة دون الأجور والمصاريف. قد تكون الأسعار المقترحة من فترة لاحقة. التعديل مؤقت ولا يُحفظ في الفواتير أو ملف التصدير.', 'Enter materials per unit excluding wages and overhead. Suggestions may use later prices. Edits are temporary and excluded from invoices and exports.')}</p>
@@ -58,7 +71,7 @@ export function ProfitSummary({ data, ar }: { data: Statement; ar: boolean }) {
                 {estimate.items.map((item, i) => (
                     <label key={i} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-2">
                         <span><bdi>{item.month}</bdi> · <bdi>{item.number}</bdi> · {item.name} · <bdi>{item.quantity} {item.unit}</bdi>
-                            <small className="block">{item.material_period ? (ar ? 'تكلفة مواد شهر ' : 'Materials from ') + item.material_period : item.price ? (ar ? 'تكلفة المنتج الحالية' : 'Current product cost') : (ar ? 'بحاجة لتكلفة الوحدة' : 'Unit cost needed')}</small>
+                            <small className="block text-sm">{prices[i] && prices[i] !== String(item.price ?? '') ? t('تقدير يدوي مؤقت', 'Temporary manual estimate') : sourceLabel(item)}</small>
                         </span>
                         {Number(prices[i]) > 0 && Number.isFinite(Number(prices[i])) && <span>{t('تكلفة البند', 'Line cost')} {amount(Number(prices[i]) * item.quantity)}</span>}
                         <span>{ar ? 'تكلفة الوحدة' : 'Unit cost'} ({currency}) <input type="number" min="0" step="any" dir="ltr"

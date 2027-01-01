@@ -25,7 +25,11 @@ type Month = {
 export type Statement = ProfitReviewData & {
     estimate?: {
         before_missing_costs: number;
-        items: { month: string; number: string | null; name: string; quantity: number; unit: string; price: number | null; material_period: string | null }[];
+        items: {
+            month: string; number: string | null; name: string; quantity: number; unit: string;
+            price: number | null; material_period: string | null; source: string;
+            source_invoice: string | null; product_unit: string | null;
+        }[];
     } | null;
     currency: string;
     electricity?: ElectricityData;
