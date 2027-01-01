@@ -1,4 +1,5 @@
 import { formatAmount } from '@/pages/Reports/periods';
+import { stocktakeBalances } from '@/lib/stocktake-position';
 import type { ReactNode } from 'react';
 import { ArrowRight, Blocks, Building2, ChevronRight, ClipboardList, Landmark, Scale, Wallet } from 'lucide-react';
 
@@ -34,6 +35,7 @@ const interactive = 'cursor-pointer transition-colors hover:bg-[var(--ac-accent-
 
 export function StocktakeSummary({ position, review, currency, warehouse, counted, total, withDifference, differenceValue, text, onOpen }: Props) {
     const progress = total ? Math.floor(counted * 100 / total) : 0;
+    const balances = stocktakeBalances(position);
     const accounts = [
         { label: text('إجمالي الأصول', 'Total assets'), value: position.assets_total, icon: Building2, color: 'text-[var(--ac-accent)]' },
         { label: text('إجمالي الالتزامات', 'Total liabilities'), value: position.liabilities_total, icon: Landmark, color: 'text-[var(--ac-warning)]' },
@@ -41,18 +43,16 @@ export function StocktakeSummary({ position, review, currency, warehouse, counte
     ];
     const groups: { title: string; icon: typeof Wallet; rows: Balance[] }[] = [
         {
-            title: text('النقد والمخزون والذمم', 'Cash, inventory and balances'), icon: Wallet,
+            title: text('التسويات والمخزون', 'Settlements and stock') + ' · ' + position.as_of, icon: Wallet,
             rows: [
                 { label: text('رصيد التسويات المسجّلة', 'Recorded settlement balance'), value: position.cash },
                 position.stock_source === 'ledger'
                     ? { label: text('المخزون حسب الأستاذ', 'Ledger inventory'), value: position.stock_value, tab: 'accounts' }
                     : { label: text('المخزون بالتكلفة', 'Inventory at cost'), value: position.stock_value, tab: 'stock' },
-                { label: text('لنا عند العملاء', 'Customers owe us'), value: position.customers.total, count: position.customers.count, tab: 'customers' },
-                { label: text('علينا للموردين', 'We owe suppliers'), value: position.suppliers.total, count: position.suppliers.count, tab: 'suppliers' },
             ],
         },
         {
-            title: text('الموظفون والالتزامات الحكومية', 'Staff, taxes and fees'), icon: Blocks,
+            title: text('الموظفون والالتزامات الحكومية', 'Staff, taxes and fees') + ' · ' + position.current_balances_date, icon: Blocks,
             rows: [
                 { label: text('مستحقات الموظفين', 'Unpaid wages'), value: position.staff.due_total, tab: 'staff' },
                 { label: text('سلف على الموظفين', 'Staff advances'), value: position.staff.debt_total, tab: 'staff' },
@@ -71,7 +71,7 @@ export function StocktakeSummary({ position, review, currency, warehouse, counte
     return (
         <section className="space-y-4 text-[var(--ac-text)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-bold">{text('المركز المالي', 'Financial position')} <span className="text-xs font-normal text-[var(--ac-text-muted)]">{text('حتى', 'as of')} <bdi dir="ltr">{position.as_of}</bdi></span></h2>
+                <h2 className="text-base font-bold">{text('المركز المالي حسب دفتر الأستاذ', 'Ledger financial position')} <span className="text-xs font-normal text-[var(--ac-text-muted)]">{text('حتى', 'as of')} <bdi dir="ltr">{position.as_of}</bdi></span></h2>
                 <button type="button" onClick={() => onOpen('accounts')} className="flex items-center gap-2 text-xs font-semibold text-[var(--ac-accent)] hover:underline print:hidden">
                     {text('تفاصيل الحسابات', 'Account details')} <ArrowRight size={15} className="rtl:rotate-180" />
                 </button>
@@ -87,6 +87,38 @@ export function StocktakeSummary({ position, review, currency, warehouse, counte
                     </button>
                 ))}
             </div>
+            <p className="text-sm text-[var(--ac-text-muted)]">
+                {text('حقوق الملكية هي رصيد أصحاب المصنع في الدفاتر حتى هذا التاريخ. ربح الفترة يظهر في قائمة الدخل.', 'Equity shows the owners’ book balance to date. Period profit appears on the income statement.')}
+            </p>
+            <section className={panel + ' p-4 text-sm'}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-bold">{text('الفرق بين ذمم العملاء والموردين فقط', 'Trade balances only')} · <bdi>{position.as_of}</bdi></h3>
+                    <span>{balances.netTrade < 0 ? text('علينا أكثر بمقدار', 'We owe more by') : balances.netTrade > 0 ? text('لنا أكثر بمقدار', 'We are owed more by') : text('الذمم متساوية', 'Equal balances')} {money(Math.abs(balances.netTrade))}</span>
+                </div>
+                <div className="mt-3 overflow-x-auto">
+                    <table className="w-full whitespace-nowrap text-start text-sm [&_td]:p-2 [&_th]:p-2 [&_th]:text-start">
+                        <thead className="bg-[var(--ac-surface-soft)] text-xs">
+                            <tr><th>{text('البند', 'Balance')}</th><th>{text('سجل الأطراف', 'Party records')}</th><th>{text('دفتر الأستاذ', 'Ledger')}</th><th>{text('الأستاذ ناقص السجل', 'Ledger less records')}</th></tr>
+                        </thead>
+                        <tbody>
+                            {([
+                                ['customers', text('لنا عند العملاء', 'Receivables'), position.customers.total, balances.ledgerCustomers, balances.customerDifference],
+                                ['suppliers', text('علينا للموردين', 'Payables'), position.suppliers.total, balances.ledgerSuppliers, balances.supplierDifference],
+                            ] as const).map(([tab, title, amount, ledger, difference]) => <tr key={tab} className="border-b border-[var(--ac-line)]">
+                                <th><button type="button" onClick={() => onOpen(tab)} className="text-[var(--ac-accent)] hover:underline">{title}</button></th>
+                                <td>{money(amount)}</td><td>{money(ledger)}</td><td className={difference ? 'bg-amber-500/10' : ''}>{money(difference)}</td>
+                            </tr>)}
+                        </tbody>
+                    </table>
+                </div>
+                {(balances.customerDifference !== 0 || balances.supplierDifference !== 0) && <p className="mt-3 text-xs leading-6">
+                    {text('يوجد فرق بين السجلين. راجع مطابقة الذمم قبل اعتماد الأرصدة. لا تجمع العمودين.', 'The records differ. Review reconciliation before relying on balances. Do not add the columns.')}
+                </p>}
+                {balances.ledgerStock < 0 && <button type="button" onClick={() => onOpen('accounts')} className="mt-3 block w-full rounded-xl bg-amber-500/10 p-3 text-start leading-6">
+                    <strong>{text('رصيد حساب المخزون 1200 سالب', 'Negative inventory account 1200')} · {money(balances.ledgerStock)}</strong>
+                    <span className="block">{text('راجع الرصيد الافتتاحي وقيود الشراء والإنتاج والبيع. هذا رصيد دفتري ولا يحدّد الكمية الموجودة فعليًا.', 'Check opening stock, purchases, production and sales entries. This balance does not measure physical quantities.')}</span>
+                </button>}
+            </section>
             {review}
             <div className="grid gap-3 lg:grid-cols-2 print:grid-cols-2">
                 {groups.map(({ title, icon: Icon, rows }) => (
@@ -109,7 +141,7 @@ export function StocktakeSummary({ position, review, currency, warehouse, counte
             </div>
             <section className={panel + ' grid items-center gap-5 p-5 lg:grid-cols-[1.5fr_1fr_auto]'}>
                 <div>
-                    <h3 className="flex items-center gap-2 text-sm font-bold"><ClipboardList size={18} className="text-[var(--ac-accent)]" />{text('جرد المخزون', 'Stock count')} <span className="text-xs font-normal text-[var(--ac-text-muted)]">{warehouse}</span></h3>
+                    <h3 className="flex flex-wrap items-center gap-2 text-sm font-bold"><ClipboardList size={18} className="text-[var(--ac-accent)]" />{text('عدّ المخزون الحالي', 'Current stock count')} <bdi>{position.current_balances_date}</bdi> <span className="text-xs font-normal text-[var(--ac-text-muted)]">{warehouse}</span></h3>
                     <div className="mb-2 mt-3 flex justify-between text-xs font-semibold">
                         <span>{counted} {text('من', 'of')} {total} {text('بند', 'items counted')}</span>
                         <bdi dir="ltr">{progress}%</bdi>

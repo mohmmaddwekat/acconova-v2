@@ -1,5 +1,7 @@
 import { ElectricityExpenses, type ElectricityData } from '@/pages/Reports/ElectricityExpenses';
 import { useLocale } from '@/lib/i18n';
+import { ProfitSummary } from './ProfitSummary';
+import { incomeMonthRange } from '@/lib/income-summary';
 import { cashCategoryLabel, downloadCsv } from '@/pages/Finance/shared';
 import { formatAmount } from '@/pages/Reports/periods';
 import { ReportShell } from '@/pages/Reports/ReportShell';
@@ -20,7 +22,7 @@ type Month = {
     net_profit: number | null;
 };
 
-type Statement = ProfitReviewData & {
+export type Statement = ProfitReviewData & {
     estimate?: {
         before_missing_costs: number;
         items: { month: string; number: string | null; name: string; quantity: number; unit: string; price: number | null; material_period: string | null }[];
@@ -42,44 +44,11 @@ type Statement = ProfitReviewData & {
     };
 };
 
-function ProfitEstimate({ estimate, ar, currency, months }: {
-    estimate: NonNullable<Statement['estimate']>; ar: boolean; currency: string; months: Month[];
-}) {
-    const [prices, setPrices] = useState(() => estimate.items.map(item => String(item.price ?? '')));
-    const complete = months.filter(month => month.net_profit !== null);
-    const missing = prices.filter(price => !Number.isFinite(Number(price)) || Number(price) <= 0).length;
-    const net = estimate.items.reduce((sum, item, i) => sum - Number(prices[i]) * item.quantity, estimate.before_missing_costs);
-    return (
-        <section className="mt-4 space-y-3 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 text-sm">
-            <h2 className="text-lg font-bold" aria-live="polite">
-                {missing ? (ar ? `أدخل تكلفة الوحدة لـ ${missing} من البنود لحساب التقدير` : `Enter ${missing} missing unit costs to estimate profit`)
-                    : <>{ar ? 'صافي الربح التقديري للفترة' : 'Estimated net profit for the period'} <bdi dir="ltr">{formatAmount(net)} {currency}</bdi></>}
-            </h2>
-            {complete.length > 0 && <p>{ar ? 'صافي الأشهر المكتملة فقط' : 'Net for complete months only'} ({complete.length}/{months.length}) <bdi dir="ltr">{formatAmount(complete.reduce((sum, m) => sum + (m.net_profit ?? 0), 0))} {currency}</bdi></p>}
-            <p>{ar ? 'قد يكون شهر تكلفة المواد المقترحة لاحقًا للبيع. راجع التكلفة دون الأجور والمصاريف. التعديلات مؤقتة ولا تغيّر الفواتير.' : 'Proposed materials may be from a later period. Exclude wages and overhead. Temporary edits do not change invoices.'}</p>
-            {estimate.items.map((item, i) => (
-                <label key={i} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ac-line)] pt-2">
-                    <span><bdi>{item.month}</bdi> · <bdi>{item.number}</bdi> · {item.name} · <bdi>{item.quantity} {item.unit}</bdi>
-                        <small className="block">{item.material_period ? (ar ? 'تكلفة مواد شهر ' : 'Materials from ') + item.material_period : item.price ? (ar ? 'تكلفة المنتج الحالية' : 'Current product cost') : (ar ? 'بحاجة لتكلفة الوحدة' : 'Unit cost needed')}</small>
-                    </span>
-                    <span>{ar ? 'تكلفة الوحدة' : 'Unit cost'} ({currency}) <input type="number" min="0" step="any" dir="ltr"
-                        className="w-32 rounded-lg border border-[var(--ac-line)] bg-transparent p-2"
-                        value={prices[i]} onChange={event => {
-                            const next = [...prices];
-                            next[i] = event.target.value;
-                            setPrices(next);
-                        }} /></span>
-                </label>
-            ))}
-        </section>
-    );
-}
-
 export default function IncomeStatement() {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string): string => (ar ? arabic : english);
     const fallbackCurrency = usePage<AppPageProps>().props.workspace.activeOrganization?.currency ?? '';
-    const fmt = (v: number | null) => v === null ? '—' : formatAmount(v);
+    const fmt = (v: number | null) => v === null ? text('تنقص تكلفة', 'Missing cost') : formatAmount(v);
 
     const report = useReport<Statement>('/api/reports/income-statement', text('تعذّر تحميل قائمة الدخل.', 'The income statement could not be loaded.'));
     const data = report.data;
@@ -94,14 +63,9 @@ export default function IncomeStatement() {
         return [...names].sort((a, b) => (data?.totals.expenses[b] ?? 0) - (data?.totals.expenses[a] ?? 0));
     }, [data]);
 
-    const currentMonth = new Date().toISOString().slice(0, 7);
+    const [currentMonth] = useState(() => new Date().toISOString().slice(0, 7));
     const monthName = (key: string): string => new Intl.DateTimeFormat(ar ? 'ar' : 'en', { month: 'short', year: '2-digit' }).format(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1));
     const totals = data?.totals;
-    const netSales = totals ? totals.revenue - totals.sales_discounts : 0;
-    const margin = totals && totals.net_profit !== null && netSales > 0 ? (totals.net_profit / netSales) * 100 : null;
-    const grossMargin = totals && totals.gross_profit !== null && netSales > 0 ? (totals.gross_profit / netSales) * 100 : null;
-    const best = monthKeys.reduce<string | null>((top, key) => (data && data.months[key].net_profit !== null && (top === null || data.months[key].net_profit! > (data.months[top].net_profit ?? -Infinity)) ? key : top), null);
-    const worst = monthKeys.reduce<string | null>((low, key) => (data && data.months[key].net_profit !== null && (low === null || data.months[key].net_profit! < (data.months[low].net_profit ?? Infinity)) ? key : low), null);
 
     const rows: Array<{ key: string; label: string; kind: 'line' | 'sub' | 'total'; values: (month: Month) => number | null; indent?: boolean; negative?: boolean }> = [
         { key: 'revenue', label: text('المبيعات (بدون الضريبة)', 'Sales (before tax)'), kind: 'line', values: (month) => month.revenue },
@@ -157,56 +121,26 @@ export default function IncomeStatement() {
         >
             {totals && data && (
                     <>
-                        <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                            {[
-                                { label: text('المبيعات', 'Sales'), value: totals.revenue, tone: '' },
-                                { label: text('الربح الإجمالي', 'Gross profit'), value: totals.gross_profit, tone: totals.gross_profit === null ? '' : totals.gross_profit >= 0 ? 'text-emerald-700' : 'text-red-700', hint: grossMargin !== null ? formatAmount(grossMargin) + '%' : '' },
-                                { label: text('المصاريف والأجور', 'Expenses and wages'), value: totals.expenses_total + totals.wages, tone: '' },
-                                { label: text('نتيجة التشغيل المسجلة', 'Recorded operating result'), value: totals.net_profit, tone: totals.net_profit === null ? '' : totals.net_profit >= 0 ? 'text-emerald-700' : 'text-red-700', hint: margin !== null ? formatAmount(margin) + '%' : text('راجع البنود أدناه', 'Review items below') },
-                            ].map((card) => (
-                                <div key={card.label} className="rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4 shadow-[var(--ac-shadow-soft)]">
-                                    <div className="text-[11px] font-semibold text-[var(--ac-text-muted)]">{card.label}</div>
-                                    <div className={'mt-1 text-2xl font-bold tabular-nums ' + card.tone} dir="ltr">{fmt(card.value)} <span className="text-xs font-semibold text-[var(--ac-text-muted)]">{currency}</span></div>
-                                    {card.hint && <div className="mt-1 text-[11px] text-[var(--ac-text-muted)]">{text('من المبيعات: ', 'Of sales: ')}<bdi>{card.hint}</bdi></div>}
-                                </div>
-                            ))}
-                        </section>
-
-                        {data.estimate && <ProfitEstimate key={JSON.stringify([data.from, data.to, data.estimate])} estimate={data.estimate} currency={currency} ar={ar} months={Object.values(data.months)} />}
-
-                        <p className="mt-3 text-sm">{text('صافي المبيعات بعد الخصومات والمرتجعات المرحّلة', 'Net sales after discounts and posted returns')} <bdi>{fmt(netSales)} {currency}</bdi>
-                            {data.notes.returns > 0 && <> · {text('مرتجعات مخصومة مسبقًا', 'Returns already deducted')} <bdi>{fmt(data.notes.returns)}</bdi></>}
-                        </p>
-                        {!data.notes.return_posting_available && <p className="mt-2 text-sm font-semibold">{text('لا يتوفر تاريخ ترحيل للمرتجعات في قاعدة البيانات. راجع أي مردودات غير مخصومة قبل اعتماد المبيعات.', 'Return posting dates unavailable. Check for unrecorded returns before using sales.')}</p>}
-                        <ProfitReview key={JSON.stringify([data.from, data.to, data.currency, data.totals])} data={data} ar={ar} />
-                        {data.electricity && <ElectricityExpenses data={data.electricity} ar={ar} />}
-
-                        <p className="mt-4 rounded-[16px] bg-[var(--ac-accent-soft)] p-4 text-sm leading-7 text-[var(--ac-text)]">
-                            {totals.net_profit === null || totals.gross_profit === null
-                                ? text('صافي الربح النهائي بانتظار تثبيت التكاليف الناقصة. التقدير منفصل عن الأرقام المسجلة.', 'Final profit requires verified costs. Estimates are separate from recorded figures.')
-                                : totals.revenue === 0
-                                ? text('لا مبيعات في هذه الفترة.', 'No sales in this period.')
-                                : text(
-                                    'في هذه الفترة بعت بـ ' + formatAmount(totals.revenue) + ' ' + currency + '، وبقي بعد كلفة المواد ' + formatAmount(totals.gross_profit) + '، وبعد المصاريف والأجور ' + (totals.net_profit >= 0 ? 'ربحت ' : 'خسرت ') + formatAmount(Math.abs(totals.net_profit)) + '.'
-                                    + (monthKeys.length > 1 && best && worst ? ' أفضل شهر ' + monthName(best) + '، وأضعف شهر ' + monthName(worst) + '.' : ''),
-                                    'In this period you sold ' + formatAmount(totals.revenue) + ' ' + currency + ', kept ' + formatAmount(totals.gross_profit) + ' after the materials, and after expenses and wages you ' + (totals.net_profit >= 0 ? 'made ' : 'lost ') + formatAmount(Math.abs(totals.net_profit)) + '.'
-                                    + (monthKeys.length > 1 && best && worst ? ' Best month ' + monthName(best) + ', weakest ' + monthName(worst) + '.' : ''),
-                                )}
-                        </p>
-
-                        <section className="mt-5 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
-                            <h2 className="text-base font-bold">{text('تفصيل الربح: ماذا يمثل الرقم؟', 'Profit explained: what does the number represent?')}</h2>
-                            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                {[
-                                    [text('المبيعات قبل الضريبة', 'Sales before tax'), totals.revenue],
-                                    [text('خصومات بعد البيع', 'Post-sale discounts'), -totals.sales_discounts],
-                                    [text('تكلفة البضاعة المباعة', 'Cost of goods sold'), totals.cost_of_goods === null ? null : -totals.cost_of_goods],
-                                    [text('مصاريف التشغيل المسجلة', 'Recorded operating expenses'), -totals.expenses_total],
-                                    [text('الأجور المستحقة', 'Earned wages'), -totals.wages],
-                                    [text('صافي الربح المحسوب', 'Calculated net profit'), totals.net_profit],
-                                ].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--ac-line)] p-3"><div className="text-xs text-[var(--ac-text-muted)]">{label}</div><b dir="ltr" className="text-lg tabular-nums">{fmt(typeof value === 'number' ? value : null)} {currency}</b></div>)}
+                        <ProfitSummary key={JSON.stringify([data.from, data.to, currency, data.estimate])} data={data} ar={ar} />
+                        {monthKeys.length > 1 && <section className="mt-4 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                            <h2 className="mb-3 font-bold">{text('الربح والخسارة حسب الشهر', 'Monthly profit and loss')} · {currency}</h2>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                                {monthKeys.map(key => {
+                                    const net = data.months[key].net_profit;
+                                    return <button key={key} type="button" className="rounded-xl border border-[var(--ac-line)] p-3 text-start text-sm hover:border-[var(--ac-accent)]"
+                                        onClick={() => report.change('custom', incomeMonthRange(key, data))}>
+                                        <span className="block text-xs text-[var(--ac-text-muted)]">{monthName(key)}</span>
+                                        <strong className={net === null ? 'text-[var(--ac-warning)]' : net < 0 ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'}>
+                                            {net === null ? text('تكلفة ناقصة', 'Missing cost') : <>{net < 0 ? text('خسارة', 'Loss') : net > 0 ? text('ربح', 'Profit') : text('تعادل', 'Break-even')} <bdi>{formatAmount(Math.abs(net))}</bdi></>}
+                                        </strong>
+                                    </button>;
+                                })}
                             </div>
-                            <h3 className="mt-5 text-sm font-bold">{text('السيولة والذمم والمخزون — ليست أجزاء من الربح', 'Liquidity, debts and stock — not components of profit')}</h3>
+                            <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('اختر شهرًا لعرض تفاصيله المسجّلة. تغيير الفترة يمسح التقديرات المؤقتة.', 'Select a month to see recorded details. Changing periods clears temporary estimates.')}</p>
+                        </section>}
+                        {!data.notes.return_posting_available && <p className="mt-2 text-sm font-semibold">{text('لا يتوفر تاريخ ترحيل للمرتجعات في قاعدة البيانات. راجع أي مردودات غير مخصومة قبل اعتماد المبيعات.', 'Return posting dates unavailable. Check for unrecorded returns before using sales.')}</p>}
+                        <details className="mt-4 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                            <summary className="cursor-pointer font-bold">{text('السيولة والذمم والمخزون', 'Cash, debts and inventory')}</summary>
                             <p className="mt-1 text-xs leading-6 text-[var(--ac-text-muted)]">{text('الربح ليس رصيد الصندوق. الذمم تشمل قيمة الفاتورة والضريبة، والشيكات المعلقة ليست نقداً متاحاً. لا تجمع هذه الأرقام مع الربح.', 'Profit is not the cash balance. Receivables include invoice value and tax; pending cheques are not available cash. Do not add these figures to profit.')}</p>
                             <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                                 {data.sales_position && <div className="rounded-xl border border-[var(--ac-line)] p-3"><div className="text-xs text-[var(--ac-text-muted)]">{text('متبقي فواتير بيع الفترة حتى اليوم', 'Outstanding selected-period sales as of today')} · {data.sales_position.as_of}</div><b dir="ltr" className="text-lg tabular-nums">{formatAmount(data.sales_position.outstanding)} {currency}</b></div>}
@@ -231,9 +165,16 @@ export default function IncomeStatement() {
                                 <Link href="/app/reports/ap-aging">{text('ذمم الموردين اليوم', 'Supplier debts today')}</Link>
                                 <Link href="/app/inventory/intelligence">{text('قيمة البضاعة الموجودة اليوم', 'Current inventory value')}</Link>
                             </div>
-                        </section>
+                        </details>
+
+                        {data.electricity && <details className="mt-4 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                            <summary className="cursor-pointer font-bold">{text('تفاصيل الكهرباء والمياه', 'Electricity and water')}</summary>
+                            <ElectricityExpenses data={data.electricity} ar={ar} />
+                        </details>}
+                        <ProfitReview key={JSON.stringify([data.from, data.to, data.currency, data.totals])} data={data} ar={ar} />
 
                         <section className="mt-5 overflow-x-auto rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] shadow-[var(--ac-shadow-soft)]">
+                            <h2 className="p-4 font-bold">{text('النتائج الشهرية المسجّلة دون التقديرات المؤقتة', 'Monthly results excluding temporary estimates')}</h2>
                             <table className="w-full min-w-[640px] text-xs">
                                 <thead className="bg-[var(--ac-surface-soft)] text-[var(--ac-text-muted)]">
                                     <tr>

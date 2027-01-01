@@ -1,12 +1,13 @@
 import { StocktakeSummary, type Position } from '@/features/inventory/components/StocktakeSummary';
 import { requestConfirmation } from '@/lib/confirmation';
+import { stocktakeBalances } from '@/lib/stocktake-position';
 import { apiRequest } from '@/lib/http';
 import { useLocale } from '@/lib/i18n';
 import { downloadCsv } from '@/pages/Finance/shared';
 import { formatAmount, periodRange } from '@/pages/Reports/periods';
 import { Chip, StatCard, StatGrid, TableCard } from '@/pages/Reports/reportParts';
 import { ReportShell } from '@/pages/Reports/ReportShell';
-import { AccountingReview } from '@/pages/Reports/AccountingReview';
+import { AccountingReview, StocktakeProfit } from '@/pages/Reports/AccountingReview';
 import { useReport } from '@/pages/Reports/useReport';
 import type { AppPageProps } from '@/types/app';
 import { usePage } from '@inertiajs/react';
@@ -59,6 +60,8 @@ export default function StocktakeReport() {
         text('تعذّر تحميل الأرصدة. أعد المحاولة.', 'Could not load balances. Try again.'),
     );
     const canReview = props?.permissions?.includes('reports.ledger_activity.view') ?? ['owner', 'admin', 'manager', 'accountant'].includes(props?.role ?? '');
+    const canSeeProfit = ['reports.view', 'finance.sales.view', 'finance.purchases.view', 'finance.cash.view', 'inventory.view', 'staff.view']
+        .every(permission => props?.permissions?.includes(permission) ?? canReview);
     const [viewing, setViewing] = useState<Sheet | null>(null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
@@ -201,7 +204,13 @@ export default function StocktakeReport() {
                     ...position.liabilities.map(row => [text('الالتزامات', 'Liabilities'), row.code, row.name, row.amount]),
                     ...position.equity.map(row => [text('حقوق الملكية', 'Equity'), row.code, row.name, row.amount])]);
             } else {
+                const balances = stocktakeBalances(position);
                 downloadCsv(filename, [[text('البند', 'Item'), amount, text('التاريخ', 'As of')],
+                    [text('صافي ذمم العملاء ناقص الموردين', 'Customers less suppliers'), balances.netTrade, date],
+                    [text('ذمم العملاء في الأستاذ', 'Ledger receivables'), balances.ledgerCustomers, date],
+                    [text('فرق العملاء بين الأستاذ والسجل', 'Receivables difference'), balances.customerDifference, date],
+                    [text('ذمم الموردين في الأستاذ', 'Ledger payables'), balances.ledgerSuppliers, date],
+                    [text('فرق الموردين بين الأستاذ والسجل', 'Payables difference'), balances.supplierDifference, date],
                     [text('إجمالي الأصول', 'Total assets'), position.assets_total, date],
                     [text('إجمالي الالتزامات', 'Total liabilities'), position.liabilities_total, date],
                     [text('حقوق الملكية', 'Equity'), position.equity_total, date],
@@ -353,7 +362,8 @@ export default function StocktakeReport() {
                     {positionError && <div role="alert" className="my-3 flex gap-3 text-sm">{positionError}
                         <button type="button" className="font-bold underline" onClick={() => setRevision(value => value + 1)}>{text('تحديث', 'Retry')}</button>
                     </div>}
-                    {position && position.current_balances_date !== position.as_of && ['summary', 'staff', 'obligations', 'stock'].includes(tab) && (
+                    {tab === 'summary' && canSeeProfit && <StocktakeProfit key={range.from + ':' + range.to + ':' + revision} range={range} />}
+                    {position && position.current_balances_date !== position.as_of && ['staff', 'obligations', 'stock'].includes(tab) && (
                         <p className="mb-4 rounded-xl bg-amber-500/10 p-3 text-sm leading-6">
                             {text('المخزون التاريخي من حساب الأستاذ 1200. ورقة العدّ وأرصدة الموظفين والرسوم تعرض الوضع الحالي بتاريخ ', 'Historical stock uses ledger account 1200. The count sheet, staff and fees reflect current balances on ')}
                             <bdi>{position.current_balances_date}</bdi>
@@ -371,7 +381,7 @@ export default function StocktakeReport() {
                                 differenceValue={differenceValue}
                                 warehouse={warehouses.find(item => String(item.id) === warehouseId)?.name ?? text('كل المستودعات', 'All warehouses')}
                                 onOpen={setTab}
-                                review={canReview && <AccountingReview range={{ from: range.from, to: position.as_of }} showProfit />}
+                                review={canReview && <AccountingReview range={{ from: range.from, to: position.as_of }} showProfit={!canSeeProfit} />}
                             />
                         ) : <p role="status" className="p-8 text-center text-sm text-[var(--ac-text-muted)]">{text('جارٍ تحميل الأرصدة…', 'Loading balances…')}</p>
                     )}

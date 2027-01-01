@@ -4,6 +4,8 @@ import { formatAmount, type PeriodRange } from '@/pages/Reports/periods';
 import { Link } from '@inertiajs/react';
 import { ArrowUpRight, CheckCircle2, CircleAlert, CircleHelp, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { Statement } from './IncomeStatement';
+import { ProfitSummary } from './ProfitSummary';
 
 type Side = { matches: boolean; difference: number; differences: unknown[] };
 type Reconciliation = { currency: string; receivables: Side | null; payables: Side | null; unavailable_reason: string | null };
@@ -14,16 +16,46 @@ type Balance = {
 type Result = { net_profit: number; currency: string };
 type Check = { title: string; detail: string; report: string; passed: boolean | null };
 
-function useLedgerData<T>(report: string, query: string, refresh: number) {
-    const [data, setData] = useState<T | null>();
+function useReportData<T>(report: string, query: string, refresh: number) {
+    const [response, setResponse] = useState<{ refresh: number; data: T | null }>();
     useEffect(() => {
         const controller = new AbortController();
-        apiRequest<{ data: T }>('/api/reports/ledger/' + report + query, { signal: controller.signal })
+        const setData = (data: T | null) => setResponse({ refresh, data });
+        const timer = window.setTimeout(() => {
+            controller.abort();
+            setData(null);
+        }, 45000);
+        apiRequest<{ data: T }>('/api/reports/' + report + query, { signal: controller.signal })
             .then(response => { if (!controller.signal.aborted) setData(response.data); })
-            .catch(() => { if (!controller.signal.aborted) setData(null); });
-        return () => controller.abort();
+            .catch(() => { if (!controller.signal.aborted) setData(null); })
+            .finally(() => window.clearTimeout(timer));
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
     }, [report, query, refresh]);
-    return data;
+    return response?.refresh === refresh ? response.data : undefined;
+}
+
+export function StocktakeProfit({ range }: { range: PeriodRange }) {
+    const ar = useLocale() === 'ar';
+    const [refresh, setRefresh] = useState(0);
+    const query = '?from=' + range.from + '&to=' + range.to;
+    const statement = useReportData<Statement>('income-statement', query, refresh);
+    return <section className="mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold">{ar ? 'كم ربحنا من التشغيل؟' : 'Operating result'}</h2>
+            <Link className="text-sm font-bold text-[var(--ac-accent)] hover:underline" href={'/app/reports/income-statement' + query}>
+                {ar ? 'عرض قائمة الدخل بالتفصيل' : 'Open income statement'}
+            </Link>
+        </div>
+        {statement ? <ProfitSummary data={statement} ar={ar} /> : statement === undefined
+            ? <p role="status" className="py-4 text-sm">{ar ? 'جارٍ حساب نتيجة الفترة…' : 'Calculating period result…'}</p>
+            : <p role="alert" className="py-4 text-sm">
+                {ar ? 'تعذّر تحميل قائمة الدخل.' : 'Could not load income statement.'}
+                <button type="button" className="ms-3 underline" onClick={() => setRefresh(value => value + 1)}>{ar ? 'إعادة المحاولة' : 'Retry'}</button>
+            </p>}
+    </section>;
 }
 
 export function AccountingReview({ range, showProfit = false }: { range: PeriodRange; showProfit?: boolean }) {
@@ -35,8 +67,8 @@ export function AccountingReview({ range, showProfit = false }: { range: PeriodR
 function ReviewResults({ query, date, showProfit, refresh, retry }: { query: string; date: string; showProfit: boolean; refresh: number; retry: () => void }) {
     const ar = useLocale() === 'ar';
     const text = (arabic: string, english: string) => ar ? arabic : english;
-    const balance = useLedgerData<Balance>('balance-sheet', query, refresh);
-    const reconciliation = useLedgerData<Reconciliation>('reconciliation', query, refresh);
+    const balance = useReportData<Balance>('ledger/balance-sheet', query, refresh);
+    const reconciliation = useReportData<Reconciliation>('ledger/reconciliation', query, refresh);
     const pending = text('جارٍ الفحص…', 'Checking…');
     const failed = text('تعذّر الفحص. أعد المحاولة.', 'Check failed. Try again.');
     const difference = (amount: number, currency: string) => text('الفرق ', 'Difference ') + '\u2066' + amount.toLocaleString('en', { maximumFractionDigits: 4 }) + ' ' + currency + '\u2069';
@@ -96,7 +128,7 @@ function ReviewResults({ query, date, showProfit, refresh, retry }: { query: str
 
 function LedgerProfit({ query, refresh }: { query: string; refresh: number }) {
     const ar = useLocale() === 'ar';
-    const result = useLedgerData<Result>('income-statement', query, refresh);
+    const result = useReportData<Result>('ledger/income-statement', query, refresh);
     return (
         <Link href={'/app/reports/ledger-income-statement' + query} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--ac-accent-soft)] p-3 text-sm font-semibold">
             {ar ? 'نتيجة الفترة من القيود المرحّلة فقط' : 'Period result from posted entries only'}
