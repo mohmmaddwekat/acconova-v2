@@ -50,6 +50,8 @@ class ReportDraftExclusionTest extends TestCase
         app(TenantContext::class)->set($organization, OrganizationRole::Owner);
         $this->actingAs($user)->withSession([OrganizationAccess::SESSION_KEY => $organization->id]);
 
+        // Keep this month-boundary scenario deterministic across CI dates and time zones.
+        $this->travelTo(now()->setDate(2026, 10, 15)->startOfDay());
         $due = today()->subDay();
         foreach ([
             ['S-1', 'sale_invoice', 'issued', 'USD', 8, $due],
