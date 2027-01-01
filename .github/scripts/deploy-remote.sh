@@ -102,31 +102,6 @@ case "${1:-}" in
 
     up)
         artisan up
-        # Only emit allowlisted report component names, line numbers and error categories.
-        # No log messages, SQL, paths, request parameters or identifiers leave the host.
-        "$PHP_BIN" <<'REPORT_CHECK' || true
-<?php
-$files = glob('storage/logs/laravel*.log') ?: [];
-usort($files, fn ($a, $b) => filemtime($b) <=> filemtime($a));
-foreach (array_slice($files, 0, 2) as $file) {
-    $stream = @fopen($file, 'rb');
-    if (!$stream) continue;
-    fseek($stream, max(0, filesize($file) - 4000000));
-    $recent = stream_get_contents($stream);
-    fclose($stream);
-    $checks = [];
-    foreach (preg_split('/^\\[\\d{4}-\\d{2}-\\d{2} [^\\]]+\\] /m', $recent) as $entry) {
-        if (!preg_match('~/(ReportOverviewController|CashBoxLedger|CashBoxReportService|CashBoxAuditService|IncomeStatementService|PartyBalanceSummary|LegacyReportCurrencyGuard|PhysicalCashService|ResolvesReportRange)\\.php[:(](\\d+)~', $entry, $m)) continue;
-        $kind = 'other';
-        foreach (['SQLSTATE', 'TypeError', 'ParseError', 'ErrorException', 'ArgumentCountError', 'Allowed memory size', 'Maximum execution time', 'Call to undefined', 'Undefined array key', 'not found', 'Permission denied'] as $code) {
-            if (str_contains(substr($entry, 0, 1500), $code)) { $kind = $code; break; }
-        }
-        if (preg_match('/SQLSTATE\\[([0-9A-Z]{5})\\].{0,100}?: (\\d{3,5}) /', $entry, $sql)) $kind = "SQLSTATE $sql[1] $sql[2]";
-        $checks["$m[1]:$m[2] $kind"] = true;
-    }
-    foreach (array_slice(array_keys($checks), -10) as $check) echo "Report diagnostic: $check\n";
-}
-REPORT_CHECK
         ;;
 
     *)
