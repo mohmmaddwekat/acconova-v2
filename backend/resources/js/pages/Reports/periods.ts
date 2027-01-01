@@ -50,3 +50,11 @@ export function changePercent(value: number, previous: number): number | null {
 
     return ((value - previous) / Math.abs(previous)) * 100;
 }
+
+/** Inertia can render the destination before window.location updates. */
+export function reportRangeFromUrl(url: string): PeriodRange | null {
+    const query = new URL(url, 'https://app.invalid').searchParams;
+    const from = query.get('from');
+    const to = query.get('to');
+    return from && to && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to ? { from, to } : null;
+}
