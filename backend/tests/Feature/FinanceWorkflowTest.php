@@ -1339,6 +1339,7 @@ class FinanceWorkflowTest extends TestCase
 
     public function test_legacy_finance_csv_import_creates_historical_invoice(): void
     {
+        $this->travelTo(now()->setDate(2026, 10, 1)->startOfDay());
         [$owner, $organization] = $this->workspace('owner', 'Finance import');
         $this->actingInWorkspace($owner, $organization);
 
@@ -1510,6 +1511,7 @@ class FinanceWorkflowTest extends TestCase
 
     public function test_workspace_finance_settings_are_persisted_enforced_and_hidden_from_regular_users(): void
     {
+        $this->travelTo(now()->setDate(2026, 10, 1)->startOfDay());
         [$owner, $organization] = $this->workspace('owner', 'Settings workspace');
 
         $this->actingInWorkspace($owner, $organization);
