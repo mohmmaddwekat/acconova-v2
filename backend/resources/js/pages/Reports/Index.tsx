@@ -3,7 +3,7 @@ import { AppShell } from '@/layouts/AppShell';
 import { FinancialActions } from './FinancialActions';
 import { AccountingReview } from '@/pages/Reports/AccountingReview';
 import { useLocale } from '@/lib/i18n';
-import { changePercent, formatAmount, periodLabels, periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
+import { changePercent, formatAmount, periodLabels, periodRange, reportRangeFromUrl, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
 import type { AppPageProps } from '@/types/app';
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
@@ -66,8 +66,9 @@ export default function ReportsIndex() {
     const canLegacyCombined = canViewReports && canSales && canPurchases && canCash && allowed('inventory.view') && allowed('staff.view');
     const canTenders = allowed('finance.tenders.view');
 
-    const [period, setPeriod] = useState<PeriodKey>('this_month');
-    const [range, setRange] = useState<PeriodRange>(() => periodRange('this_month'));
+    const initialRange = reportRangeFromUrl(usePage().url);
+    const [period, setPeriod] = useState<PeriodKey>(initialRange ? 'custom' : 'this_month');
+    const [range, setRange] = useState<PeriodRange>(() => initialRange ?? periodRange('this_month'));
     const [cash, setCash] = useState<{ today: number; closing: number; currency: string } | null>(null);
     const rangeQuery = '?from=' + range.from + '&to=' + range.to;
     const [overview, setOverview] = useState<Overview | null>(null);

@@ -1,5 +1,6 @@
+import { usePage } from '@inertiajs/react';
 import { apiRequest, ApiError } from '@/lib/http';
-import { periodRange, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
+import { periodRange, reportRangeFromUrl, type PeriodKey, type PeriodRange } from '@/pages/Reports/periods';
 import { useEffect, useState } from 'react';
 
 /**
@@ -7,13 +8,7 @@ import { useEffect, useState } from 'react';
  * the dates); the dates are added here.
  */
 export function useReport<T>(path: string, failure: string, firstPeriod: Exclude<PeriodKey, 'custom'> = 'this_year') {
-    const [initialRange] = useState<PeriodRange | null>(() => {
-        if (typeof window === 'undefined') return null;
-        const query = new URLSearchParams(window.location.search);
-        const from = query.get('from');
-        const to = query.get('to');
-        return from && to && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to ? { from, to } : null;
-    });
+    const initialRange = reportRangeFromUrl(usePage().url);
     const [period, setPeriod] = useState<PeriodKey>(initialRange ? 'custom' : firstPeriod);
     const [range, setRange] = useState<PeriodRange>(() => initialRange ?? periodRange(firstPeriod));
     const [data, setData] = useState<T | null>(null);
