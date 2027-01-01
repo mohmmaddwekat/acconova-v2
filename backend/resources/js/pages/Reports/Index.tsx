@@ -74,6 +74,8 @@ export default function ReportsIndex() {
     const currency = overview?.currency ?? fallbackCurrency;
     const [loading, setLoading] = useState(true);
     const [failed, setFailed] = useState(false);
+    const [status, setStatus] = useState(0);
+    const [retry, setRetry] = useState(0);
     const [currencyUnavailable, setCurrencyUnavailable] = useState(false);
 
     useEffect(() => {
@@ -107,6 +109,7 @@ export default function ReportsIndex() {
             .catch((error) => {
                 if (! controller.signal.aborted) {
                     setFailed(true);
+                    setStatus(error instanceof ApiError ? error.status : 0);
                     setCurrencyUnavailable(Boolean(error instanceof ApiError && error.fieldErrorCodes.currency?.includes('legacy_report_currency_unavailable')));
                 }
             })
@@ -117,7 +120,7 @@ export default function ReportsIndex() {
             });
 
         return () => controller.abort();
-    }, [rangeQuery, canViewReports, canCash, canLegacyCombined]);
+    }, [rangeQuery, canViewReports, canCash, canLegacyCombined, retry]);
 
     const groups: ReportGroup[] = [
         {
@@ -245,7 +248,14 @@ export default function ReportsIndex() {
                 {canViewReports && (
                     <section className="mt-5">
                         {!canLegacyCombined && <p className="mb-3 text-sm text-[var(--ac-text-muted)]">{text('تحتاج الأرقام المجمعة إلى صلاحيات البيع والشراء والنقد والمخزون والموظفين. تبقى التقارير المصرح بها متاحة أدناه.', 'The combined figures require sales, purchases, cash, inventory and staff permissions. Authorized individual reports remain available below.')}</p>}
-                        {failed && <div role="alert" className="rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{currencyUnavailable ? text('الملخص القديم غير متاح بسبب عملات مختلفة أو تكاليف/أرصدة تاريخية بلا تحويل موثوق. استخدم تقارير الأستاذ بحسب العملة.', 'Legacy summary is unavailable because records have different currencies without reliable historical conversion. Use the currency-specific ledger reports.') : text('تعذّر تحميل الأرقام. أعد المحاولة بعد قليل.', 'The numbers could not be loaded. Try again shortly.')}</div>}
+                        {failed && <div role="alert" className="rounded-[14px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">{currencyUnavailable ? text('الملخص القديم غير متاح بسبب عملات مختلفة أو تكاليف/أرصدة تاريخية بلا تحويل موثوق. استخدم تقارير الأستاذ بحسب العملة.', 'Legacy summary is unavailable because records have different currencies without reliable historical conversion. Use the currency-specific ledger reports.') : <>
+                            {status === 401 || status === 419 ? text('انتهت الجلسة. سجّل الدخول مجددًا.', 'Session expired. Sign in again.')
+                                : status === 403 ? text('صلاحيات عرض التقرير غير كافية.', 'Report access denied.')
+                                : status === 429 ? text('طلبات كثيرة. انتظر دقيقة قبل المحاولة.', 'Too many requests. Wait a minute before retrying.')
+                                : text('تعذّر تحميل ملخص الفترة.', 'Period summary unavailable.')}
+                            {status > 0 && <bdi> (HTTP {status})</bdi>}
+                            <button type="button" className="mx-3 font-bold underline" onClick={() => setRetry(n => n + 1)}>{text('إعادة المحاولة', 'Retry')}</button>
+                        </>}</div>}
 
                         {canCash && <Link href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('رصيد التسويات المسجل اليوم', 'Recorded settlement balance today')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد نهاية الفترة: ', 'Period closing: ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash ? formatAmount(cash.today) + ' ' + cash.currency : '—'}</b></Link>}
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -288,7 +298,7 @@ export default function ReportsIndex() {
                                 <span className="font-bold underline">{text('راجع الفواتير والتكاليف', 'Review invoices and costs')}</span>
                             </Link>
                         )}
-                        <FinancialActions query={rangeQuery} overview={overview} cash={canCash} forecast={canLegacyCombined}
+                        <FinancialActions key={retry} query={rangeQuery} overview={overview} cash={canCash} forecast={canLegacyCombined}
                             advisor={allowed('ai.assistant.use') && allowed('ai.business_data.use')}
                             actual={canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view')} />
                         {canReview && range.to <= periodRange('this_month').to && <AccountingReview range={range} />}
