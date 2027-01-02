@@ -68,7 +68,7 @@ class IncomeStatementService
 
         $postedReturns = $this->returnedLines($from, $to);
         $returns = $postedReturns ?? [];
-        $lines = [...$this->saleLines($from, $to), ...$returns];
+        $lines = app(ReportCostCorrections::class)->apply([...$this->saleLines($from, $to), ...$returns], $from, $to, $currency);
         $costs = $this->materialCosts($lines);
 
         foreach ($lines as $line) {
@@ -158,7 +158,7 @@ class IncomeStatementService
         $totals['gross_profit'] = $totals['cost_of_goods'] === null ? null : $totals['revenue'] - $totals['sales_discounts'] - $totals['cost_of_goods'];
         $totals['net_profit'] = $totals['gross_profit'] === null ? null : $totals['gross_profit'] - $totals['expenses_total'] - $totals['wages'];
 
-        return [
+        $statement = [
             'currency' => $currency,
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
@@ -172,6 +172,8 @@ class IncomeStatementService
                 'lines_without_cost' => $missingCosts,
             ],
         ];
+
+        return [...$statement, 'profit_preview' => ProfitPreview::forStatement($statement)];
     }
 
     /**
@@ -200,6 +202,8 @@ class IncomeStatementService
         $rows = $query
             ->selectRaw('d.id as invoice_id')
             ->groupBy('d.id')
+            ->selectRaw('max(d.issue_date) as sale_date, case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then l.id end as gap_id')
+            ->groupBy('gap_id')
             ->selectRaw('substr(d.issue_date, 1, 7) as month, coalesce(l.product_id, 0) as product_id, coalesce(d.party_id, 0) as party_id, sum(l.line_subtotal - l.line_discount) as revenue, sum(l.quantity) as quantity, sum(l.quantity * coalesce(l.cost_price_snapshot, 0)) as snapshot_cost, l.unit_snapshot as unit_snapshot, sum(case when l.quantity <> 0 and coalesce(l.cost_price_snapshot, 0) <= 0 then 1 else 0 end) as missing_cost_count')
             ->groupBy('month', 'product_id', 'party_id', 'unit_snapshot')
             ->get()
@@ -208,6 +212,8 @@ class IncomeStatementService
                 'product_id' => (int) $row->product_id,
                 'party_id' => (int) $row->party_id,
                 'invoice_id' => (int) $row->invoice_id,
+                'reference' => $row->gap_id ? 'sale:'.$row->gap_id : null,
+                'date' => substr($row->sale_date, 0, 10),
                 'revenue' => (float) $row->revenue,
                 'quantity' => (float) $row->quantity,
                 'snapshot_cost' => (float) $row->snapshot_cost,
@@ -216,7 +222,7 @@ class IncomeStatementService
             ])
             ->all();
 
-        $rows = [...$rows, ...($this->returnedLines($from, $to) ?? [])];
+        $rows = app(ReportCostCorrections::class)->apply([...$rows, ...($this->returnedLines($from, $to) ?? [])], $from, $to, $currency);
         $orders = collect();
         if ($dimension === 'order') {
             $orders = DB::table('trade_document_conversions as c')->join('trade_documents as o', 'o.id', '=', 'c.trade_document_id')
@@ -369,6 +375,7 @@ class IncomeStatementService
             ->get()
             ->map(fn ($row): array => [
                 'number' => $row->invoice_number,
+                'reference' => $row->gap_id ? 'sale:'.$row->gap_id : null,
                 'date' => substr($row->sale_date, 0, 10),
                 'description' => $row->description,
                 'month' => (string) $row->month,
@@ -393,8 +400,10 @@ class IncomeStatementService
             ->whereBetween('posted_on', [$from->toDateString(), $to->toDateString()])->get();
         $lines = [];
         foreach ($returns as $return) {
-            foreach (json_decode($return->items, true, flags: JSON_THROW_ON_ERROR) as $item) {
+            foreach (json_decode($return->items, true, flags: JSON_THROW_ON_ERROR) as $index => $item) {
                 $lines[] = [
+                    'reference' => 'return:'.$return->id.':'.$index,
+                    'date' => substr($return->posted_on, 0, 10),
                     'invoice_id' => (int) $return->financial_document_id,
                     'number' => 'R-'.$return->id, 'month' => substr($return->posted_on, 0, 7),
                     'party_id' => (int) $return->party_id, 'product_id' => (int) $item['product_id'],
@@ -458,6 +467,9 @@ class IncomeStatementService
                 }
             }
             $items[] = [
+                'reference' => $gap['reference'],
+                'fingerprint' => ReportCostCorrections::fingerprint($gap),
+                'date' => $gap['date'],
                 'source' => $source, 'source_invoice' => $invoice, 'product_unit' => $product?->unit,
                 'material_period' => $price ? $period?->period->format('Y-m') : null,
                 'month' => $gap['month'], 'number' => $gap['number'] ?? null,

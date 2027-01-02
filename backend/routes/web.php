@@ -1480,6 +1480,7 @@ Route::prefix(
         Route::get('accounting-periods/{month}', [AccountingPeriodController::class, 'review']);
         Route::post('accounting-periods/{month}/close', [AccountingPeriodController::class, 'close']);
         Route::post('accounting-periods/{month}/reopen', [AccountingPeriodController::class, 'reopen']);
+        Route::post('reports/cost-corrections', [ReportOverviewController::class, 'saveReportCost']);
         Route::post('reports/factory-reviews', [ReportOverviewController::class, 'saveFactoryReview']);
         Route::get('reports/income-statement', [ReportOverviewController::class, 'incomeStatement']);
         Route::get('reports/profitability', [ReportOverviewController::class, 'profitability']);

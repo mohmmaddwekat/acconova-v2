@@ -1,6 +1,7 @@
 import { ElectricityExpenses, type ElectricityData } from '@/pages/Reports/ElectricityExpenses';
 import { useLocale } from '@/lib/i18n';
 import { ProfitSummary } from './ProfitSummary';
+import { CostReview } from './CostReview';
 import { incomeMonthRange } from '@/lib/income-summary';
 import { cashCategoryLabel, downloadCsv } from '@/pages/Finance/shared';
 import { formatAmount } from '@/pages/Reports/periods';
@@ -22,10 +23,19 @@ type Month = {
     net_profit: number | null;
 };
 
+export type CostCorrection = {
+    id: number; reference: string; fingerprint: string; document_date: string; document_number: string | null;
+    unit_cost: string | number | null; reason: string; author: string; created_at: string;
+};
+
 export type Statement = ProfitReviewData & {
+    can_correct_costs?: boolean;
+    cost_corrections?: CostCorrection[];
+    profit_preview?: { kind: 'estimate' | 'partial'; net: number; gross: number; complete?: number; total?: number } | null;
     estimate?: {
         before_missing_costs: number;
         items: {
+            reference: string; fingerprint: string; date: string;
             month: string; number: string | null; name: string; quantity: number; unit: string;
             price: number | null; material_period: string | null; source: string;
             source_invoice: string | null; product_unit: string | null;
@@ -126,6 +136,7 @@ export default function IncomeStatement() {
             {totals && data && (
                     <>
                         <ProfitSummary key={JSON.stringify([data.from, data.to, currency, data.estimate])} data={data} ar={ar} />
+                        <CostReview key={JSON.stringify([data.from, data.to, data.estimate, data.cost_corrections])} data={data} ar={ar} />
                         {monthKeys.length > 1 && <section className="mt-4 rounded-2xl border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
                             <h2 className="mb-3 font-bold">{text('الربح والخسارة حسب الشهر', 'Monthly profit and loss')} · {currency}</h2>
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">

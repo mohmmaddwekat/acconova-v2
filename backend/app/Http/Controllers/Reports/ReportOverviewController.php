@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Finance\PettyExpenseController;
 use App\Http\Requests\Finance\Period\ManageAccountingPeriodRequest;
 use App\Http\Requests\Reports\SaveFactoryReviewRequest;
+use App\Http\Requests\Reports\SaveReportCostRequest;
 use App\Models\CashMovement;
 use App\Models\Party;
 use App\Queries\Finance\FinancePartnerQuery;
@@ -21,6 +22,7 @@ use App\Services\Reports\IncomeStatementService;
 use App\Services\Reports\LegacyReportCurrencyGuard;
 use App\Services\Reports\PhysicalCashService;
 use App\Services\Reports\ProfitReconciliation;
+use App\Services\Reports\ReportCostCorrections;
 use App\Services\Reports\SalesReportService;
 use App\Services\Workspace\WorkspaceFeaturePermissions;
 use App\Tenancy\TenantContext;
@@ -58,28 +60,6 @@ class ReportOverviewController extends Controller
     {
         $statement = $statements->forRange($from, $to);
         $current = $statement['totals'];
-        $preview = null;
-        if ($current['net_profit'] === null) {
-            $estimate = $statement['estimate'] ?? null;
-            $items = collect($estimate['items'] ?? []);
-            $complete = collect($statement['months'])->whereNotNull('net_profit');
-            if ($items->isNotEmpty() && $items->every(fn ($item) => $item['price'] > 0)) {
-                $net = $estimate['before_missing_costs'] - $items->sum(fn ($item) => $item['price'] * $item['quantity']);
-                $preview = [
-                    'kind' => 'estimate',
-                    'net' => round($net, 2),
-                    'gross' => round($net + $current['expenses_total'] + $current['wages'], 2),
-                ];
-            } elseif ($complete->isNotEmpty()) {
-                $preview = [
-                    'kind' => 'partial',
-                    'net' => round($complete->sum('net_profit'), 2),
-                    'gross' => round($complete->sum('gross_profit'), 2),
-                    'complete' => $complete->count(),
-                    'total' => count($statement['months']),
-                ];
-            }
-        }
         $previous = $statements->forRange($previousFrom, $previousTo)['totals'];
 
         $organizationId = app(TenantContext::class)->id();
@@ -112,7 +92,7 @@ class ReportOverviewController extends Controller
                 'to' => $to->toDateString(),
                 'previous_from' => $previousFrom->toDateString(),
                 'previous_to' => $previousTo->toDateString(),
-                'profit_preview' => $preview,
+                'profit_preview' => $statement['profit_preview'],
                 'lines_without_cost' => $statement['notes']['lines_without_cost'],
                 'period' => [
                     'revenue' => ['value' => $current['revenue'], 'previous' => $previous['revenue']],
@@ -203,6 +183,13 @@ class ReportOverviewController extends Controller
         return response()->json(['data' => $audit->forRange($from, $to)]);
     }
 
+    public function saveReportCost(SaveReportCostRequest $request, ReportCostCorrections $costs): JsonResponse
+    {
+        $costs->save($request->validated(), $request->user()->id);
+
+        return response()->json(['data' => ['saved' => true]], 201);
+    }
+
     public function saveFactoryReview(SaveFactoryReviewRequest $request, FactoryProfitReview $reviews): JsonResponse
     {
         return response()->json(['data' => $reviews->save($request->validated(), $request->user()->id)], 201);
@@ -223,6 +210,8 @@ class ReportOverviewController extends Controller
     private function incomeSnapshot(Request $request, CarbonImmutable $from, CarbonImmutable $to, IncomeStatementService $statements): JsonResponse
     {
         $data = $statements->forRange($from, $to);
+        $data['cost_corrections'] = app(ReportCostCorrections::class)->history($from, $to, $data['currency'])->values();
+        $data['can_correct_costs'] = ManageAccountingPeriodRequest::canManage() && $to->lte(CarbonImmutable::today());
         $data['factory'] = app(FactoryCloseInputs::class)->forRange($from, $to);
         $data['factory']['review'] = app(FactoryProfitReview::class)->latest($from, $to, $data['currency']);
         $data['factory']['can_save'] = ManageAccountingPeriodRequest::canManage();
