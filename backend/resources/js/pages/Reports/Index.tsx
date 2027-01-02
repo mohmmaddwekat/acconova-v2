@@ -74,7 +74,7 @@ export default function ReportsIndex() {
         return preset.from === initialRange.from && preset.to === initialRange.to;
     }) ?? 'custom' : 'this_month');
     const [range, setRange] = useState<PeriodRange>(() => initialRange ?? periodRange('this_month'));
-    const [cash, setCash] = useState<{ today: number; closing: number; currency: string } | null>(null);
+    const [cash, setCash] = useState<{ today: number; closing: number; currency: string; physical?: { net_if_staff_cash: number } } | null>(null);
     const rangeQuery = '?from=' + range.from + '&to=' + range.to;
     const [overview, setOverview] = useState<Overview | null>(null);
     const currency = overview?.currency ?? fallbackCurrency;
@@ -98,7 +98,7 @@ export default function ReportsIndex() {
         setCheckedRange('');
         const requests: Promise<unknown>[] = [];
         if (canCash) {
-            requests.push(apiRequest<{ data: { today: number; closing: number; currency: string } }>('/api/reports/cash-box' + rangeQuery, { signal: controller.signal })
+            requests.push(apiRequest<{ data: { today: number; closing: number; currency: string; physical?: { net_if_staff_cash: number } } }>('/api/reports/cash-box' + rangeQuery, { signal: controller.signal })
                 .then((response) => { if (!controller.signal.aborted) setCash(response.data); })
                 .catch((error) => {
                     if (!controller.signal.aborted && error instanceof ApiError && error.status === 404) {
@@ -199,7 +199,7 @@ export default function ReportsIndex() {
             links: [
                 { title: text('كشف الشيكات والاستحقاقات', 'Cheque register and maturities'), question: text('ما الشيكات المعلقة والمصروفة والراجعة حسب الاستحقاق والعملة؟', 'Which cheques are pending, cleared or returned by maturity and currency?'), href: '/app/finance/returned-cheques?report=1', visible: canCash && canViewReports && allowed('reports.cheque_register.view') },
                 { title: text('التدفقات النقدية المثبتة', 'Evidenced cash flows'), question: text('ما النقد المسجل والحركات البنكية المثبتة؟ وما المستبعد؟', 'Which recorded cash and evidenced bank movements occurred, and what is excluded?'), href: '/app/reports/actual-cash-flow', visible: canViewReports && canCash && allowed('finance.reconciliation.view') && allowed('reports.actual_cash_flow.view') },
-                { title: text('صندوق النقدية', 'Cash box'), question: text('كم بقي معي فعلياً؟ المقبوضات والمدفوعات والشيكات', 'How much remains? Receipts, payments and cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
+                { title: text('صندوق النقدية', 'Cash box'), question: text('مطابقة النقد مع الرصيد الفعلي وفصل الشيكات', 'Reconcile cash and separate cheques'), href: '/app/reports/cash-box', visible: canCash && canViewReports },
                 { title: text('توقع السيولة', 'Cash forecast'), question: text('كم سيبقى معي في الأسابيع القادمة؟', 'How much will I have in the coming weeks?'), href: '/app/reports/cash-forecast', visible: canLegacyCombined },
                 { title: text('المصاريف النثرية', 'Petty expenses'), question: text('أين ذهبت المصاريف الصغيرة؟', 'Where did the small expenses go?'), href: '/app/reports/petty-expenses', visible: canCash },
                 { title: text('الميزانيات', 'Budgets'), question: text('هل التزمت بالميزانية؟', 'Did I stay within the budget?'), href: '/app/finance/budgets', visible: canCash },
@@ -275,7 +275,7 @@ export default function ReportsIndex() {
                             <button type="button" className="mx-3 font-bold underline" onClick={() => status === 404 ? window.location.replace('/app/reports' + rangeQuery) : setRetry(n => n + 1)}>{text('إعادة المحاولة', 'Retry')}</button>
                         </>}</div>}
 
-                        {canCash && <a href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('رصيد التسويات المسجل اليوم', 'Recorded settlement balance today')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد نهاية الفترة: ', 'Period closing: ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash ? formatAmount(cash.today) + ' ' + cash.currency : '—'}</b></a>}
+                        {canCash && <a href={'/app/reports/cash-box' + rangeQuery} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4"><div><h2 className="font-bold">{text('صافي النقد المسجل للفترة', 'Recorded period cash net')}</h2><p className="text-xs text-[var(--ac-text-muted)]">{text('رصيد التسويات (ليس النقد): ', 'Settlement closing (not cash): ')}{cash ? formatAmount(cash.closing) + ' ' + cash.currency : '—'}</p></div><b dir="ltr" className="text-2xl tabular-nums text-[var(--ac-accent)]">{cash?.physical ? formatAmount(cash.physical.net_if_staff_cash) + ' ' + cash.currency : '—'}</b></a>}
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                             {cards.map((card) => {
                                 const Icon = card.icon;

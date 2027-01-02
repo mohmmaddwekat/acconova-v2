@@ -5,7 +5,7 @@ import { useState } from 'react';
 
 type Review = {id:number;number:string;direction:string;method:string;date:string;amount:number;status:string|null;eligible:boolean;linked:boolean;reference:string|null;notes:string|null;destination:string|null;settled_on:string|null};
 type Pair = {receipt_id:number;number:string;date:string;amount:number;method:string;payments:{id:number;number:string;date:string;method:string}[]};
-export type PhysicalCashData = {pair_count:number;pairs:Pair[];excluded_cash_out:number;incoming:number;outgoing:number;net:number;staff_unspecified:number;net_if_staff_cash:number;confirmed_in:number;confirmed_out:number;endorsed_in:number;endorsed_out:number;returned_in:number;returned_out:number;unreviewed_in:number;unreviewed_out:number;review_count:number;review_total?:number;review_rows:Review[]};
+export type PhysicalCashData = {other_review?:{from:string;to:string;count:number;incoming:number;outgoing:number;fingerprint:string};pair_count:number;pairs:Pair[];excluded_cash_out:number;incoming:number;outgoing:number;net:number;staff_unspecified:number;net_if_staff_cash:number;confirmed_in:number;confirmed_out:number;endorsed_in:number;endorsed_out:number;returned_in:number;returned_out:number;unreviewed_in:number;unreviewed_out:number;review_count:number;review_total?:number;review_rows:Review[]};
 
 export function PhysicalCash({data,ar,amount,canManage,from,to,today,onSaved}:{data:PhysicalCashData;ar:boolean;amount:(n:number)=>string;canManage:boolean;from:string;to:string;today:string;onSaved:()=>void}) {
     const t=(a:string,e:string)=>ar?a:e;
@@ -20,6 +20,19 @@ export function PhysicalCash({data,ar,amount,canManage,from,to,today,onSaved}:{d
     const [confirm,setConfirm]=useState(false);
     const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
+    const [bulk,setBulk]=useState(false);
+    const [bulkNote,setBulkNote]=useState('');
+    const [bulkConfirm,setBulkConfirm]=useState(false);
+    const [bulkMessage,setBulkMessage]=useState('');
+    const review=data.other_review;
+    const saveBulk=async()=>{
+        if(!review||!bulkConfirm||!bulkNote.trim()||busy)return;
+        setBusy(true);setError('');
+        try{
+            await apiRequest('/api/reports/cash-box/physical-other-batch',{method:'POST',body:JSON.stringify({from:review.from,to:review.to,fingerprint:review.fingerprint,notes:bulkNote.trim(),confirmed:true})});
+            setBulk(false);setBulkMessage(t('تم حفظ التصنيف مع سجل تدقيق دون تغيير السندات.','Classification saved with audit history; vouchers unchanged.'));onSaved();
+        }catch(e){setError(apiErrorText(e));}finally{setBusy(false);}
+    };
     const net=staffCash?data.net_if_staff_cash:data.net;
     const projected=opening.trim()!==''&&Number.isFinite(Number(opening))?Number(opening)+net:null;
     const outgoing=data.outgoing+(staffCash?data.staff_unspecified:0);
@@ -49,6 +62,21 @@ export function PhysicalCash({data,ar,amount,canManage,from,to,today,onSaved}:{d
         <div className="mt-3 grid gap-2 sm:grid-cols-2"><label className="text-xs">{t('النقد الفعلي في بداية الفترة','Actual cash at period start')}<input className={field} type="number" step="0.01" value={opening} onChange={e=>setOpening(e.target.value)}/></label><label className="text-xs">{t('النقد الفعلي في نهاية الفترة','Actual cash at period end')}<input className={field} type="number" step="0.01" value={actual} onChange={e=>setActual(e.target.value)}/></label></div>
         {projected!==null&&<div className="mt-2 text-sm">{t('النقد المتوقع حسب الحركة المسجلة: ','Expected cash from recorded movements: ')}<bdi>{amount(projected)}</bdi>{actual.trim()!==''&&Number.isFinite(Number(actual))&&<p>{t('الفرق (المتوقع ناقص الفعلي): ','Difference (expected less actual): ')}<bdi className="font-bold">{amount(projected-Number(actual))}</bdi></p>}</div>}
         <p className="mt-1 text-xs">{t('هذه المقارنة تقديرية ولا تحفظ الرصيد الافتتاحي المدخل.','This reconciliation is an estimate; the entered opening balance is not saved.')}</p>
+        {bulkMessage&&<p role="status" className="mt-3 text-sm text-emerald-600">{bulkMessage}</p>}
+        {review&&review.count>0&&<div className="mt-4 rounded-xl border border-[var(--ac-line)] p-3">
+            <h3 className="font-semibold">{t('تصحيح سندات «أخرى» القديمة','Correct legacy Other vouchers')} ({review.count})</h3>
+            <p className="mt-1 text-xs">{t('غير مصنفة ضمن الفترة فقط. إذا تحققت أنها شيكات مجيّرة أو مقاصات أو تسويات غير نقدية، يمكنك اعتمادها دفعة واحدة. الأرصدة والقيود الأصلية لا تتغير.','Unclassified within this period only. If verified as endorsed cheques, offsets or noncash settlements, approve them together. Original balances and journal entries remain unchanged.')}</p>
+            <p className="mt-2 text-sm">{t('وارد','In')}: <bdi>{amount(review.incoming)}</bdi> · {t('صادر','Out')}: <bdi>{amount(review.outgoing)}</bdi></p>
+            {canManage&&<button className={button+' mt-2'} type="button" onClick={()=>{setBulk(true);setBulkNote('');setBulkConfirm(false);setError('');}}>{t('اعتماد غير نقدي لكل هذه السندات','Confirm all these as noncash')}</button>}
+        </div>}
+        {bulk&&review&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3"><form className="max-w-md w-full space-y-3 rounded-xl bg-[var(--ac-surface)] p-4" onSubmit={e=>{e.preventDefault();void saveBulk();}}>
+            <h3 className="font-bold">{t('تأكيد التصنيف الجماعي','Confirm batch classification')} · {review.count}</h3>
+            <p className="text-sm">{review.from} — {review.to} · {t('وارد','In')} <bdi>{amount(review.incoming)}</bdi> · {t('صادر','Out')} <bdi>{amount(review.outgoing)}</bdi></p>
+            <label className="block text-xs">{t('سبب التصحيح (سجل التدقيق)','Correction reason (audit log)')}<input required className={field} value={bulkNote} onChange={e=>setBulkNote(e.target.value)}/></label>
+            <label className="flex gap-2 text-xs"><input type="checkbox" checked={bulkConfirm} onChange={e=>setBulkConfirm(e.target.checked)}/>{t('راجعت جميع السندات في الفترة وأؤكد عدم تحرك النقد. لن يتغير حساب أي طرف أو مصروف.','I verified all these vouchers are noncash. No party balance or expense will change.')}</label>
+            {error&&<p role="alert" className="text-red-500 text-xs">{error}</p>}
+            <div className="flex gap-2"><button className={button} disabled={busy||!bulkConfirm||!bulkNote.trim()} type="submit">{t('حفظ التصنيف','Save classification')}</button><button className={button} disabled={busy} type="button" onClick={()=>setBulk(false)}>{t('إلغاء','Cancel')}</button></div>
+        </form></div>}
         <details className="mt-4 rounded-xl border border-[var(--ac-line)] p-3"><summary className="cursor-pointer text-sm font-semibold">{t('تفاصيل تصنيف الشيكات','Cheque classification details')}</summary><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{([[t('شيكات مجيّرة مرتبطة (لا تدخل النقد)','Linked endorsements (excluded)'),data.endorsed_in,data.endorsed_out],[t('شيكات مرتجعة / ملغاة','Returned / cancelled cheques'),data.returned_in,data.returned_out],[t('شيكات مصروفة وأخرى بحاجة تصنيف','Cleared cheques / Other awaiting classification'),data.unreviewed_in,data.unreviewed_out],[t('تحصيل / صرف نقدي مؤكد من شيكات وأخرى','Confirmed cash from cheques / Other'),data.confirmed_in,data.confirmed_out]] as const).map(([label,i,o])=><div key={label} className="rounded-lg border border-[var(--ac-line)] p-2 text-xs"><b>{label}</b><p>{t('وارد','In')}: <bdi>{amount(i)}</bdi></p><p>{t('صادر','Out')}: <bdi>{amount(o)}</bdi></p></div>)}</div>
         <div className="mt-3 rounded-lg border border-[var(--ac-line)] p-3 text-sm">{t('سندات موردين مسجلة نقداً وتأكد أنها شيكات مجيّرة — مستبعدة من المدفوعات النقدية: ','Confirmed cash-coded supplier payments actually endorsed — excluded from cash paid: ')}<bdi className="font-bold">{amount(data.excluded_cash_out)}</bdi></div></details>
         <details className="mt-3 rounded-xl border border-[var(--ac-line)] p-3"><summary className="cursor-pointer font-semibold text-sm">{t('مطابقات محتملة بين شيكات العملاء ودفعات الموردين','Possible customer cheque / supplier payment matches')} ({data.pair_count})</summary><p className="mt-2 text-xs">{t('المبلغ المتساوي والتاريخ لا يثبتان أنه نفس الشيك. افتح السندين وتأكد قبل الربط. يظهر السند الصادر سواء سجل نقداً أو شيكاً أو أخرى.','Equal amounts and dates do not prove an endorsement. Verify both records before linking. Cash, cheque and Other payments are shown.')}</p>

@@ -55,6 +55,7 @@ class PhysicalCashService
         $byId = $records->keyBy('id');
         $payments = $records->where('direction', 'outgoing')->where('category', 'supplier_payment')->groupBy(fn ($r) => number_format((float) $r->amount, 4, '.', ''));
         $rows = [];
+        $otherReview = [];
         $count = $unclassifiedCount = 0;
         foreach ($records as $row) {
             $date = substr((string) $row->movement_date, 0, 10);
@@ -78,11 +79,11 @@ class PhysicalCashService
             if ($pairValid) {
                 $isLinked = true;
             }
-            if ($inPeriod && $incoming && ! $isLinked && ! $mark && $row->category === 'customer_receipt' && ($row->method === 'other' || ! in_array($row->check_status, ['bounced', 'cancelled'], true))) {
+            if ($inPeriod && $incoming && ! $isLinked && $this->canPairMark($mark) && $row->category === 'customer_receipt' && ($row->method === 'other' || ! in_array($row->check_status, ['bounced', 'cancelled'], true))) {
                 $matches = [];
                 foreach ($payments->get(number_format($amount, 4, '.', ''), collect()) as $payment) {
                     $paymentDate = substr((string) $payment->movement_date, 0, 10);
-                    if ($paymentDate < $date || $paymentDate > $to || isset($linked[$payment->id]) || $marks->has($payment->id) || in_array($payment->check_status, ['bounced', 'cancelled'], true)) {
+                    if ($paymentDate < $date || $paymentDate > $to || isset($linked[$payment->id]) || ! $this->canPairMark($marks->get($payment->id)) || in_array($payment->check_status, ['bounced', 'cancelled'], true)) {
                         continue;
                     }
                     $matches[] = ['id' => (int) $payment->id, 'number' => $payment->number, 'date' => $paymentDate, 'method' => $payment->method];
@@ -105,6 +106,9 @@ class PhysicalCashService
                 } else {
                     $confirmedOut += $amount;
                 }
+            }
+            if ($inPeriod && $row->method === 'other' && $eligible && ! $mark) {
+                $otherReview[] = $row;
             }
             if ($inPeriod) {
                 if ($isLinked) {
@@ -147,6 +151,7 @@ class PhysicalCashService
         $outgoing = (float) $cash['outgoing'] + $confirmedOut - $excludedCash;
 
         return [
+            'other_review' => $this->otherReviewSummary($otherReview, $start, $to),
             'pair_count' => $pairCount, 'pairs' => $pairs, 'excluded_cash_out' => round($excludedCash, 2),
             'incoming' => round($incoming, 2), 'outgoing' => round($outgoing, 2), 'net' => round($incoming - $outgoing, 2),
             'staff_unspecified' => round((float) $staff, 2), 'net_if_staff_cash' => round($incoming - $outgoing - $staff, 2),
@@ -156,6 +161,60 @@ class PhysicalCashService
             'unreviewed_in' => round($unreviewedIn, 2), 'unreviewed_out' => round($unreviewedOut, 2),
             'review_count' => $unclassifiedCount, 'review_total' => $count, 'review_rows' => array_slice($rows, 0, 100),
         ];
+    }
+
+    private function canPairMark(?object $mark): bool
+    {
+        return ! $mark || ($mark->destination === 'noncash' && ! $mark->paired_movement_id);
+    }
+
+    private function otherReviewSummary(array $rows, string $from, string $to): array
+    {
+        usort($rows, fn ($a, $b): int => $a->id <=> $b->id);
+        $incoming = $outgoing = 0.0;
+        $identities = [];
+        foreach ($rows as $row) {
+            if ($row->direction === 'incoming') {
+                $incoming += (float) $row->amount;
+            } else {
+                $outgoing += (float) $row->amount;
+            }
+            $identities[] = [$row->id, $row->direction, (string) $row->amount, (string) $row->movement_date, $row->reference, $row->notes];
+        }
+
+        return [
+            'from' => $from, 'to' => $to, 'count' => count($rows),
+            'incoming' => round($incoming, 2), 'outgoing' => round($outgoing, 2),
+            'fingerprint' => hash('sha256', json_encode($identities, JSON_THROW_ON_ERROR)),
+        ];
+    }
+
+    /** Classify only explicitly reviewed legacy Other entries; never change the payment, party or journal. */
+    public function confirmOtherBatch(int $organization, string $currency, string $from, string $to, string $fingerprint, int $actor, string $notes): int
+    {
+        return DB::transaction(function () use ($organization, $currency, $from, $to, $fingerprint, $actor, $notes): int {
+            DB::table('organizations')->where('id', $organization)->lockForUpdate()->first();
+            $records = $this->records($organization, $currency);
+            $linked = $this->linked($records);
+            $marked = DB::table('cash_settlement_confirmations')->where('organization_id', $organization)
+                ->whereNull('voided_at')->pluck('cash_movement_id')->flip();
+            $rows = $this->movements($organization, $currency)->where('method', 'other')
+                ->whereDate('movement_date', '>=', $from)->whereDate('movement_date', '<=', $to)
+                ->lockForUpdate()->get()->filter(fn ($row): bool => ! isset($linked[$row->id]) && ! $marked->has($row->id))->all();
+            $summary = $this->otherReviewSummary($rows, $from, $to);
+            if ($summary['count'] === 0 || ! hash_equals($summary['fingerprint'], $fingerprint)) {
+                throw ValidationException::withMessages(['fingerprint' => ['تغيرت السندات منذ المعاينة؛ أعد تحميل التقرير.']]);
+            }
+            foreach ($rows as $row) {
+                DB::table('cash_settlement_confirmations')->insert([
+                    'organization_id' => $organization, 'cash_movement_id' => $row->id,
+                    'destination' => 'noncash', 'settled_on' => substr((string) $row->movement_date, 0, 10),
+                    'notes' => $notes, 'created_by' => $actor, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+
+            return count($rows);
+        }, 3);
     }
 
     public function confirmPair(int $organization, string $currency, int $receiptId, int $paymentId, int $actor): void
@@ -169,10 +228,13 @@ class PhysicalCashService
             }
 
             $linked = $this->linked($this->records($organization, $currency));
-            if (isset($linked[$receiptId]) || isset($linked[$paymentId]) || DB::table('cash_settlement_confirmations')->where('organization_id', $organization)->whereIn('cash_movement_id', [$receiptId, $paymentId])->whereNull('voided_at')->exists()) {
+            $existing = DB::table('cash_settlement_confirmations')->where('organization_id', $organization)
+                ->whereIn('cash_movement_id', [$receiptId, $paymentId])->whereNull('voided_at');
+            if (isset($linked[$receiptId]) || isset($linked[$paymentId]) || (clone $existing)->get()->contains(fn ($mark): bool => ! $this->canPairMark($mark))) {
                 throw ValidationException::withMessages(['pair' => ['أحد السندين مرتبط أو مصنف مسبقاً.']]);
             }
 
+            $existing->update(['voided_at' => now(), 'voided_by' => $actor, 'updated_at' => now()]);
             foreach ([[$receipt, $paymentId], [$payment, $receiptId]] as [$row, $other]) {
                 DB::table('cash_settlement_confirmations')->insert([
                     'organization_id' => $organization, 'cash_movement_id' => $row->id, 'paired_movement_id' => $other,

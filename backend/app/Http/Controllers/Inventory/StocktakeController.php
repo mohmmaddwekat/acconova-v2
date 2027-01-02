@@ -102,9 +102,12 @@ class StocktakeController extends Controller
                 'amount' => round((float) $obligation->balance_due, 2),
             ]);
 
+        $cashPosition = FinanceAuthorization::allows($request->user(), 'finance.cash.view') ? $cash->forRange($today, $today) : null;
+
         return response()->json(['data' => [
             'as_of' => $today->toDateString(),
-            'cash' => FinanceAuthorization::allows($request->user(), 'finance.cash.view') ? round((float) $cash->forRange($today, $today)['closing'], 2) : null,
+            'cash' => $cashPosition['closing'] ?? null,
+            'cash_without_other' => $cashPosition['other_bridge']['closing_without_other'] ?? null,
             'stock_value' => $sheet['stock_check']['counted'] ?? (float) (collect($sheet['assets'])->firstWhere('code', '1200')['amount'] ?? 0),
             'stock_source' => $sheet['stock_check'] === null ? 'ledger' : 'inventory',
             'current_balances_date' => CarbonImmutable::today()->toDateString(),

@@ -49,7 +49,7 @@ export type Statement = ProfitReviewData & {
     totals: Month;
     business_position?: { as_of: string; receivables: number; payables: number; stock_value: number };
     sales_position: { as_of: string; invoice_total: number; outstanding: number };
-    cash_position?: { closing: number; pending_in: number; pending_out: number; staff_paid: number; currency: string };
+    cash_position?: { other_bridge?: { closing_without_other:number }; closing: number; pending_in: number; pending_out: number; staff_paid: number; currency: string };
     notes: {
         returns: number;
         return_posting_available: boolean;
@@ -168,6 +168,7 @@ export default function IncomeStatement() {
                                 {data.cash_position && <>
                                     {[
                                         [text('رصيد التسويات المسجل بنهاية الفترة', 'Recorded settlement balance at period end'), data.cash_position.closing],
+                                        ...(data.cash_position.other_bridge ? [[text('التسويات بدون أخرى (مقارنة فقط)', 'Settlements without Other (comparison only)'), data.cash_position.other_bridge.closing_without_other]] : []),
                                         [text('شيكات واردة معلقة', 'Pending incoming cheques'), data.cash_position.pending_in],
                                         [text('شيكات صادرة معلقة', 'Pending outgoing cheques'), data.cash_position.pending_out],
                                         [text('دفعات وسلف الموظفين', 'Staff payments and advances'), data.cash_position.staff_paid],

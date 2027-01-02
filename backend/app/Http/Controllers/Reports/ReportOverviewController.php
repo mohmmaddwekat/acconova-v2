@@ -163,6 +163,25 @@ class ReportOverviewController extends Controller
         return response()->json(['data' => ['saved' => true]]);
     }
 
+    public function confirmOtherCashBatch(Request $request, PhysicalCashService $physical): JsonResponse
+    {
+        $this->authorizeReports($request);
+        FinanceAuthorization::authorize($request->user(), 'finance.cash.correct');
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d', 'before_or_equal:to'],
+            'to' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'fingerprint' => ['required', 'regex:/^[a-f0-9]{64}$/'],
+            'notes' => ['required', 'string', 'max:1000'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        abort_if(CarbonImmutable::parse($data['from'])->diffInMonths(CarbonImmutable::parse($data['to'])) > 240, 422);
+        $tenant = app(TenantContext::class);
+        $currency = strtoupper((string) ($tenant->organization()->preferences['currency'] ?? 'ILS'));
+        $count = $physical->confirmOtherBatch((int) $tenant->id(), $currency, $data['from'], $data['to'], $data['fingerprint'], (int) $request->user()->id, $data['notes']);
+
+        return response()->json(['data' => ['count' => $count]]);
+    }
+
     public function confirmCashEndorsement(Request $request): JsonResponse
     {
         $this->authorizeReports($request);

@@ -739,6 +739,58 @@ class ReportOverviewTest extends TestCase
         $this->assertDatabaseCount('cash_movements', 7);
     }
 
+    public function test_legacy_other_batch_preserves_vouchers_and_audits_prior_year_effect(): void
+    {
+        $organization = $this->signIn();
+        $from = '2024-01-01';
+        $to = '2024-12-31';
+        $make = function (string $number, string $direction, string $date, int $amount, string $method = 'other') use ($organization): int {
+            return DB::table('cash_movements')->insertGetId([
+                'organization_id' => $organization->id, 'number' => $number,
+                'direction' => $direction, 'status' => 'posted',
+                'category' => $direction === 'incoming' ? 'customer_receipt' : 'supplier_payment',
+                'amount' => $amount, 'currency' => 'ILS', 'method' => $method, 'movement_date' => $date,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        };
+        $make('PRIOR-OTHER', 'outgoing', '2023-12-31', 700);
+        $receipt = $make('LEGACY-IN', 'incoming', '2024-01-01', 500);
+        $payment = $make('LEGACY-OUT', 'outgoing', '2024-01-02', 200);
+        $cashPayment = $make('CASH-CODED', 'outgoing', '2024-01-03', 500, 'cash');
+        $query = '?from='.$from.'&to='.$to;
+        $data = $this->getJson('/api/reports/cash-box'.$query)->assertOk()->json('data');
+        $this->assertEquals(-700, $data['other_bridge']['opening_effect']);
+        $this->assertEquals(300, $data['other_bridge']['net']);
+        $this->assertEquals(-500, $data['other_bridge']['closing_without_other']);
+        $this->assertEquals(-500, $data['physical']['net']);
+        $review = $data['physical']['other_review'];
+        $this->assertSame(2, $review['count']);
+        $this->assertEquals(500, $review['incoming']);
+        $this->assertEquals(200, $review['outgoing']);
+        $audit = $this->getJson('/api/reports/cash-box/audit'.$query)->assertOk()->json('data');
+        $this->assertEquals(-500, $audit['months'][11]['closing_without_other']);
+
+        $url = '/api/reports/cash-box/physical-other-batch';
+        $body = ['from' => $from, 'to' => $to, 'fingerprint' => $review['fingerprint'], 'notes' => 'Verified noncash settlements', 'confirmed' => true];
+        $this->postJson($url, [...$body, 'fingerprint' => str_repeat('0', 64)])->assertUnprocessable();
+        $this->assertDatabaseCount('cash_settlement_confirmations', 0);
+        $this->postJson($url, $body)->assertOk()->assertJsonPath('data.count', 2);
+        $this->assertDatabaseHas('cash_settlement_confirmations', ['cash_movement_id' => $receipt, 'destination' => 'noncash', 'notes' => $body['notes']]);
+        $this->assertDatabaseHas('cash_settlement_confirmations', ['cash_movement_id' => $payment, 'destination' => 'noncash']);
+        $this->assertDatabaseCount('cash_movements', 4);
+        $this->assertDatabaseHas('cash_movements', ['id' => $receipt, 'method' => 'other', 'amount' => 500]);
+        $this->postJson($url, $body)->assertUnprocessable();
+        $after = $this->getJson('/api/reports/cash-box'.$query)->assertOk()->json('data');
+        $this->assertSame(0, $after['physical']['other_review']['count']);
+        $this->assertEquals($data['closing'], $after['closing']);
+        $this->assertEquals($data['physical']['net'], $after['physical']['net']);
+
+        // A standalone noncash classification can later be refined into an exact endorsement.
+        $this->postJson('/api/reports/cash-box/physical-pair', ['receipt_id' => $receipt, 'payment_id' => $cashPayment, 'confirmed' => true])->assertOk();
+        $this->assertEquals(0, $this->getJson('/api/reports/cash-box'.$query)->assertOk()->json('data.physical.net'));
+        $this->assertDatabaseCount('cash_movements', 4);
+    }
+
     public function test_supplier_payment_methods_do_not_reduce_physical_cash_unless_paid_in_cash(): void
     {
         $organization = $this->signIn();
