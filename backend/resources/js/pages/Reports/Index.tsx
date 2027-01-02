@@ -34,6 +34,7 @@ type Figure = { value: number | null; previous: number | null };
 
 type Overview = {
     lines_without_cost: number;
+    profit_breakdown?: { net_sales: number; cost_of_goods: number | null; operating_expenses: number; wages: number };
     profit_preview?: { kind: 'estimate' | 'partial'; net: number; gross: number; complete?: number; total?: number } | null;
     currency: string;
     from: string;
@@ -310,6 +311,27 @@ export default function ReportsIndex() {
                             })}
                         </div>
 
+                        {!loading && overview?.profit_breakdown && overview.period.net_profit.value !== null && overview.profit_breakdown.cost_of_goods !== null && (
+                            <section className="mt-3 rounded-[18px] border border-[var(--ac-line)] bg-[var(--ac-surface)] p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h2 className="font-bold">{text('كيف وصلنا إلى صافي الربح؟', 'How was net profit calculated?')}</h2>
+                                    <a href={'/app/reports/income-statement' + rangeQuery} className="text-xs font-bold text-[var(--ac-accent)] underline">{text('افتح تفاصيل التكلفة والمصاريف', 'Open cost and expense details')}</a>
+                                </div>
+                                <dl className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-5">
+                                    {([
+                                        [text('صافي المبيعات', 'Net sales'), overview.profit_breakdown.net_sales],
+                                        [text('تكلفة البضاعة', 'Cost of goods'), -overview.profit_breakdown.cost_of_goods],
+                                        [text('مصاريف التشغيل', 'Operating expenses'), -overview.profit_breakdown.operating_expenses],
+                                        [text('الأجور المستحقة', 'Earned wages'), -overview.profit_breakdown.wages],
+                                        [text('صافي الربح / الخسارة', 'Net profit / loss'), overview.period.net_profit.value],
+                                    ] as const).map(([name, value], i) => <div key={name} className="rounded-xl bg-[var(--ac-surface-soft)] p-3">
+                                        <dt className="text-xs text-[var(--ac-text-muted)]">{name}</dt>
+                                        <dd className={'mt-1 font-bold tabular-nums ' + (i === 4 ? (value < 0 ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300') : '')}><bdi dir="ltr">{formatAmount(value)}</bdi> <span className="text-xs">{currency}</span></dd>
+                                    </div>)}
+                                </dl>
+                                {overview.profit_breakdown.net_sales > 0 && <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('هامش صافي الربح من صافي المبيعات', 'Net margin on net sales')}: <bdi className="font-bold">{formatAmount(overview.period.net_profit.value / overview.profit_breakdown.net_sales * 100)}%</bdi> · {text('الذمم والمقبوضات ليست أرباحًا إضافية.', 'Receivables and receipts are not additional profit.')}</p>}
+                            </section>
+                        )}
                         {overview && overview.lines_without_cost > 0 && (
                             <a href={'/app/reports/income-statement' + rangeQuery} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
                                 <span>{text('بنود بدون تكلفة موثّقة في الفترة', 'Lines without documented costs')} · <b>{overview.lines_without_cost}</b></span>

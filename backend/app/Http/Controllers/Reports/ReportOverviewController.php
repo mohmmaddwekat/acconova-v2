@@ -94,6 +94,12 @@ class ReportOverviewController extends Controller
                 'previous_to' => $previousTo->toDateString(),
                 'profit_preview' => $statement['profit_preview'],
                 'lines_without_cost' => $statement['notes']['lines_without_cost'],
+                'profit_breakdown' => [
+                    'net_sales' => round($current['revenue'] - $current['sales_discounts'], 2),
+                    'cost_of_goods' => $current['cost_of_goods'],
+                    'operating_expenses' => $current['expenses_total'],
+                    'wages' => $current['wages'],
+                ],
                 'period' => [
                     'revenue' => ['value' => $current['revenue'], 'previous' => $previous['revenue']],
                     'gross_profit' => ['value' => $current['gross_profit'], 'previous' => $previous['gross_profit']],

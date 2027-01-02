@@ -410,7 +410,7 @@ class LedgerReportService
                 'ledger' => $inLedger,
                 'party_balance' => $inParty,
                 'difference' => $difference,
-                'causes' => $this->posting->pendingForParty((int) $id),
+                'causes' => $this->posting->pendingForAccount((int) $id, $account, $asOf->toDateString(), $this->baseCurrency(), $sign),
             ];
         }
 

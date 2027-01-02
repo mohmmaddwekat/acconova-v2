@@ -61,6 +61,7 @@ class IncomeStatementService
         $missingCosts = 0;
         $gaps = [];
         $knownCost = 0.0;
+        $costSources = ['production_materials' => 0.0, 'invoice_snapshot' => 0.0, 'factory_snapshot' => 0.0, 'correction' => 0.0];
 
         for ($month = $from->startOfMonth(); $month->lte($to); $month = $month->addMonth()) {
             $months[$month->format('Y-m')] = $this->emptyMonth();
@@ -89,6 +90,9 @@ class IncomeStatementService
             }
             $cost = $unitCost === null ? $line['snapshot_cost'] : $unitCost * $line['quantity'];
             $knownCost += $cost;
+            $source = $unitCost !== null ? 'production_materials' : (($line['corrected_cost'] ?? false) ? 'correction'
+                : (isset($costs['factory_products'][$line['product_id']]) ? 'factory_snapshot' : 'invoice_snapshot'));
+            $costSources[$source] += $cost;
             if ($months[$key]['cost_of_goods'] !== null) {
                 $months[$key]['cost_of_goods'] += $cost;
             }
@@ -170,6 +174,7 @@ class IncomeStatementService
                 'return_posting_available' => $postedReturns !== null,
                 'other_adjustments' => array_map(fn (float $amount): float => round($amount, 2), $otherAdjustments),
                 'lines_without_cost' => $missingCosts,
+                'cost_sources' => array_map(fn (float $amount): float => round($amount, 2), $costSources),
             ],
         ];
 
@@ -353,11 +358,7 @@ class IncomeStatementService
         return $row;
     }
 
-    /**
-     * Sale lines of the range, one row per month and product.
-     *
-     * @return list<array{month: string, product_id: int, revenue: float, quantity: float, snapshot_cost: float}>
-     */
+    /** @return list<array{month: string, product_id: int, revenue: float, quantity: float, snapshot_cost: float}> */
     private function saleLines(CarbonImmutable $from, CarbonImmutable $to): array
     {
         return DB::table('financial_document_lines as l')
@@ -501,9 +502,10 @@ class IncomeStatementService
             return [];
         }
 
-        $periods = $production = $full = [];
+        $periods = $production = $full = $factoryProducts = [];
 
         foreach (ProductionCostPeriod::query()->whereIn('product_id', $productIds)->orderBy('period')->get() as $period) {
+            $factoryProducts[$period->product_id] = true;
             if ((float) $period->material_unit_cost > 0) {
                 if ((float) $period->unit_cost >= (float) $period->material_unit_cost) {
                     $production[$period->product_id][$period->period->format('Y-m')] = (float) $period->unit_cost;
@@ -532,7 +534,7 @@ class IncomeStatementService
         }
 
         // The production-period cost is per product unit, not per arbitrary invoice unit.
-        return ['periods' => $costs, 'full' => $full, 'units' => DB::table('products')->where('organization_id', $this->tenant->id())->whereIn('id', $productIds)->pluck('unit', 'id')->all()];
+        return ['periods' => $costs, 'full' => $full, 'factory_products' => $factoryProducts, 'units' => DB::table('products')->where('organization_id', $this->tenant->id())->whereIn('id', $productIds)->pluck('unit', 'id')->all()];
     }
 
     private function unitCost(array $line, array $costs): ?float

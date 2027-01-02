@@ -131,6 +131,35 @@ class LedgerPostingTest extends TestCase
         $this->assertReconciled();
     }
 
+    public function test_reconciliation_only_lists_amounts_affecting_the_selected_account_and_cutoff(): void
+    {
+        $party = (int) $this->postJson('/api/parties', [
+            'type' => 'company',
+            'company_name' => 'Dual role',
+            'roles' => ['customer', 'supplier'],
+        ])->assertCreated()->json('data.id');
+        $sale = $this->issuedInvoice('sale_invoice', $party, '100', '2026-09-01');
+        $purchase = $this->issuedInvoice('purchase_invoice', $party, '40', '2026-09-02');
+        $this->issuedInvoice('sale_invoice', $party, '300', '2026-10-01');
+
+        $this->useTenant();
+        LedgerEntry::query()->delete();
+
+        $data = $this->getJson('/api/reports/ledger/reconciliation?to=2026-09-30')->assertOk()->json('data');
+        $receivables = $data['receivables']['differences'][0]['causes'];
+        $payables = $data['payables']['differences'][0]['causes'];
+
+        $this->assertCount(1, $receivables);
+        $this->assertSame($sale, $receivables[0]['source_id']);
+        $this->assertEquals(100, $receivables[0]['amount']);
+        $this->assertSame('2026-09-01', $receivables[0]['date']);
+        $this->assertCount(1, $payables);
+        $this->assertSame($purchase, $payables[0]['source_id']);
+        $this->assertEquals(40, $payables[0]['amount']);
+        $this->useTenant();
+        $this->assertSame(0, LedgerEntry::query()->count());
+    }
+
     public function test_an_opening_balance_posts_against_equity_and_hides_older_invoices(): void
     {
         $customer = $this->party('customer');

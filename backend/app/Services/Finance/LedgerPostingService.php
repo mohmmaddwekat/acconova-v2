@@ -133,29 +133,59 @@ class LedgerPostingService
     }
 
     /**
-     * Sources of a party whose ledger state differs from what it should be.
+     * Read-only reconciliation of source balances on one party account at a cutoff.
+     * A cost-of-goods posting or a change on the other side of a dual-role party
+     * is not a receivable/payable difference.
      *
-     * @return list<array{source_type: string, source_id: int, number: string, action: string, amount: float}>
+     * @return list<array{source_type: string, source_id: int, number: string, action: string, amount: float, date: string}>
      */
-    public function pendingForParty(int $partyId): array
+    public function pendingForAccount(int $partyId, string $account, string $asOf, string $currency, int $sign): array
     {
+        $this->cutoffs = [];
+        $posted = DB::table('ledger_entries as e')
+            ->join('ledger_lines as l', 'l.entry_id', '=', 'e.id')
+            ->where('e.organization_id', app(TenantContext::class)->id())
+            ->where('e.currency', $currency)
+            ->where('e.entry_date', '<=', $asOf)
+            ->where('l.party_id', $partyId)
+            ->where('l.account_code', $account)
+            ->selectRaw('e.source_type, e.source_id, max(e.entry_date) as last_date, sum(l.debit - l.credit) as balance')
+            ->groupBy('e.source_type', 'e.source_id')
+            ->get()->keyBy(fn ($row): string => $row->source_type.':'.$row->source_id);
         $pending = [];
 
         foreach ($this->partySources($partyId) as $source) {
-            $action = $this->plan($source);
+            $type = self::typeOf($source);
+            $id = (int) $source->getKey();
+            $actual = $posted->get($type.':'.$id);
+            $desired = $this->desired($source);
+            $expected = 0;
+            if ($desired && $desired['date'] <= $asOf && $desired['currency'] === $currency) {
+                foreach ($desired['lines'] as $line) {
+                    if ($line['account'] === $account && $line['party'] === $partyId) {
+                        $expected += ($line['debit'] - $line['credit']) * $sign;
+                    }
+                }
+            }
 
-            if ($action === null) {
+            $current = $this->units($actual->balance ?? 0) * $sign;
+            $delta = $expected - $current;
+
+            if ($delta === 0) {
                 continue;
             }
 
             $pending[] = [
-                'source_type' => self::typeOf($source),
-                'source_id' => (int) $source->getKey(),
-                'number' => (string) ($source->number ?? '#'.$source->getKey()),
-                'action' => $action,
-                'amount' => (float) ($source->total ?? $source->amount ?? 0),
+                'source_type' => $type,
+                'source_id' => $id,
+                'number' => (string) ($source->number ?? '#'.$id),
+                'action' => $current === 0 ? 'post' : ($expected === 0 ? 'reverse' : 'repost'),
+                'amount' => $delta / self::SCALE,
+                'date' => $expected !== 0 ? $desired['date'] : substr($actual->last_date, 0, 10),
             ];
         }
+
+        usort($pending, fn (array $a, array $b): int => abs($b['amount']) <=> abs($a['amount']));
 
         return $pending;
     }
