@@ -834,6 +834,35 @@ class ReportOverviewTest extends TestCase
             ->assertJsonPath('data.profit_preview', null);
     }
 
+    public function test_report_cost_correction_is_audited_and_shared_by_reports_without_editing_invoice(): void
+    {
+        $organization = $this->signIn();
+        $product = Product::create(['type' => ProductType::Product, 'name' => 'Bottle', 'unit' => 'piece', 'unit_price' => 10, 'cost_price' => 0, 'tax_rate' => 0]);
+        $this->sale($product, 'C-1', 'issued', '2026-05-05', 100, 10, 0);
+        $range = '?from=2026-05-01&to=2026-05-31';
+        $gap = $this->getJson('/api/reports/income-statement'.$range)->assertOk()->json('data.estimate.items.0');
+        $payload = [
+            'from' => '2026-05-01', 'to' => '2026-05-31', 'currency' => 'ILS',
+            'reference' => $gap['reference'], 'fingerprint' => $gap['fingerprint'],
+            'unit_cost' => '4.25', 'reason' => 'Verified materials purchase record', 'expected_id' => null,
+        ];
+        $this->postJson('/api/reports/cost-corrections', [...$payload, 'fingerprint' => str_repeat('a', 64)])->assertUnprocessable();
+        $this->postJson('/api/reports/cost-corrections', $payload)->assertCreated();
+        $this->postJson('/api/reports/cost-corrections', $payload)->assertUnprocessable();
+        $report = $this->getJson('/api/reports/income-statement'.$range)->assertOk()
+            ->assertJsonPath('data.totals.net_profit', 57.5)
+            ->assertJsonPath('data.estimate', null)
+            ->assertJsonPath('data.profit_preview', null)
+            ->assertJsonPath('data.cost_corrections.0.reason', $payload['reason'])->json('data');
+        $this->getJson('/api/reports/overview'.$range)->assertOk()->assertJsonPath('data.period.net_profit.value', 57.5);
+        $this->getJson('/api/reports/profitability'.$range)->assertOk()->assertJsonPath('data.rows.0.profit', 57.5);
+        $this->assertDatabaseHas('financial_document_lines', ['organization_id' => $organization->id, 'product_id' => $product->id, 'cost_price_snapshot' => 0]);
+        $this->postJson('/api/reports/cost-corrections', [...$payload, 'unit_cost' => null, 'expected_id' => $report['cost_corrections'][0]['id'], 'reason' => 'New evidence requires review'])->assertCreated();
+        $this->getJson('/api/reports/income-statement'.$range)->assertOk()
+            ->assertJsonPath('data.totals.net_profit', null)
+            ->assertJsonCount(2, 'data.cost_corrections');
+    }
+
     public function test_cost_suggestions_distinguish_recipe_history_and_incompatible_units(): void
     {
         $this->signIn();
