@@ -49,8 +49,9 @@ class CashBoxAuditService
         $cashMonths = (clone $settled)
             ->selectRaw("substr(movement_date, 1, 7) as month, sum(case when direction = 'incoming' then amount else 0 end) as incoming, sum(case when direction = 'outgoing' then amount else 0 end) as outgoing")
             ->groupBy('month')->get()->keyBy('month');
-        $otherMonths = (clone $settled)->where('method', 'other')
-            ->selectRaw("substr(movement_date, 1, 7) as month, sum(case when direction = 'incoming' then amount else 0 end) as incoming, sum(case when direction = 'outgoing' then amount else 0 end) as outgoing")
+        $otherMonths = app(CashBoxLedger::class)->query((int) $organization, $currency, $start, $end)
+            ->where('method', 'other')
+            ->selectRaw('substr(movement_day, 1, 7) as month, sum(incoming) as incoming, sum(outgoing) as outgoing')
             ->groupBy('month')->get()->keyBy('month');
         $otherEffect = (float) $summary['other_bridge']['opening_effect'];
         $staffMonths = (clone $staff)->selectRaw('substr(s.occurred_on, 1, 7) as month, -sum(s.amount) as outgoing')
