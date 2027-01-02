@@ -6,7 +6,7 @@ import { ArrowRight, Blocks, Building2, ChevronRight, ClipboardList, Landmark, S
 type Named = { id: number; name: string; amount: number };
 type Account = { code: string; name: string; amount: number };
 export type Position = {
-    as_of: string; cash: number | null; stock_value: number;
+    as_of: string; cash: number | null; cash_without_other?: number | null; stock_value: number;
     stock_source: 'inventory' | 'ledger'; current_balances_date: string;
     customers: { total: number; count: number; top: Named[] }; suppliers: { total: number; count: number; top: Named[] };
     staff: { due_total: number; debt_total: number; count: number; rows: Array<{ id: number; name: string; job_title: string | null; due: number; debt: number }> };
@@ -45,7 +45,8 @@ export function StocktakeSummary({ position, review, currency, warehouse, counte
         {
             title: text('التسويات والمخزون', 'Settlements and stock') + ' · ' + position.as_of, icon: Wallet,
             rows: [
-                { label: text('رصيد التسويات المسجّلة', 'Recorded settlement balance'), value: position.cash },
+                { label: text('رصيد التسويات المسجّلة (ليس النقد)', 'Recorded settlements (not cash)'), value: position.cash },
+                ...(position.cash_without_other != null ? [{ label: text('التسويات بدون أخرى (مقارنة فقط)', 'Settlements excluding Other (comparison only)'), value: position.cash_without_other }] : []),
                 position.stock_source === 'ledger'
                     ? { label: text('المخزون حسب الأستاذ', 'Ledger inventory'), value: position.stock_value, tab: 'accounts' }
                     : { label: text('المخزون بالتكلفة', 'Inventory at cost'), value: position.stock_value, tab: 'stock' },

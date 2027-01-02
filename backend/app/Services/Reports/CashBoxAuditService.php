@@ -49,6 +49,11 @@ class CashBoxAuditService
         $cashMonths = (clone $settled)
             ->selectRaw("substr(movement_date, 1, 7) as month, sum(case when direction = 'incoming' then amount else 0 end) as incoming, sum(case when direction = 'outgoing' then amount else 0 end) as outgoing")
             ->groupBy('month')->get()->keyBy('month');
+        $otherMonths = app(CashBoxLedger::class)->query((int) $organization, $currency, $start, $end)
+            ->where('method', 'other')
+            ->selectRaw('substr(movement_day, 1, 7) as month, sum(incoming) as incoming, sum(outgoing) as outgoing')
+            ->groupBy('month')->get()->keyBy('month');
+        $otherEffect = (float) $summary['other_bridge']['opening_effect'];
         $staffMonths = (clone $staff)->selectRaw('substr(s.occurred_on, 1, 7) as month, -sum(s.amount) as outgoing')
             ->groupBy('month')->get()->keyBy('month');
         $partnerMonths = (clone $partners)
@@ -83,7 +88,15 @@ class CashBoxAuditService
             if ($balance < -0.005 && $firstNegative === null) {
                 $firstNegative = $key;
             }
+            $otherMonth = $otherMonths->get($key);
+            $otherIn = (float) ($otherMonth->incoming ?? 0);
+            $otherOut = (float) ($otherMonth->outgoing ?? 0);
+            $otherEffect += $otherIn - $otherOut;
             $months[] = [
+                'other_in' => round($otherIn, 2),
+                'other_out' => round($otherOut, 2),
+                'other_net' => round($otherIn - $otherOut, 2),
+                'closing_without_other' => round($balance - $otherEffect, 2),
                 'month' => $key,
                 'from' => max($month->toDateString(), $summary['from']),
                 'to' => min($month->endOfMonth()->toDateString(), $end),
@@ -177,6 +190,7 @@ class CashBoxAuditService
             'monthly_difference' => round($balance - $summary['closing'], 2),
             'first_negative_month' => $firstNegative,
             'months' => $months,
+            'other_bridge' => $summary['other_bridge'],
             'duplicate_count' => $duplicateCount, 'duplicates' => $duplicateRows,
             'cross_count' => $crossCount, 'cross' => $cross,
             'drafts' => $drafts, 'other_currencies' => $otherCurrencies,

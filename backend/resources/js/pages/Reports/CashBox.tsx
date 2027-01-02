@@ -12,6 +12,7 @@ import { CashBoxReview } from '@/pages/Reports/CashBoxReview';
 
 type Row = { key: string; incoming: number; outgoing: number; net: number };
 type CashBox = {
+    other_bridge?: {opening_effect:number;incoming:number;outgoing:number;net:number;opening_without_other:number;closing_without_other:number};
     physical?: PhysicalCashData; can_confirm_physical?: boolean;
     petty_drafts?: { count: number; total: number };
     from: string; to: string; currency: string; as_of: string; today: number;
@@ -66,6 +67,7 @@ export default function CashBox() {
         downloadCsv('cash-box-' + d.from + '-' + d.to + '.csv', [
             [text('من', 'From'), d.from, text('إلى', 'To'), d.to, d.currency],
             [text('الرصيد المسجل اليوم', 'Recorded balance today'), d.today, d.as_of],
+            ...(d.other_bridge ? [[text('صافي أثر أخرى قبل الفترة','Other effect before period'),d.other_bridge.opening_effect],[text('صافي أثر أخرى خلال الفترة','Other effect during period'),d.other_bridge.net],[text('رصيد التسويات بدون أخرى','Settlement balance excluding Other'),d.other_bridge.closing_without_other]] : []),
             ...summaries.map(([label, value]) => [label, value]),
             ...(d.physical ? [[text('صافي النقد المؤكد دون الموظفين','Confirmed cash net excluding staff'),d.physical.net],[text('صافي النقد إذا كانت دفعات الموظفين نقدية','Cash net if staff payments are cash'),d.physical.net_if_staff_cash]] : []),
             [text('التصنيف', 'Category'), text('المقبوض', 'In'), text('المدفوع', 'Out'), text('الصافي', 'Net')],
@@ -110,9 +112,20 @@ export default function CashBox() {
             )}
 
             <div className={tab==='overview'?'mt-4 space-y-4':'hidden print:block print:space-y-4'}>
+                {d.physical && <section className={panel}>
+                    <h2 className="font-semibold">{text('النقد المسجل خلال الفترة (دون الشيكات وأخرى غير المؤكدة)','Recorded period cash (excluding unconfirmed cheques and Other)')}</h2>
+                    <bdi className={'mt-2 block text-3xl font-bold '+signColor(d.physical.net_if_staff_cash)}>{amount(d.physical.net_if_staff_cash)}</bdi>
+                    <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('صافي المقبوض ناقص المدفوع، بافتراض دفع الموظفين نقداً. لا يمثل النقد الموجود قبل إضافة رصيد بداية مؤكد.','Receipts less payments assuming staff were paid in cash. This is not cash on hand without a verified opening balance.')}</p>
+                    <button className="mt-2 text-sm font-semibold text-[var(--ac-accent)]" type="button" onClick={()=>chooseTab('physical')}>{text('مطابقة الرصيد الفعلي وتصنيف الشيكات','Reconcile actual balance and classify cheques')}</button>
+                </section>}
+                {d.other_bridge && <section className={panel}>
+                    <h2 className="font-semibold">{text('كيف أثرت طريقة «أخرى» على الرصيد؟','How Other affects the recorded balance')}</h2>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">{([[text('أثر الفترات السابقة','Prior-period effect'),d.other_bridge.opening_effect],[text('أثر الفترة المختارة','Selected period effect'),d.other_bridge.net],[text('رصيد التسويات لو استبعدنا كل أخرى','Settlement balance excluding all Other'),d.other_bridge.closing_without_other]] as const).map(([label,value])=><div key={label} className="rounded-xl bg-[var(--ac-surface-soft)] p-3"><p className="text-xs">{label}</p><bdi className={'mt-1 block font-semibold '+signColor(value)}>{amount(value)}</bdi></div>)}</div>
+                    <p className="mt-2 text-xs text-[var(--ac-text-muted)]">{text('هذه مقارنة تشخيصية وليست رصيداً نقدياً؛ قد تشمل باقي وسائل التسوية. لا تتغير الذمم أو المصاريف.','Diagnostic comparison, not cash on hand: other settlement channels may remain. Party balances and expenses are unchanged.')}</p>
+                </section>}
                 <section className={panel+' overflow-hidden'}>
                     <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div><p className="text-sm font-medium text-[var(--ac-text-muted)]">{text('الرصيد المسجل في نهاية الفترة','Recorded closing balance')}</p><bdi className={'mt-2 block text-3xl font-bold tabular-nums sm:text-4xl '+signColor(d.closing)}>{amount(d.closing)}</bdi><p className="mt-2 text-xs text-[var(--ac-text-muted)]">{d.from} — {d.to} · {text('يشمل وسائل التسوية المسجلة، وليس النقد في اليد فقط','Includes recorded settlements, not just physical cash')}</p></div>
+                        <div><p className="text-sm font-medium text-[var(--ac-text-muted)]">{text('رصيد التسويات شامل وسائل الدفع في نهاية الفترة','All-method recorded settlement closing balance')}</p><bdi className={'mt-2 block text-3xl font-bold tabular-nums sm:text-4xl '+signColor(d.closing)}>{amount(d.closing)}</bdi><p className="mt-2 text-xs text-[var(--ac-text-muted)]">{d.from} — {d.to} · {text('يشمل وسائل التسوية المسجلة، وليس النقد في اليد فقط','Includes recorded settlements, not just physical cash')}</p></div>
                         <div className="flex flex-wrap gap-2 print:hidden"><button type="button" className="rounded-lg border border-[var(--ac-line)] px-3 py-2 text-sm font-semibold" onClick={()=>showStatement()}>{text('كشف الحركات','View ledger')}</button><button type="button" className="rounded-lg bg-[var(--ac-accent-solid)] px-3 py-2 text-sm font-semibold text-white" onClick={()=>chooseTab('audit')}>{text('تدقيق الحساب','Audit')}</button></div>
                     </div>
                     <div className="mt-5 grid gap-2 sm:grid-cols-4">

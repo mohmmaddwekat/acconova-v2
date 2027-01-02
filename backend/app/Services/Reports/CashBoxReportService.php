@@ -24,6 +24,8 @@ class CashBoxReportService
         $ledger = $this->ledger->query($organization, $currency, $openingDate, $end);
         $before = (float) (clone $ledger)->where('movement_day', '<', $start)
             ->selectRaw('coalesce(sum(incoming - outgoing), 0) as net')->value('net');
+        $otherBefore = (float) (clone $ledger)->where('movement_day', '<', $start)->where('method', 'other')
+            ->selectRaw('coalesce(sum(incoming - outgoing), 0) as net')->value('net');
         $rows = (clone $ledger)->where('movement_day', '>=', $start)
             ->selectRaw('source, category, method, count(*) as entry_count, sum(incoming) as incoming, sum(outgoing) as outgoing')
             ->groupBy('source', 'category', 'method')->get();
@@ -65,7 +67,19 @@ class CashBoxReportService
             return array_map(static fn ($key, $row) => ['key' => $key, 'incoming' => round($row['incoming'], 2), 'outgoing' => round($row['outgoing'], 2), 'net' => round($row['incoming'] - $row['outgoing'], 2), ...(isset($row['count']) ? ['count' => $row['count']] : [])], array_keys($groups), array_values($groups));
         };
 
+        $other = $methods['other'] ?? ['incoming' => 0.0, 'outgoing' => 0.0];
+        $otherNet = $other['incoming'] - $other['outgoing'];
+        $closing = $startBalance + $openingInPeriod + $incoming - $outgoing;
+
         return [
+            'other_bridge' => [
+                'opening_effect' => round($otherBefore, 2),
+                'incoming' => round($other['incoming'], 2),
+                'outgoing' => round($other['outgoing'], 2),
+                'net' => round($otherNet, 2),
+                'opening_without_other' => round($startBalance - $otherBefore, 2),
+                'closing_without_other' => round($closing - $otherBefore - $otherNet, 2),
+            ],
             'from' => $start, 'to' => $end, 'currency' => $currency,
             'opening_date' => $openingDate, 'opening_in_period' => round($openingInPeriod, 2),
             'opening' => round($startBalance, 2),
