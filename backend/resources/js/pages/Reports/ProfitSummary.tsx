@@ -15,6 +15,7 @@ export function ProfitSummary({ data, ar }: { data: Statement; ar: boolean }) {
     const gross = estimated === null ? totals.gross_profit : (preview?.gross ?? null);
     const cost = estimated === null || gross === null ? totals.cost_of_goods : sales - gross;
     const amount = (value: number) => <bdi dir="ltr" className="tabular-nums">{formatAmount(value)} {currency}</bdi>;
+    const sources = data.notes.cost_sources;
     const coverage = t(`الأشهر المكتملة فقط (${complete.length} من ${Object.keys(months).length})`, `Complete months only (${complete.length} of ${Object.keys(months).length})`);
     const label = result === null ? t('نتيجة الفترة', 'Period result')
         : result < 0 ? t('صافي الخسارة', 'Net loss') : t('صافي الربح', 'Net profit');
@@ -49,6 +50,21 @@ export function ProfitSummary({ data, ar }: { data: Statement; ar: boolean }) {
                     </p>
                 </div>
             </div>
+            {sources && <div className="border-t border-[var(--ac-line)] p-4">
+                <h3 className="font-bold">{t('من أين جاءت تكلفة البضاعة؟', 'Where does the cost of goods come from?')}</h3>
+                <p className="mt-1 text-xs text-[var(--ac-text-muted)]">{t('هذه أجزاء التكلفة المعروفة، وليست مصاريف إضافية. تكاليف الإنتاج الشهرية تستبعد الأجور والتشغيل.', 'These are components of the known cost, not additional expenses. Monthly production material costs exclude labor and operating overhead.')}</p>
+                <dl className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                    {([
+                        [t('مواد الإنتاج الشهرية', 'Monthly production materials'), sources.production_materials],
+                        [t('تكلفة مثبتة بالفاتورة', 'Invoice cost snapshot'), sources.invoice_snapshot],
+                        [t('لقطة تكلفة لمنتج مصنع', 'Factory product snapshot'), sources.factory_snapshot],
+                        [t('تصحيح تكلفة موثق', 'Documented cost correction'), sources.correction],
+                    ] as const).map(([name, value]) => <div key={name} className="rounded-xl bg-[var(--ac-surface-soft)] p-3"><dt className="text-xs text-[var(--ac-text-muted)]">{name}</dt><dd className="mt-1 font-bold">{amount(value)}</dd></div>)}
+                </dl>
+                {sources.factory_snapshot !== 0 && <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{t('تحتاج لقطات تكلفة المنتجات المصنعة للمراجعة: قد تشمل أجورًا أو تشغيلًا محسوبًا بالفعل عند غياب تكلفة مواد شهرية مطابقة. لا تُخفض هذه التكاليف دون وثيقة تثبت مقدار المواد وحدها.', 'Review factory snapshots: when matching monthly material cost is missing, the snapshot may include labor or overhead already expensed. Do not reduce it without evidence of material-only cost.')}</p>}
+                {totals.net_profit !== null && gross !== null && gross > 0 && <p className="mt-3 text-sm">{t('الأجور ومصاريف التشغيل استهلكت', 'Wages and operating expenses consumed')} <bdi className="font-bold">{formatAmount((totals.expenses_total + totals.wages) / gross * 100)}%</bdi> {t('من إجمالي الربح.', 'of gross profit.')}</p>}
+                <a className="mt-2 inline-block font-semibold text-[var(--ac-accent)] underline" href={'/app/reports/profitability?from=' + data.from + '&to=' + data.to}>{t('عرض ربحية المنتجات والعملاء', 'Open product and customer profitability')}</a>
+            </div>}
             {estimate && totals.net_profit === null && <div className="border-t border-[var(--ac-line)] p-4">
                 <a className="font-bold text-[var(--ac-accent)] underline" href={'/app/reports/income-statement?from=' + data.from + '&to=' + data.to + '#cost-review'}>
                     {t('مراجعة واعتماد تكاليف البنود الناقصة', 'Review and confirm missing costs')} · {estimate.items.length}

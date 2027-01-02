@@ -54,6 +54,7 @@ export type Statement = ProfitReviewData & {
         returns: number;
         return_posting_available: boolean;
         lines_without_cost: number;
+        cost_sources?: { production_materials: number; invoice_snapshot: number; factory_snapshot: number; correction: number };
         other_adjustments: { customer_extra: number; supplier_discount: number; supplier_extra: number };
     };
 };

@@ -72,6 +72,9 @@ class ReportOverviewTest extends TestCase
         $totals = $this->getJson('/api/reports/income-statement?from=2026-05-01&to=2026-05-31')
             ->assertOk()
             ->assertJsonCount(1, 'data.months')
+            ->assertJsonPath('data.notes.cost_sources.production_materials', 400)
+            ->assertJsonPath('data.notes.cost_sources.invoice_snapshot', 0)
+            ->assertJsonPath('data.notes.cost_sources.factory_snapshot', 0)
             ->json('data.totals');
 
         // Sales 1000 less the materials of the 100 sold (100 x 4); the 2 of overhead is the wages and bills below.
@@ -84,6 +87,11 @@ class ReportOverviewTest extends TestCase
         $this->assertEquals(100, $totals['expenses']['utilities']);
         $this->assertEquals(300, $totals['wages']);
         $this->assertEquals(150, $totals['net_profit']);
+        $this->getJson('/api/reports/overview?from=2026-05-01&to=2026-05-31')->assertOk()
+            ->assertJsonPath('data.profit_breakdown.net_sales', 950)
+            ->assertJsonPath('data.profit_breakdown.cost_of_goods', 400)
+            ->assertJsonPath('data.profit_breakdown.operating_expenses', 100)
+            ->assertJsonPath('data.profit_breakdown.wages', 300);
     }
 
     public function test_factory_close_uses_approved_boundary_counts_and_purchase_lines(): void
@@ -850,6 +858,7 @@ class ReportOverviewTest extends TestCase
         $this->postJson('/api/reports/cost-corrections', $payload)->assertCreated();
         $this->postJson('/api/reports/cost-corrections', $payload)->assertUnprocessable();
         $report = $this->getJson('/api/reports/income-statement'.$range)->assertOk()
+            ->assertJsonPath('data.notes.cost_sources.correction', 42.5)
             ->assertJsonPath('data.totals.net_profit', 57.5)
             ->assertJsonPath('data.estimate', null)
             ->assertJsonPath('data.profit_preview', null)
@@ -902,6 +911,7 @@ class ReportOverviewTest extends TestCase
         $range = '?from=2026-05-01&to=2026-05-31';
         $this->getJson('/api/reports/income-statement'.$range)->assertOk()
             ->assertJsonPath('data.totals.cost_of_goods', 60)
+            ->assertJsonPath('data.notes.cost_sources.factory_snapshot', 60)
             ->assertJsonPath('data.totals.gross_profit', 40);
         // A second line with unknown cost in the same product/month must not be masked by the first line's positive cost.
         app(TenantContext::class)->set($organization, OrganizationRole::Owner);

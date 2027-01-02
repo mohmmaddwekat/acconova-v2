@@ -40,6 +40,7 @@ final class ReportCostCorrections
             if ($row && $row->unit_cost !== null && $row->fingerprint === self::fingerprint($line)) {
                 $line['snapshot_cost'] = (float) $row->unit_cost * $line['quantity'];
                 $line['missing_cost_count'] = 0;
+                $line['corrected_cost'] = true;
             }
         }
         unset($line);
